@@ -141,6 +141,7 @@ fn absolute_mode_rejects_traversal() {
         )
         .expect("entry");
     assert!(read_entry_image(&svc, &entry.id.to_string(), "maps/map.png").is_ok());
+    assert!(read_entry_image(&svc, &entry.id.to_string(), "maps%2Fmap.png").is_ok());
     for url in ["../secret.png", "/etc/passwd"] {
         let err = read_entry_image(&svc, &entry.id.to_string(), url).expect_err("reject");
         assert_eq!(code_of(&err), "image.local_invalid_path", "{url}");
@@ -197,6 +198,7 @@ fn image_refs_handle_angle_brackets_queries_and_unquoted_html_src() {
         "![y](map.png?rev=2)\n",
         "![z](map%20copy.png)\n",
         "<img src=charts/a.png>\n",
+        "<img src = \"maps/spaced.png\">\n",
     );
     assert_eq!(
         image_refs(text),
@@ -205,6 +207,7 @@ fn image_refs_handle_angle_brackets_queries_and_unquoted_html_src() {
             "map.png?rev=2",
             "map%20copy.png",
             "charts/a.png",
+            "maps/spaced.png",
         ]
     );
 }

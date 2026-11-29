@@ -4,10 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { readLocalImage } = vi.hoisted(() => ({ readLocalImage: vi.fn() }));
 vi.mock('./tauri', () => ({ commands: { readLocalImage } }));
 
-import { isLocalImageSrc, resolveLocalImages } from './localImages';
+import {
+  clearLocalImageCache,
+  isLocalImageSrc,
+  resolveLocalImages,
+} from './localImages';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearLocalImageCache();
   readLocalImage.mockResolvedValue('data:image/png;base64,AA');
 });
 
@@ -56,5 +61,24 @@ describe('resolveLocalImages', () => {
     const undo = await resolveLocalImages(root, 'entry-2', () => false);
     expect(root.querySelector('img')?.getAttribute('src')).toBe('maps/missing.png');
     undo();
+  });
+});
+
+describe('cache bounds', () => {
+  it('evicts old data URIs once the cache exceeds 16 MiB', async () => {
+    readLocalImage.mockResolvedValue('data:image/png;base64,' + 'A'.repeat(9 * 1024 * 1024));
+    const first = document.createElement('div');
+    first.innerHTML = '<img src="maps/first.png">';
+    await resolveLocalImages(first, 'entry-first', () => false);
+
+    const second = document.createElement('div');
+    second.innerHTML = '<img src="maps/second.png">';
+    await resolveLocalImages(second, 'entry-second', () => false);
+
+    readLocalImage.mockClear();
+    const repeat = document.createElement('div');
+    repeat.innerHTML = '<img src="maps/first.png">';
+    await resolveLocalImages(repeat, 'entry-first', () => false);
+    expect(readLocalImage).toHaveBeenCalledWith('entry-first', 'maps/first.png');
   });
 });

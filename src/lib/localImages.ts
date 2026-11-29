@@ -14,6 +14,22 @@ const uriCache = new Map<string, string>();
 const CACHE_LIMIT_BYTES = 16 * 1024 * 1024;
 let cacheBytes = 0;
 
+/** Drop cached data URIs, e.g. when entries are removed or tests reset. */
+export function clearLocalImageCache(entryId?: string): void {
+  if (entryId === undefined) {
+    uriCache.clear();
+    cacheBytes = 0;
+    return;
+  }
+  for (const key of [...uriCache.keys()]) {
+    if (key.startsWith(`${entryId}\0`)) {
+      const value = uriCache.get(key);
+      if (value !== undefined) cacheBytes -= value.length * 2;
+      uriCache.delete(key);
+    }
+  }
+}
+
 export function isLocalImageSrc(src: string): boolean {
   if (!src || src.startsWith('//')) return false;
   const colon = src.indexOf(':');
