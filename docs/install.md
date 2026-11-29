@@ -65,7 +65,7 @@ sudo pacman -S --needed \
 > **openSUSE / other distros:** not yet documented. Package names
 > should map closely to the lists above. PRs welcome.
 
-## 2. ONNX Runtime (Piper engine)
+## 2. ONNX Runtime (Piper and silero-native engines)
 
 `piper-rs` dlopens `libonnxruntime.so` at run time. There is no apt
 package, and the upstream GitHub release assets are gone, so the library is
@@ -73,7 +73,6 @@ extracted from a pinned PyPI wheel by the repo script (it needs `python3`):
 
 ```bash
 bash scripts/fetch-linux-onnxruntime.sh \
-  --version 1.20.1 \
   --output "$HOME/.local/onnxruntime/lib/libonnxruntime.so"
 
 # Used by piper-rs at build- and run-time.

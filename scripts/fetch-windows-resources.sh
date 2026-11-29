@@ -43,11 +43,24 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 fetch() {
-  local url=$1 out=$2 sha=$3
-  echo ">> $out"
-  curl -fL --retry 3 --retry-delay 5 -o "$out" "$url"
-  echo "$sha  $out" | sha256sum -c - >/dev/null
+  local url=$1 out=$2 sha=$3 attempt=1
+  while [ "$attempt" -le 3 ]; do
+    echo ">> $out (attempt $attempt)"
+    if curl -fL --retry 2 --retry-delay 5 -o "$out" "$url" \
+       && echo "$sha  $out" | sha256sum -c - >/dev/null; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    [ "$attempt" -le 3 ] || { echo "error: download failed: $url" >&2; return 1; }
+  done
 }
+
+if [ "${1:-}" = "--check-ort" ]; then
+  fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"
+  7z l "$TMP_DIR/$ORT_WHEEL" | grep -F 'onnxruntime/capi/onnxruntime.dll' >/dev/null
+  echo ">> ORT wheel ok"
+  exit 0
+fi
 
 fetch "$MPV_URL" "$TMP_DIR/$MPV_ARCHIVE" "$MPV_SHA256"
 fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"
@@ -70,9 +83,6 @@ else
   echo ">> WARN: vulkan-1.dll not found (expected off-runner); skipping"
 fi
 
-# Only the runtime DLL is bundled; the zip also carries headers/libs/pdb.
-# `7z x` + include pattern (paths preserved, then moved flat) — `7z e`
-# trips an old-p7zip directory-entry bug on this archive.
 # Only the native DLL inside the wheel is bundled; the Python extension and
 # providers DLL stay out of the installer.
 7z x -y -o"$TMP_DIR/ort" "$TMP_DIR/$ORT_WHEEL" \

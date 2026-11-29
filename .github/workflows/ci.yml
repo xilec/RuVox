@@ -72,6 +72,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/release.yml'
               - 'scripts/fetch-windows-resources.sh'
+              - 'scripts/msvc-compat.h'
               # Test data is not a build input: the guard compiles the bins
               # (`cargo build --bins`), it never compiles tests, and the
               # golden pipeline fixtures are the most frequently edited
@@ -100,6 +101,7 @@ jobs:
               - 'index.html'
               - 'docs/install.md'
               - '.github/workflows/ci.yml'
+              - 'scripts/fetch-linux-onnxruntime.sh'
 
   # Compile-only guard for the Windows port: catches cfg/platform breakage
   # on the real MSVC toolchain without bundling (no resource downloads, no
@@ -161,6 +163,11 @@ jobs:
       # Mirrors what the Tauri CLI runs for a production build without a
       # bundle (`cargo build --bins --features tauri/custom-protocol`), the
       # same invocation release.yml uses for its warm-up pass.
+      - name: Check ORT wheel pin
+        # The Windows wheel extraction used to be covered only on tag pushes;
+        # verify the pin and member path on every Windows build (#392).
+        shell: bash
+        run: bash scripts/fetch-windows-resources.sh --check-ort
       - run: cargo build --release --bins --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
 
 
@@ -200,14 +207,12 @@ jobs:
         with:
           node-version: 20
           cache: pnpm
-      - name: ONNX Runtime dylib (Piper engine, dlopened at run time)
-      - name: ONNX Runtime dylib (Piper engine, dlopened at run time)
+      - name: ONNX Runtime dylib (Piper and silero-native, dlopened at run time)
         # The microsoft/onnxruntime release assets are gone (#392); the shared
         # library in the pinned PyPI wheel is the same native binary. The
         # script verifies the wheel sha256 and the extracted ELF.
         run: |
           bash scripts/fetch-linux-onnxruntime.sh \
-            --version 1.20.1 \
             --output "$HOME/.local/onnxruntime/lib/libonnxruntime.so"
           echo "ORT_DYLIB_PATH=$HOME/.local/onnxruntime/lib/libonnxruntime.so" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile

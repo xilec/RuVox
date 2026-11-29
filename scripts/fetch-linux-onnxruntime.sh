@@ -31,8 +31,8 @@ do_check=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --version) version="$2"; shift 2 ;;
-        --output) target="$2"; shift 2 ;;
+        --version) [ $# -ge 2 ] || { echo "error: --version needs a value" >&2; exit 2; }; version="$2"; shift 2 ;;
+        --output) [ $# -ge 2 ] || { echo "error: --output needs a value" >&2; exit 2; }; target="$2"; shift 2 ;;
         --check) do_check=true; shift ;;
         *) echo "error: unknown argument: $1" >&2; exit 1 ;;
     esac
@@ -49,11 +49,6 @@ if [ "$do_check" = true ]; then
 fi
 
 case "$version" in
-    1.20.1)
-        # Piper's ort bindings are pinned to the 1.20 C API.
-        url="https://files.pythonhosted.org/packages/47/42/2f71f5680834688a9c81becbe5c5bb996fd33eaed5c66ae0606c3b1d6a02/onnxruntime-1.20.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
-        sha256="bb71a814f66517a65628c9e4a2bb530a6edd2cd5d87ffa0af0f6f773a027d99e"
-        ;;
     1.24.1)
         url="https://files.pythonhosted.org/packages/7d/a1/43ad01b806a1821d1d6f98725edffcdbad54856775643718e9124a09bfbe/onnxruntime-1.24.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
         sha256="34b6119526eda12613f0d0498e2ae59563c247c370c9cef74c2fc93133dde157"
@@ -65,15 +60,23 @@ case "$version" in
 esac
 
 tmp_dir=$(mktemp -d)
-trap 'rm -rf "$tmp_dir"' EXIT
+trap 'rm -rf "$tmp_dir"; rm -f "$target.tmp"' EXIT
 
 echo "==> downloading ORT $version wheel"
-wget -q --tries=3 --timeout=30 "$url" -O "$tmp_dir/ort.whl"
-echo "$sha256  $tmp_dir/ort.whl" | sha256sum -c -
+attempt=1
+while [ "$attempt" -le 3 ]; do
+    if wget -q --tries=2 --timeout=30 "$url" -O "$tmp_dir/ort.whl" \
+       && echo "$sha256  $tmp_dir/ort.whl" | sha256sum -c - >/dev/null; then
+        break
+    fi
+    echo ">> attempt $attempt failed; retrying" >&2
+    attempt=$((attempt + 1))
+    [ "$attempt" -le 3 ] || { echo "error: failed to fetch ORT $version wheel" >&2; exit 1; }
+done
 
 echo "==> extracting libonnxruntime.so.$version"
 mkdir -p "$(dirname "$target")"
-python3 - "$tmp_dir/ort.whl" "onnxruntime/capi/libonnxruntime.so.$version" "$target" <<'PY'
+python3 - "$tmp_dir/ort.whl" "onnxruntime/capi/libonnxruntime.so.$version" "$target.tmp" <<'PY'
 import shutil
 import sys
 import zipfile
@@ -82,6 +85,7 @@ wheel, member, target = sys.argv[1:]
 with zipfile.ZipFile(wheel) as archive, archive.open(member) as src, open(target, "wb") as dst:
     shutil.copyfileobj(src, dst)
 PY
+mv "$target.tmp" "$target"
 
 check_target
 echo "==> ok: $target ($(stat -c%s "$target") bytes)"
