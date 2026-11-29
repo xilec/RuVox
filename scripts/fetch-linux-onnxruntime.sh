@@ -69,9 +69,13 @@ while [ "$attempt" -le 3 ]; do
        && echo "$sha256  $tmp_dir/ort.whl" | sha256sum -c - >/dev/null; then
         break
     fi
-    echo ">> attempt $attempt failed; retrying" >&2
-    attempt=$((attempt + 1))
-    [ "$attempt" -le 3 ] || { echo "error: failed to fetch ORT $version wheel" >&2; exit 1; }
+    if [ "$attempt" -lt 3 ]; then
+        echo ">> attempt $attempt failed; retrying" >&2
+        attempt=$((attempt + 1))
+    else
+        echo "error: failed to fetch ORT $version wheel" >&2
+        exit 1
+    fi
 done
 
 echo "==> extracting libonnxruntime.so.$version"

@@ -55,12 +55,20 @@ fetch() {
   done
 }
 
-if [ "${1:-}" = "--check-ort" ]; then
-  fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"
-  7z l "$TMP_DIR/$ORT_WHEEL" | grep -F 'onnxruntime/capi/onnxruntime.dll' >/dev/null
-  echo ">> ORT wheel ok"
-  exit 0
-fi
+case "${1:-}" in
+  --check-ort)
+    fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"
+    7z l "$TMP_DIR/$ORT_WHEEL" | grep -F 'onnxruntime/capi/onnxruntime.dll' >/dev/null
+    echo ">> ORT wheel ok"
+    exit 0
+    ;;
+  "")
+    ;;
+  *)
+    echo "error: unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
 
 fetch "$MPV_URL" "$TMP_DIR/$MPV_ARCHIVE" "$MPV_SHA256"
 fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"

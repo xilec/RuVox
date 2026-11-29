@@ -75,7 +75,7 @@ extracted from a pinned PyPI wheel by the repo script (it needs `python3`):
 bash scripts/fetch-linux-onnxruntime.sh \
   --output "$HOME/.local/onnxruntime/lib/libonnxruntime.so"
 
-# Used by piper-rs at build- and run-time.
+# Used by piper-rs and silero-native at run time.
 echo 'export ORT_DYLIB_PATH="$HOME/.local/onnxruntime/lib/libonnxruntime.so"' >> ~/.bashrc
 source ~/.bashrc
 ```

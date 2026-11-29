@@ -104,8 +104,9 @@ jobs:
               - 'scripts/fetch-linux-onnxruntime.sh'
 
   # Compile-only guard for the Windows port: catches cfg/platform breakage
-  # on the real MSVC toolchain without bundling (no resource downloads, no
-  # NSIS). The full installer path lives in release.yml.
+  # on the real MSVC toolchain without bundling (no bundle downloads — it
+  # does verify the pinned ORT wheel member path — and no NSIS). The full
+  # installer path lives in release.yml.
   #
   # Rust only on purpose: the frontend half of `tauri build` (tsc + vite) is
   # already covered by the typescript job (typecheck) and by nonnix-build
@@ -160,14 +161,14 @@ jobs:
         run: |
           mkdir -p dist
           printf '<!doctype html><title>ci</title>\n' > dist/index.html
-      # Mirrors what the Tauri CLI runs for a production build without a
-      # bundle (`cargo build --bins --features tauri/custom-protocol`), the
-      # same invocation release.yml uses for its warm-up pass.
       - name: Check ORT wheel pin
         # The Windows wheel extraction used to be covered only on tag pushes;
         # verify the pin and member path on every Windows build (#392).
         shell: bash
         run: bash scripts/fetch-windows-resources.sh --check-ort
+      # Mirrors what the Tauri CLI runs for a production build without a
+      # bundle (`cargo build --bins --features tauri/custom-protocol`), the
+      # same invocation release.yml uses for its warm-up pass.
       - run: cargo build --release --bins --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
 
 
