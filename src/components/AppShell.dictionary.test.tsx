@@ -6,6 +6,7 @@ import { MantineProvider } from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';
 import { Notifications, notifications } from '@mantine/notifications';
 import type { TextEntry } from '../lib/tauri';
+import { makeTextEntry } from '../test/factories';
 
 /** Command/event stubs shared with the `../lib/tauri` mock below. The proxy
  *  materializes a resolving stub for any command the mounted tree calls, so
@@ -63,27 +64,9 @@ vi.mock('../lib/viewerCopy', () => ({
 import { AppShell } from './AppShell';
 import { useSelectedEntry } from '../stores/selectedEntry';
 
-const ENTRY: TextEntry = {
-  id: 'entry-1',
+const ENTRY: TextEntry = makeTextEntry({
   original_text: 'Вызови getUserData через API',
-  normalized_text: null,
-  status: 'ready',
-  format: 'plain',
-  display_mode: null,
-  html_source: null,
-  source: null,
-  title: null,
-  note: null,
-  created_at: '2026-07-27T00:00:00Z',
-  audio_generated_at: null,
-  audio_path: null,
-  timestamps_path: null,
-  duration_sec: null,
-  was_regenerated: false,
-  generation_count: 0,
-  generation: null,
-  error_message: null,
-};
+});
 
 /** Second entry for the stale-capture tests: its own text also contains
  *  `getUserData`, so a stale selection would still look valid. */

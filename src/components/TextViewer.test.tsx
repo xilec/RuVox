@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
 import type { TextEntry } from '../lib/tauri';
+import { makeTextEntry } from '../test/factories';
 
 const { copyLinkAddress } = vi.hoisted(() => ({ copyLinkAddress: vi.fn() }));
 
@@ -28,29 +29,13 @@ vi.mock('../lib/viewerCopy', () => ({ copyLinkAddress }));
 import { TextViewer } from './TextViewer';
 
 function makeEntry(): TextEntry {
-  return {
-    id: 'entry-1',
+  return makeTextEntry({
     original_text: 'user maybe_elf',
-    normalized_text: null,
-    status: 'ready',
     format: 'html',
-    display_mode: null,
     html_source:
       '<p><a href="/ru/users/maybe_elf/">maybe_elf</a></p>' +
       '<button>Кнопка</button>',
-    source: null,
-    title: null,
-    note: null,
-    created_at: '2026-07-27T00:00:00Z',
-    audio_generated_at: null,
-    audio_path: null,
-    timestamps_path: null,
-    duration_sec: null,
-    was_regenerated: false,
-    generation_count: 0,
-    generation: null,
-    error_message: null,
-  };
+  });
 }
 
 function makeMermaidEntry(): TextEntry {
@@ -58,9 +43,6 @@ function makeMermaidEntry(): TextEntry {
     ...makeEntry(),
     format: 'markdown',
     html_source: null,
-    source: null,
-    title: null,
-    note: null,
     original_text:
       '```mermaid\nflowchart LR\n  A[Node]\n  click A "https://example.com"\n```',
   };

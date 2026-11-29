@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
-import type { GenerationParams, TextEntry } from '../lib/tauri';
+import type { TextEntry } from '../lib/tauri';
+import { makeGenerationParams, makeTextEntry } from '../test/factories';
 
 const { setEntryTitle, setEntryNote, showNotification } = vi.hoisted(() => ({
   setEntryTitle: vi.fn().mockResolvedValue(undefined),
@@ -22,41 +23,25 @@ vi.mock('../lib/tauri', () => ({
 import { EntryHeader } from './EntryHeader';
 import { useLocaleStore } from '../stores/locale';
 
-const GENERATION: GenerationParams = {
-  engine: 'silero_native',
-  voice: 'xenia',
-  sample_rate: 24000,
-  model: null,
-  app_version: '0.5.0',
+const GENERATION = makeGenerationParams({
   code_block_mode: 'brief',
-  normalized_text_sha256: null,
-  audio_codec: 'Ogg Opus',
   audio_bytes: 1024,
-};
+});
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
-  return {
-    id: 'entry-1',
+  return makeTextEntry({
     original_text: '## Установка\n\nТекст записи',
-    normalized_text: null,
-    status: 'ready',
     format: 'markdown',
-    display_mode: null,
-    html_source: null,
-    source: null,
     title: 'Тёмная сторона инлайнинга',
     note: 'вернуться к бенчмаркам Wasm',
     created_at: '2026-11-02T07:03:00',
     audio_generated_at: '2026-11-02T07:04:00',
     audio_path: 'entry-1.opus',
-    timestamps_path: null,
     duration_sec: 42,
-    was_regenerated: false,
     generation_count: 1,
     generation: GENERATION,
-    error_message: null,
     ...overrides,
-  };
+  });
 }
 
 describe('EntryHeader', () => {

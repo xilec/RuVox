@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
 import type { TextEntry } from '../lib/tauri';
+import { makeTextEntry } from '../test/factories';
 
 vi.mock('../lib/tauri', () => ({
   commands: {
@@ -31,28 +32,10 @@ vi.mock('../lib/viewerCopy', () => ({
 import { TextViewer } from './TextViewer';
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
-  return {
-    id: 'entry-1',
+  return makeTextEntry({
     original_text: 'Вызови getUserData через API',
-    normalized_text: null,
-    status: 'ready',
-    format: 'plain',
-    display_mode: null,
-    html_source: null,
-    source: null,
-    title: null,
-    note: null,
-    created_at: '2026-07-27T00:00:00Z',
-    audio_generated_at: null,
-    audio_path: null,
-    timestamps_path: null,
-    duration_sec: null,
-    was_regenerated: false,
-    generation_count: 0,
-    generation: null,
-    error_message: null,
     ...overrides,
-  };
+  });
 }
 
 /** One entry per display path: verbatim plain text, rendered Markdown and

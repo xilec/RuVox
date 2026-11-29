@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
 import type { TextEntry } from '../lib/tauri';
+import { makeGenerationParams, makeTextEntry } from '../test/factories';
 
 const {
   cancelSynthesis,
@@ -61,28 +62,7 @@ function makeEntry(
   status: TextEntry['status'],
   overrides: Partial<TextEntry> = {},
 ): TextEntry {
-  return {
-    id: 'entry-1',
-    original_text: 'тестовый текст',
-    normalized_text: null,
-    status,
-    format: 'plain',
-    display_mode: null,
-    html_source: null,
-    source: null,
-    title: null,
-    note: null,
-    created_at: '2026-07-27T00:00:00Z',
-    audio_generated_at: null,
-    audio_path: null,
-    timestamps_path: null,
-    duration_sec: null,
-    was_regenerated: false,
-    generation_count: 0,
-    generation: null,
-    error_message: null,
-    ...overrides,
-  };
+  return makeTextEntry({ status, ...overrides });
 }
 
 describe('QueueList context menu', () => {
@@ -430,17 +410,10 @@ describe('QueueList context menu', () => {
     const entry: TextEntry = {
       ...makeEntry('ready'),
       generation_count: 1,
-      generation: {
-        engine: 'silero_native',
-        voice: 'xenia',
-        sample_rate: 24000,
-        model: null,
-        app_version: '0.5.0',
+      generation: makeGenerationParams({
         code_block_mode: 'read',
-        normalized_text_sha256: null,
-        audio_codec: 'Ogg Opus',
         audio_bytes: 1024,
-      },
+      }),
     };
     await renderWith(entry);
     await openMenu();
@@ -502,18 +475,11 @@ describe('QueueList context menu', () => {
     it('opens the dialog for a synthesized entry', async () => {
       const entry: TextEntry = {
         ...makeEntry('ready'),
-        audio_generated_at: '2026-08-31T00:00:00Z',
-        generation: {
-          engine: 'silero_native',
-          voice: 'xenia',
-          sample_rate: 24000,
-          model: null,
-          app_version: '0.5.0',
+        audio_generated_at: '2026-08-31T00:00:00',
+        generation: makeGenerationParams({
           code_block_mode: 'brief',
-          normalized_text_sha256: null,
-          audio_codec: 'Ogg Opus',
           audio_bytes: 1024,
-        },
+        }),
       };
       await renderWith(entry);
       dblclickItem();

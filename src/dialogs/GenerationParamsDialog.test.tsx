@@ -3,46 +3,31 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { GenerationParams, TextEntry } from '../lib/tauri';
+import type { TextEntry } from '../lib/tauri';
+import { makeGenerationParams, makeTextEntry } from '../test/factories';
 import { useLocaleStore } from '../stores/locale';
 
 import { GenerationParamsDialog } from './GenerationParamsDialog';
 
-const SNAPSHOT: GenerationParams = {
-  engine: 'silero_native',
-  voice: 'xenia',
-  sample_rate: 24000,
+const SNAPSHOT = makeGenerationParams({
   model: { name: 'silero_v5_ru', sha256: 'ab12'.repeat(8) },
-  app_version: '0.5.0',
   code_block_mode: 'read',
   normalized_text_sha256: 'cd34'.repeat(8),
-  audio_codec: 'Ogg Opus',
   audio_bytes: 1536 * 1024,
-};
+});
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
-  return {
-    id: 'entry-1',
+  return makeTextEntry({
     original_text: 'тест',
-    normalized_text: null,
-    status: 'ready',
     format: null,
-    display_mode: null,
-    html_source: null,
-    source: null,
-    title: null,
-    note: null,
     created_at: '2026-08-01T10:00:00',
     audio_generated_at: '2026-08-01T10:00:05',
     audio_path: 'entry-1.opus',
-    timestamps_path: null,
     duration_sec: 75,
-    was_regenerated: false,
     generation_count: 1,
     generation: SNAPSHOT,
-    error_message: null,
     ...overrides,
-  };
+  });
 }
 
 describe('GenerationParamsDialog', () => {
