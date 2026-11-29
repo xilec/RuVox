@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Added
+- **Local images in imported Markdown and HTML documents** — file imports keep a per-entry folder with the source snapshot and referenced images: hardlinks by default (with per-resource copy fallback), independent copies, or absolute paths chosen in Settings; the viewer renders them as data URIs without rewriting the entry text, and entry parameters report the mode and any fallback count.
+
 - **User guide** — a Russian end-to-end guide to the interface, linked from
   the README: first launch and model bundles, adding text, the preview, the
   queue, playback, settings, the dictionary, the tray, a hotkey reference and

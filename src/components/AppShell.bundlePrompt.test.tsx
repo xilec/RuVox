@@ -92,6 +92,7 @@ const CONFIG: UIConfig = {
   text_format: 'plain',
   max_cache_size_mb: 500,
   code_block_mode: 'brief',
+  import_asset_mode: 'hardlink',
   english_reading: 'auto',
   reading_width: 'narrow',
   reading_scale: 100,

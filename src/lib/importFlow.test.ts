@@ -50,6 +50,7 @@ describe('file imports: extension decides (spec scenario)', () => {
       text: '# Заголовок',
       format: 'markdown',
       plainFallback: null,
+      sourcePath: 'notes.md',
     });
   });
 
@@ -57,28 +58,28 @@ describe('file imports: extension decides (spec scenario)', () => {
     const on = expectAction(() =>
       resolveImport({ kind: 'file', fileName: 'заметки.txt', text: 'Просто текст' }, GATE_ON),
     );
-    expect(on).toEqual({ kind: 'preview', text: 'Просто текст', format: 'plain', plainFallback: null });
+    expect(on).toEqual({ kind: 'preview', text: 'Просто текст', format: 'plain', plainFallback: null, sourcePath: 'заметки.txt' });
 
     const off = expectAction(() =>
       resolveImport({ kind: 'file', fileName: 'notes.txt', text: 'plain text' }, GATE_OFF),
     );
-    expect(off).toEqual({ kind: 'direct-plain', text: 'plain text', format: 'plain' });
+    expect(off).toEqual({ kind: 'direct-plain', text: 'plain text', format: 'plain', sourcePath: 'notes.txt' });
   });
 
   it('routes .md directly as markdown when the gate is disabled', () => {
     const action = expectAction(() =>
       resolveImport({ kind: 'file', fileName: 'README.md', text: '# Инструкция' }, GATE_OFF),
     );
-    expect(action).toEqual({ kind: 'direct-plain', text: '# Инструкция', format: 'markdown' });
+    expect(action).toEqual({ kind: 'direct-plain', text: '# Инструкция', format: 'markdown', sourcePath: 'README.md' });
   });
 
   it.each(['page.html', 'PAGE.HTM', 'c:/dir/a.htm'])('routes %s to the html path', (name) => {
     const markup = '<p>Привет из файла</p>';
     const gated = expectAction(() => resolveImport({ kind: 'file', fileName: name, text: markup }, GATE_ON));
-    expect(gated).toEqual({ kind: 'preview', text: markup, format: 'html', plainFallback: null });
+    expect(gated).toEqual({ kind: 'preview', text: markup, format: 'html', plainFallback: null, sourcePath: name });
 
     const direct = expectAction(() => resolveImport({ kind: 'file', fileName: name, text: markup }, GATE_OFF));
-    expect(direct).toEqual({ kind: 'direct-html', html: markup, plainFallback: null });
+    expect(direct).toEqual({ kind: 'direct-html', html: markup, plainFallback: null, sourcePath: name });
   });
 
   it('rejects unsupported extensions with the coded error', () => {

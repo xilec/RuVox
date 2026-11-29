@@ -85,6 +85,7 @@ fn apply_config_patch_applies_each_field_in_isolation() {
         piper_voice: _,
         teratts_voice: _,
         language: _,
+        import_asset_mode: _,
     } = UIConfigPatch::default();
 
     struct Case {
@@ -202,6 +203,13 @@ fn apply_config_patch_applies_each_field_in_isolation() {
             field: "piper_voice",
             patch: UIConfigPatch {
                 piper_voice: Some("irina".to_string()),
+                ..Default::default()
+            },
+        },
+        Case {
+            field: "import_asset_mode",
+            patch: UIConfigPatch {
+                import_asset_mode: Some("copy".to_string()),
                 ..Default::default()
             },
         },
@@ -336,6 +344,7 @@ fn apply_config_patch_all_none_leaves_config_untouched() {
         piper_voice: "irina".to_string(),
         teratts_voice: "ru_m5".to_string(),
         language: "ru".to_string(),
+        import_asset_mode: "copy".to_string(),
     };
     let before = serde_json::to_value(&config).unwrap();
 

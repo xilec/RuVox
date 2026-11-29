@@ -84,6 +84,7 @@ async fn add_ready_entry(t: &TestApp) -> String {
         None,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -519,6 +520,7 @@ async fn regenerate_entry_rejects_processing_entry_and_synthesis_continues() {
         None,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -557,6 +559,7 @@ async fn cancel_synthesis_aborts_in_flight_task_and_marks_entry_cancelled() {
         t.state(),
         "текст".to_string(),
         true,
+        None,
         None,
         None,
         None,
@@ -827,6 +830,7 @@ async fn set_entry_display_mode_leaves_source_format_unchanged() {
         Some(TextFormat::Markdown),
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -880,6 +884,7 @@ async fn set_entry_title_trims_persists_and_emits() {
         "# Заголовок\n\nТекст".to_string(),
         false,
         Some(TextFormat::Markdown),
+        None,
         None,
         None,
     )
@@ -1063,6 +1068,7 @@ async fn add_text_entry_with_html_params_persists_source_and_synthesizes_text() 
         Some(TextFormat::Html),
         Some("<p>Вызови <code>API</code></p>".to_string()),
         Some(crate::storage::schema::EntrySource::File),
+        None,
     )
     .await
     .unwrap();
@@ -1102,6 +1108,7 @@ async fn tts_failure_emits_entry_updated_error_then_tts_error() {
         t.state(),
         "текст".to_string(),
         false,
+        None,
         None,
         None,
         None,
@@ -1202,6 +1209,7 @@ async fn add_text_entry_accepts_long_input_with_piper() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("long input must be accepted with Piper active");
@@ -1237,6 +1245,7 @@ async fn add_text_entry_accepts_input_at_limit() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("input at the limit must be accepted");
@@ -1255,6 +1264,7 @@ async fn add_text_entry_accepts_long_input_with_silero() {
         t.state(),
         "а".repeat(100_001),
         false,
+        None,
         None,
         None,
         None,
@@ -1384,6 +1394,7 @@ async fn synthesis_records_generation_snapshot() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("entry accepted");
@@ -1444,6 +1455,7 @@ async fn update_config_code_block_mode_applies_live_to_synthesis() {
         t.state(),
         "```python\nprint('hi')\n```".to_string(),
         false,
+        None,
         None,
         None,
         None,
@@ -1532,6 +1544,7 @@ async fn regeneration_refreshes_generation_snapshot() {
         t.state(),
         "Привет".to_string(),
         false,
+        None,
         None,
         None,
         None,

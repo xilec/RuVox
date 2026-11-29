@@ -98,8 +98,29 @@ describe('GenerationParamsDialog', () => {
     const body = document.body.textContent ?? '';
     expect(body).not.toContain('silero_v5_ru');
     // Every nulled row shows the placeholder: source, sample rate, model,
-    // code-block mode, text checksum, and the audio row.
-    expect(body.split('—').length - 1).toBe(6);
+    // code-block mode, asset mode, text checksum, and the audio row.
+    expect(body.split('—').length - 1).toBe(7);
+  });
+
+  it('renders the hardlink mode and its fallback count', () => {
+    render(makeEntry({ asset_mode: 'hardlink', asset_fallback_count: 2 }));
+
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('Ресурсы');
+    expect(body).toContain('Жёсткая ссылка');
+    expect(body).toMatch(/Скопировано вместо ссылки\s*2/);
+  });
+
+  it('omits the fallback row for copies and entries without assets', () => {
+    render(makeEntry({ asset_mode: 'copy', asset_fallback_count: 3 }));
+    let body = document.body.textContent ?? '';
+    expect(body).toContain('Копия');
+    expect(body).not.toContain('Скопировано вместо ссылки');
+
+    render(makeEntry({ asset_mode: null, asset_fallback_count: 3 }));
+    body = document.body.textContent ?? '';
+    expect(body).toContain('Ресурсы');
+    expect(body).not.toContain('Скопировано вместо ссылки');
   });
 
   it('shows the legacy line for an entry without a snapshot', () => {

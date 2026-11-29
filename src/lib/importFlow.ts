@@ -124,10 +124,19 @@ function routesAsHtml(contentType: string | null, body: string): boolean {
  *  disabled → direct ingestion honoring the same format. HTML keeps its
  *  existing direct executor shape so extraction failure handling stays in
  *  one place. */
-function routed(format: EntryFormat, text: string, o: ImportOptions): AddAction {
-  if (o.previewEnabled) return { kind: 'preview', text, format, plainFallback: null };
-  if (format === 'html') return { kind: 'direct-html', html: text, plainFallback: null };
-  return { kind: 'direct-plain', text, format };
+function routed(
+  format: EntryFormat,
+  text: string,
+  o: ImportOptions,
+  sourcePath?: string,
+): AddAction {
+  if (o.previewEnabled) {
+    return { kind: 'preview', text, format, plainFallback: null, sourcePath };
+  }
+  if (format === 'html') {
+    return { kind: 'direct-html', html: text, plainFallback: null, sourcePath };
+  }
+  return { kind: 'direct-plain', text, format, sourcePath };
 }
 
 /**
@@ -140,7 +149,7 @@ function routed(format: EntryFormat, text: string, o: ImportOptions): AddAction 
 export function resolveImport(source: ImportSource, o: ImportOptions): AddAction {
   if (source.kind === 'file') {
     const format = formatForFileName(source.fileName);
-    return routed(format, source.text, o);
+    return routed(format, source.text, o, source.fileName);
   }
 
   const raw = source.body;

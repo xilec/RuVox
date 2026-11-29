@@ -82,6 +82,9 @@ export function AppShell() {
   // Where the previewed text came from (clipboard or an import): recorded on
   // the entry when synthesis is confirmed from the dialog.
   const [previewSource, setPreviewSource] = useState<EntrySource>('clipboard');
+  // Path of an imported file behind the preview, used to prepare its assets
+  // when the user confirms synthesis. Clipboard/URL previews carry null.
+  const [previewSourcePath, setPreviewSourcePath] = useState<string | null>(null);
   // Regeneration preview (preview-dialog spec): the queue context menu hands
   // the entry here instead of synthesizing right away. The dialog shows the
   // stored original_text; only a confirmed «Перегенерировать» reaches the
@@ -263,14 +266,15 @@ export function AppShell() {
           setPreviewFormat(action.format ?? null);
           setPreviewPlainFallback(null);
           setPreviewSource(source.kind === 'url' ? 'url' : 'file');
+          setPreviewSourcePath(source.kind === 'file' ? source.fileName : null);
           setPreviewOpen(true);
           setPending(false);
           return;
         case 'direct-plain':
-          await doAddEntry(action.text, true, action.format, undefined, source.kind === 'url' ? 'url' : 'file');
+          await doAddEntry(action.text, true, action.format, undefined, source.kind === 'url' ? 'url' : 'file', action.sourcePath ?? null);
           return;
         case 'direct-html': {
-          const ingested = await addHtmlEntry(action.html, true, source.kind === 'url' ? 'url' : 'file');
+          const ingested = await addHtmlEntry(action.html, true, source.kind === 'url' ? 'url' : 'file', action.sourcePath ?? null);
           if (!ingested) {
             notifications.show({
               title: tt('errors.title'),
@@ -487,6 +491,7 @@ export function AppShell() {
           setPreviewFormat(null);
           setPreviewPlainFallback(action.plainFallback);
           setPreviewSource('clipboard');
+          setPreviewSourcePath(null);
           setPreviewOpen(true);
           setPending(false);
           return;
@@ -518,10 +523,11 @@ export function AppShell() {
     rawHtml: string,
     playWhenReady: boolean,
     source: EntrySource,
+    sourcePath?: string | null,
   ): Promise<boolean> {
     const action = resolveIngest(rawHtml, 'html');
     if (action.kind !== 'html') return false;
-    await doAddEntry(action.text, playWhenReady, 'html', action.htmlSource, source);
+    await doAddEntry(action.text, playWhenReady, 'html', action.htmlSource, source, sourcePath);
     return true;
   }
 
@@ -531,6 +537,7 @@ export function AppShell() {
     format?: EntryFormat,
     htmlSource?: string,
     source: EntrySource = 'clipboard',
+    sourcePath?: string | null,
   ) {
     // The source format recorded at ingestion: explicit for imports and
     // dialog choices, detected otherwise, so the viewer can derive its views
@@ -543,6 +550,7 @@ export function AppShell() {
         sourceFormat,
         htmlSource,
         source,
+        sourcePath,
       );
       // Select the new entry so TextViewer swaps to its content; entry_updated
       // events from the backend will populate the full TextEntry shortly.
@@ -590,7 +598,7 @@ export function AppShell() {
         // plain text, exactly like the ungated direct path. With no carried
         // fallback the `html` selection was explicit — keep the red error.
         if (sourceFormat === 'html' && plainFallback) {
-          void doAddEntry(plainFallback, playWhenReady, undefined, undefined, previewSource);
+          void doAddEntry(plainFallback, playWhenReady, undefined, undefined, previewSource, previewSourcePath);
           return;
         }
         notifications.show({
@@ -601,10 +609,10 @@ export function AppShell() {
         setPending(false);
         return;
       case 'html':
-        void doAddEntry(action.text, playWhenReady, 'html', action.htmlSource, previewSource);
+        void doAddEntry(action.text, playWhenReady, 'html', action.htmlSource, previewSource, previewSourcePath);
         return;
       case 'direct':
-        void doAddEntry(action.text, playWhenReady, action.format, undefined, previewSource);
+        void doAddEntry(action.text, playWhenReady, action.format, undefined, previewSource, previewSourcePath);
         return;
     }
   }

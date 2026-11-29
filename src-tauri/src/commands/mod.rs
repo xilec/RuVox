@@ -23,8 +23,8 @@ use crate::pipeline::tracked_text::CharMapping;
 use crate::pipeline::{Span, TTSPipeline};
 use crate::state::AppState;
 use crate::storage::schema::{
-    DisplayMode, EntryId, EntrySource, EntryStatus, GenerationParams, ModelParams, TextEntry,
-    TextFormat, UIConfig, UIConfigPatch, WordTimestamp,
+    DisplayMode, EntryId, EntrySource, EntryStatus, GenerationParams, ImportAssetMode, ModelParams,
+    TextEntry, TextFormat, UIConfig, UIConfigPatch, WordTimestamp,
 };
 use crate::storage::service::{StorageError, StorageService};
 use crate::storage::title::TITLE_MAX_CHARS;
@@ -247,16 +247,32 @@ fn ingest_text<R: Runtime>(
     format: Option<TextFormat>,
     html_source: Option<String>,
     source: Option<EntrySource>,
+    source_path: Option<String>,
 ) -> CmdResult<String> {
     if text.trim().is_empty() {
         return Err(CommandError::internal("input.empty", vec![]));
     }
 
-    let entry = state
+    let mut entry = state
         .storage
-        .add_entry_with_source(text, format, html_source, source)
+        .add_entry_with_source(text.clone(), format, html_source, source, None)
         .map_err(CommandError::from)?;
     let entry_id = entry.id;
+
+    if let Some(ref path) = source_path {
+        let config = state.storage.load_config().map_err(CommandError::from)?;
+        let mode = ImportAssetMode::from_config(&config.import_asset_mode);
+        let assets =
+            local_asset::prepare_assets(state.storage.data_dir(), entry_id, &text, path, mode)?;
+        entry.source_path = Some(assets.source_path.clone());
+        entry.asset_mode = Some(assets.mode);
+        entry.asset_dir = assets.asset_dir.clone();
+        entry.asset_fallback_count = assets.fallback_count;
+        state
+            .storage
+            .update_entry(entry.clone())
+            .map_err(CommandError::from)?;
+    }
 
     emit_entry_updated(&app, &entry);
 
@@ -279,7 +295,9 @@ fn ingest_text<R: Runtime>(
 /// extracted plain text as `text`, and the sanitized markup as
 /// `html_source` (rendering only — synthesis always normalizes `text`).
 /// `source` records where the text came from (clipboard / file / URL) for
-/// the generation-params dialog.
+/// the generation-params dialog. `source_path` is the imported file path used
+/// by the viewer to resolve local images; clipboard and URL callers pass null.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn add_text_entry<R: Runtime>(
     app: AppHandle<R>,
@@ -289,6 +307,7 @@ pub async fn add_text_entry<R: Runtime>(
     format: Option<TextFormat>,
     html_source: Option<String>,
     source: Option<EntrySource>,
+    source_path: Option<String>,
 ) -> CmdResult<String> {
     ingest_text(
         app,
@@ -298,6 +317,7 @@ pub async fn add_text_entry<R: Runtime>(
         format,
         html_source,
         source,
+        source_path,
     )
 }
 
@@ -332,6 +352,7 @@ pub async fn add_clipboard_entry<R: Runtime>(
         None,
         None,
         Some(EntrySource::Clipboard),
+        None,
     )
 }
 
@@ -1769,7 +1790,7 @@ pub async fn get_log_dir<R: Runtime>(app: AppHandle<R>) -> CmdResult<String> {
 /// Upper bound for images fetched by [`fetch_image_bytes`]. The bytes travel
 /// through IPC into the webview and end up on the clipboard; an uncapped
 /// download would let a hostile page pin unbounded memory.
-const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 
 /// Fetch a remote image over http(s) and return its raw bytes for the
 /// viewer's "Copy image" action (#231).
@@ -1822,6 +1843,10 @@ pub async fn fetch_image_bytes(url: String) -> CmdResult<Vec<u8>> {
 // the glob below re-exports them for lib.rs registration.
 mod import;
 pub use import::{fetch_url_text, pick_import_file, read_text_file};
+
+// Local document assets for imported files (text-display spec).
+mod local_asset;
+pub use local_asset::read_local_image;
 
 // Audio export commands live in commands/export.rs (same domain-seam split).
 mod export;
@@ -1977,6 +2002,9 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.language {
         config.language = v;
+    }
+    if let Some(v) = patch.import_asset_mode {
+        config.import_asset_mode = UIConfig::canonical_import_asset_mode(&v);
     }
 }
 

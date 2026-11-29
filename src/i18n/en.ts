@@ -103,6 +103,11 @@ export const en: Record<MessageKey, string> = {
   'generation.code_block': 'Code blocks',
   'generation.code_block.read': 'read',
   'generation.code_block.brief': 'brief',
+  'generation.asset_mode': 'Resources',
+  'generation.asset_mode.hardlink': 'Hard link',
+  'generation.asset_mode.copy': 'Copy',
+  'generation.asset_mode.absolute': 'Absolute path',
+  'generation.asset_fallback': 'Copied instead of linked',
   'generation.normalized_sha': 'Text checksum',
   'generation.audio': 'Audio',
   'generation.duration': 'Duration',
@@ -360,6 +365,12 @@ export const en: Record<MessageKey, string> = {
   'settings.max_cache_size.description':
     'On startup and manual cleanup the oldest entries are deleted until the cache fits this limit.',
   'settings.max_cache_size.min_error': 'Minimum is 100 MB',
+  'settings.import_asset_mode.label': 'Resource import mode',
+  'settings.import_asset_mode.hardlink': 'Hard link',
+  'settings.import_asset_mode.copy': 'Copy',
+  'settings.import_asset_mode.absolute': 'Absolute path',
+  'settings.import_asset_mode.hint':
+    'A hard link saves space but reflects in-place edits of the source; a copy is an independent snapshot; an absolute path breaks when the source is moved.',
   'settings.data_folder': 'Data folder',
   'settings.logs_folder': 'Logs folder',
   'settings.open_folder': 'Open folder',
@@ -500,6 +511,11 @@ export const en: Record<MessageKey, string> = {
   'errors.image.not_image': 'The server returned something other than an image ({0})',
   'errors.image.no_content_type': 'The server did not send a content type',
   'errors.image.too_large': 'The image is too large ({0} bytes, limit {1})',
+  'errors.image.local_invalid_path': 'Invalid local image path',
+  'errors.image.local_not_found': 'Local image not found: {0}',
+  'errors.image.local_not_image': 'The local file is not an image: {0}',
+  'errors.image.local_read_failed': 'Failed to read the local image',
+  'errors.image.local_prepare_failed': 'Failed to prepare the imported document resources',
 
   // Import (file / URL) error codes — see src-tauri/src/import.rs
   'errors.import.unsupported_extension':

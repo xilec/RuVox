@@ -11,8 +11,8 @@ use uuid::Uuid;
 use crate::storage::eviction;
 pub use crate::storage::eviction::{EvictStats, StartupCleanupStats, SweepStats};
 use crate::storage::schema::{
-    EntryId, EntrySource, EntryStatus, HistoryFile, TextEntry, TextFormat, Timestamps, UIConfig,
-    WordTimestamp,
+    EntryAssets, EntryId, EntrySource, EntryStatus, HistoryFile, TextEntry, TextFormat, Timestamps,
+    UIConfig, WordTimestamp,
 };
 use crate::storage::title::derive_title;
 
@@ -227,18 +227,19 @@ impl StorageService {
 
     /// Add a new entry with an auto-generated UUID. Persists history.
     pub fn add_entry(&self, original_text: String) -> Result<TextEntry> {
-        self.add_entry_with_source(original_text, None, None, None)
+        self.add_entry_with_source(original_text, None, None, None, None)
     }
 
     /// Add a new entry with an explicit source format, sanitized HTML source
-    /// (HTML ingestion path) and the ingestion source annotation. Persists
-    /// history.
+    /// (HTML ingestion path), the ingestion source annotation and the
+    /// local-resource metadata prepared by ingestion. Persists history.
     pub fn add_entry_with_source(
         &self,
         original_text: String,
         format: Option<TextFormat>,
         html_source: Option<String>,
         source: Option<EntrySource>,
+        assets: Option<EntryAssets>,
     ) -> Result<TextEntry> {
         // Strip the UTF-8 BOM if present (matches what the prior Qt-based build did,
         // keeping cached entries identical between the two implementations).
@@ -257,6 +258,10 @@ impl StorageService {
             display_mode: None,
             html_source,
             source,
+            source_path: assets.as_ref().map(|a| a.source_path.clone()),
+            asset_mode: assets.as_ref().map(|a| a.mode),
+            asset_dir: assets.as_ref().and_then(|a| a.asset_dir.clone()),
+            asset_fallback_count: assets.as_ref().map_or(0, |a| a.fallback_count),
             title,
             note: None,
             created_at: Utc::now().naive_utc(),
@@ -331,6 +336,14 @@ impl StorageService {
             }
             if let Some(ref filename) = entry.timestamps_path {
                 remove_file_if_exists(&self.audio_dir.join(filename));
+            }
+            if let Some(ref dir) = entry.asset_dir {
+                // Only folders created by ingestion are named here; never
+                // follow a path supplied from outside the entry record.
+                let folder = self.data_dir.join("sources").join(dir);
+                if folder.is_dir() {
+                    let _ = fs::remove_dir_all(folder);
+                }
             }
             self.entries.write().remove(id);
             self.save_history()?;
@@ -582,6 +595,7 @@ impl StorageService {
         config.english_reading = UIConfig::canonical_english_reading(&config.english_reading);
         config.reading_width = UIConfig::canonical_reading_width(&config.reading_width).to_owned();
         config.reading_scale = UIConfig::clamp_reading_scale(config.reading_scale);
+        config.import_asset_mode = UIConfig::canonical_import_asset_mode(&config.import_asset_mode);
         Ok(config)
     }
 

@@ -57,7 +57,10 @@ export function ViewerContextMenu({ containerRef, onAddToDictionary }: Props) {
         x: e.clientX,
         y: e.clientY,
         linkHref: link?.getAttribute('href') ?? null,
-        imageSrc: image?.getAttribute('src') ?? null,
+        // A local image's rendered src is a data URI; the authored URL is
+        // kept on the element so copy-address stays faithful to the source.
+        imageSrc:
+          image?.getAttribute('data-orig-src') ?? image?.getAttribute('src') ?? null,
         selection,
       });
     };

@@ -51,10 +51,29 @@ export async function copyImageAddress(src: string): Promise<void> {
  * scheme/content-type/size and keeps the webview free of any blanket
  * arbitrary-host network capability.
  */
+/** Decode a data URI produced by the local-image resolver, if any. */
+function inlineImageBytes(src: string): Uint8Array | null {
+  const match = /^data:[^;,]+;base64,([A-Za-z0-9+/=]+)$/.exec(src);
+  if (!match) return null;
+  try {
+    const binary = atob(match[1]);
+    return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetch an image (remote images included) and write its bitmap to the
+ * clipboard. Remote downloads run in a Rust command (#231): it validates
+ * scheme/content-type/size and keeps the webview free of any blanket
+ * arbitrary-host network capability. Local images already arrive as data
+ * URIs from that same guarded backend path, so they are decoded here.
+ */
 export async function copyImageBitmap(src: string): Promise<void> {
   try {
-    const bytes = await commands.fetchImageBytes(resolveUrl(src));
-    const image = await Image.fromBytes(new Uint8Array(bytes));
+    const bytes = inlineImageBytes(src) ?? (await commands.fetchImageBytes(resolveUrl(src)));
+    const image = await Image.fromBytes(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
     await writeImage(image);
   } catch (err) {
     notifyError(err);

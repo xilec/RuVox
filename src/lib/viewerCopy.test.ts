@@ -81,6 +81,17 @@ describe('copyImageBitmap', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('decodes a local data URI without fetching it remotely', async () => {
+    const image = { rid: 43 };
+    fromBytes.mockResolvedValueOnce(image);
+
+    await copyImageBitmap('data:image/png;base64,AQID');
+
+    expect(fetchImageBytes).not.toHaveBeenCalled();
+    expect(fromBytes).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
+    expect(writeImage).toHaveBeenCalledWith(image);
+  });
+
   it('resolves relative srcs against the document base before fetching', async () => {
     fetchImageBytes.mockResolvedValueOnce([]);
     await copyImageBitmap('/img/logo.png');

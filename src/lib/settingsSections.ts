@@ -5,7 +5,7 @@
 
 import type { MessageKey } from '../i18n/ru';
 import { translate } from './i18n';
-import type { EngineKind, ReadingWidth } from './tauri';
+import type { EngineKind, ImportAssetMode, ReadingWidth } from './tauri';
 
 /** Single source of truth for the form state shared by every section. */
 export interface SettingsFormValues {
@@ -19,6 +19,7 @@ export interface SettingsFormValues {
   preview_dialog_enabled: boolean;
   hide_to_tray_on_close: boolean;
   max_cache_size_mb: number;
+  import_asset_mode: ImportAssetMode;
   code_block_mode: string;
   english_reading: string;
   reading_width: ReadingWidth;
@@ -67,6 +68,7 @@ export type SettingsRowId =
   | 'notify_on_ready'
   | 'notify_on_error'
   | 'max_cache_size_mb'
+  | 'import_asset_mode'
   | 'data_folder'
   | 'cleanup'
   | 'hide_to_tray_on_close'
@@ -162,6 +164,23 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     section: 'notifications',
     labelKeys: ['settings.notify_on_error'],
     synonyms: ['notification', 'уведомление', 'error', 'ошибка', 'сбой', 'тост'],
+  },
+  {
+    id: 'import_asset_mode',
+    section: 'storage',
+    labelKeys: ['settings.import_asset_mode.label'],
+    synonyms: [
+      'import',
+      'импорт',
+      'asset',
+      'ресурсы',
+      'hardlink',
+      'жёсткая ссылка',
+      'copy',
+      'копия',
+      'absolute',
+      'абсолютный путь',
+    ],
   },
   {
     id: 'max_cache_size_mb',
@@ -278,6 +297,7 @@ export const SECTION_OF: Record<SettingsField, SettingsSectionId> = {
   notify_on_ready: 'notifications',
   notify_on_error: 'notifications',
   max_cache_size_mb: 'storage',
+  import_asset_mode: 'storage',
   hide_to_tray_on_close: 'interface',
   theme: 'interface',
   language: 'interface',

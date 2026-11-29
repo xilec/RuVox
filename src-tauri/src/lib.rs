@@ -497,6 +497,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         get_cache_dir,
         get_log_dir,
         fetch_image_bytes,
+        read_local_image,
         pick_import_file,
         read_text_file,
         fetch_url_text,

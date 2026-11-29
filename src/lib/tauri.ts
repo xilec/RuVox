@@ -25,6 +25,10 @@ export type DisplayMode = 'rendered' | 'plain';
  * entries created before the field existed). */
 export type EntrySource = 'clipboard' | 'file' | 'url';
 
+/** How local resources of an imported document are stored. Chosen in
+ * Settings; the entry records the mode used at its import time. */
+export type ImportAssetMode = 'hardlink' | 'copy' | 'absolute';
+
 export interface TextEntry {
   id: EntryId;
   original_text: string;
@@ -42,6 +46,14 @@ export interface TextEntry {
   html_source: string | null;
   /** Where the text came from; null for legacy entries. */
   source: EntrySource | null;
+  /** Absolute path of the imported source file, regardless of mode. */
+  source_path: string | null;
+  /** Mode frozen at import; null for entries without local assets. */
+  asset_mode: ImportAssetMode | null;
+  /** Folder under data/sources/ with the source snapshot and manifest. */
+  asset_dir: string | null;
+  /** Resources that fell back from hardlink to copy. */
+  asset_fallback_count: number;
   /** Display title seeded from the first usable line of `original_text` and
    * editable in the viewer header; null = fall back to the same derivation
    * (legacy entries and cleared titles). */
@@ -179,6 +191,8 @@ export interface UIConfig {
   /** UI language: "ru" (default) | "en". Mirrors UIConfig.language on the
    *  backend; narrowed to a Locale via toLocale() before use. */
   language: string;
+  /** Resource import strategy for new file imports; default hardlink. */
+  import_asset_mode: ImportAssetMode;
   window_geometry: [number, number, number, number] | null;
   preview_dialog_enabled: boolean;
   /** Hide the window into the system tray on close instead of quitting.
@@ -327,6 +341,7 @@ export const commands = {
     format?: EntryFormat,
     html_source?: string,
     source?: EntrySource,
+    source_path?: string | null,
   ): Promise<EntryId> =>
     tauriInvoke('add_text_entry', {
       text,
@@ -334,6 +349,7 @@ export const commands = {
       format: format ?? null,
       htmlSource: html_source ?? null,
       source: source ?? null,
+      sourcePath: source_path ?? null,
     }),
 
   getEntries: (): Promise<TextEntry[]> =>
@@ -517,6 +533,11 @@ export const commands = {
    * the webview holds no arbitrary-host http capability (#231). */
   fetchImageBytes: (url: string): Promise<number[]> =>
     tauriInvoke('fetch_image_bytes', { url }),
+
+  /** Data URI for an image authored in an imported document. The backend
+   * resolves the URL through the entry's assets; no path crosses IPC. */
+  readLocalImage: (id: string, url: string): Promise<string> =>
+    tauriInvoke('read_local_image', { id, url }),
 
   /** Native file picker filtered to importable extensions; null = cancelled
    * (#224). Runs on plain rfd backend-side (no dialog plugin/capability). */

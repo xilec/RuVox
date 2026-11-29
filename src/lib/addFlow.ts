@@ -18,9 +18,9 @@ import { detectFormat } from './detectFormat';
  */
 export type AddAction =
   | { kind: 'empty' }
-  | { kind: 'preview'; text: string; format?: EntryFormat; plainFallback: string | null }
-  | { kind: 'direct-html'; html: string; plainFallback: string | null }
-  | { kind: 'direct-plain'; text: string; format?: EntryFormat };
+  | { kind: 'preview'; text: string; format?: EntryFormat; plainFallback: string | null; sourcePath?: string }
+  | { kind: 'direct-html'; html: string; plainFallback: string | null; sourcePath?: string }
+  | { kind: 'direct-plain'; text: string; format?: EntryFormat; sourcePath?: string };
 
 /**
  * Maps the clipboard probe results to the next step of the Add flow.

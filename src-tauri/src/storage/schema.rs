@@ -52,6 +52,61 @@ pub enum EntrySource {
     Url,
 }
 
+/// How local resources of an imported document are stored. Chosen in
+/// Settings, frozen on the entry at import time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportAssetMode {
+    /// Link resource files into the app's asset folder; copy on failure.
+    Hardlink,
+    /// Independent byte copies.
+    Copy,
+    /// Keep only the source path; resolve resources from the original file.
+    Absolute,
+}
+
+impl ImportAssetMode {
+    pub fn from_config(raw: &str) -> Self {
+        match raw {
+            "copy" => Self::Copy,
+            "absolute" => Self::Absolute,
+            _ => Self::Hardlink,
+        }
+    }
+
+    pub fn as_config_str(self) -> &'static str {
+        match self {
+            Self::Hardlink => "hardlink",
+            Self::Copy => "copy",
+            Self::Absolute => "absolute",
+        }
+    }
+}
+
+/// One resource recorded in an entry's `manifest.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetRecord {
+    pub file: String,
+    pub method: String,
+    pub fallback: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AssetManifest {
+    pub version: u32,
+    #[serde(default)]
+    pub images: std::collections::HashMap<String, AssetRecord>,
+}
+
+/// Asset metadata produced by ingestion and written onto the entry.
+#[derive(Debug, Clone)]
+pub struct EntryAssets {
+    pub mode: ImportAssetMode,
+    pub source_path: String,
+    pub asset_dir: Option<String>,
+    pub fallback_count: u32,
+}
+
 /// A text entry in the TTS queue.
 ///
 /// Field names match the on-disk `history.json` format that originated in
@@ -82,6 +137,20 @@ pub struct TextEntry {
     /// entries created before the field existed.
     #[serde(default)]
     pub source: Option<EntrySource>,
+    /// Absolute path of the local file this entry was imported from. Resolves
+    /// relative image references in the viewer; `None` for clipboard/URL and
+    /// legacy entries. Immutable after ingestion.
+    #[serde(default)]
+    pub source_path: Option<String>,
+    /// Import mode fixed at ingestion; `None` for entries without local assets.
+    #[serde(default)]
+    pub asset_mode: Option<ImportAssetMode>,
+    /// Folder name under `data/sources/` holding the source snapshot and manifest.
+    #[serde(default)]
+    pub asset_dir: Option<String>,
+    /// Resources that could not be hardlinked and were copied instead.
+    #[serde(default)]
+    pub asset_fallback_count: u32,
     /// Display title, seeded at ingestion from the first usable line of
     /// `original_text` and editable in the viewer header. `None` means no
     /// explicit title: the UI falls back to the same derivation, so legacy
@@ -259,6 +328,10 @@ pub struct UIConfig {
     /// UI language: `"ru"` (default) | `"en"`.
     #[serde(default = "UIConfig::default_language")]
     pub language: String,
+    /// How resources of imported files are stored: `hardlink` (default),
+    /// `copy` or `absolute`. Canonicalized on load and patch.
+    #[serde(default = "UIConfig::default_import_asset_mode")]
+    pub import_asset_mode: String,
 }
 
 impl UIConfig {
@@ -310,6 +383,9 @@ impl UIConfig {
     fn default_language() -> String {
         "ru".to_string()
     }
+    fn default_import_asset_mode() -> String {
+        ImportAssetMode::Hardlink.as_config_str().to_string()
+    }
 
     /// Canonicalize a raw `code_block_mode` value: the legacy `"skip"` alias
     /// and unknown strings resolve to the default. The `CodeBlockMode` enum
@@ -351,6 +427,13 @@ impl UIConfig {
     pub fn clamp_reading_scale(percent: u32) -> u32 {
         percent.clamp(Self::READING_SCALE_MIN, Self::READING_SCALE_MAX)
     }
+
+    /// Canonicalize the import-asset mode; unknown values fall back to hardlink.
+    pub fn canonical_import_asset_mode(raw: &str) -> String {
+        ImportAssetMode::from_config(raw)
+            .as_config_str()
+            .to_string()
+    }
 }
 
 impl Default for UIConfig {
@@ -375,6 +458,7 @@ impl Default for UIConfig {
             piper_voice: Self::default_piper_voice(),
             teratts_voice: Self::default_teratts_voice(),
             language: Self::default_language(),
+            import_asset_mode: Self::default_import_asset_mode(),
         }
     }
 }
@@ -402,6 +486,7 @@ pub struct UIConfigPatch {
     pub piper_voice: Option<String>,
     pub teratts_voice: Option<String>,
     pub language: Option<String>,
+    pub import_asset_mode: Option<String>,
 }
 
 #[cfg(test)]
