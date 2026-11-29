@@ -121,13 +121,13 @@ entry title — the stored `title`, or the title derived from `original_text`
 when the stored value is `null` — as a single line with an ellipsis when it
 does not fit, and the full title in the native tooltip; the 60-character
 preview of `original_text` SHALL NOT be used as the card identity anymore. The
-card SHALL also show a color-coded status badge with a Russian label
-(`Ожидание` / `Обработка` / `Готово` / `Играет` / `Ошибка` / `Отменено`),
-and the duration formatted as `M:SS` once `duration_sec` is available. The
-`processing` badge SHALL include a spinner. The list SHALL update live from
-`entry_updated` and `entry_removed` events without a full reload. When the
-queue is empty the system SHALL show the hint "Скопируйте текст и нажмите
-Add".
+card SHALL show a color-coded status badge with a Russian label only for
+terminal statuses (`Готово` / `Играет` / `Ошибка` / `Отменено`), and the
+duration formatted as `M:SS` once `duration_sec` is available. A `pending` or
+`processing` card SHALL omit the badge: its stage line already states the
+status. The list SHALL update live from `entry_updated` and `entry_removed`
+events without a full reload. When the queue is empty the system SHALL show
+the hint "Скопируйте текст и нажмите Add".
 
 A `processing` entry SHALL additionally show an indeterminate progress line
 and the elapsed-time text «Синтез… M:SS» (for example «Синтез… 0:42»), and a
@@ -160,9 +160,9 @@ restart.
 
 #### Scenario: Live status update
 
-- GIVEN an entry displayed with status `Обработка`
+- GIVEN an entry whose card shows the synthesis stage line for `Обработка`
 - WHEN an `entry_updated` event arrives with status `ready`
-- THEN the entry's badge switches to `Готово` and the duration appears
+- THEN the stage line is replaced by a `Готово` badge and the duration appears
   without reloading the list
 
 #### Scenario: Processing row shows elapsed time
@@ -177,12 +177,18 @@ restart.
 - WHEN its card is rendered
 - THEN the card shows «В очереди» and no elapsed-time text
 
+#### Scenario: Active cards omit the status badge
+
+- GIVEN entries with status `pending` and `processing`
+- WHEN their cards are rendered
+- THEN neither card shows a status badge, and the stage line carries the status
+
 #### Scenario: Terminal status removes the progress line
 
 - GIVEN a card showing the elapsed time for a `processing` entry
 - WHEN `entry_updated` reports `ready`, `error` or `cancelled` for that entry
-- THEN the progress line and the elapsed-time text disappear and the
-  one-second interval stops
+- THEN the progress line and the elapsed-time text disappear, a status badge
+  appears and the one-second interval stops
 
 #### Scenario: Restart restarts the elapsed time
 
