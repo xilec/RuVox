@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GenerationParams, TextEntry } from '../lib/tauri';
+import { makeTextEntry } from '../test/factories';
 import { useLocaleStore } from '../stores/locale';
 
 import { GenerationParamsDialog } from './GenerationParamsDialog';
@@ -21,28 +22,17 @@ const SNAPSHOT: GenerationParams = {
 };
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
-  return {
-    id: 'entry-1',
+  return makeTextEntry({
     original_text: 'тест',
-    normalized_text: null,
-    status: 'ready',
     format: null,
-    display_mode: null,
-    html_source: null,
-    source: null,
-    title: null,
-    note: null,
     created_at: '2026-08-01T10:00:00',
     audio_generated_at: '2026-08-01T10:00:05',
     audio_path: 'entry-1.opus',
-    timestamps_path: null,
     duration_sec: 75,
-    was_regenerated: false,
     generation_count: 1,
     generation: SNAPSHOT,
-    error_message: null,
     ...overrides,
-  };
+  });
 }
 
 describe('GenerationParamsDialog', () => {

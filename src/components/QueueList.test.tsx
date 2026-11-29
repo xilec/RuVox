@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
 import type { TextEntry } from '../lib/tauri';
+import { makeTextEntry } from '../test/factories';
 
 const {
   cancelSynthesis,
@@ -61,28 +62,7 @@ function makeEntry(
   status: TextEntry['status'],
   overrides: Partial<TextEntry> = {},
 ): TextEntry {
-  return {
-    id: 'entry-1',
-    original_text: 'тестовый текст',
-    normalized_text: null,
-    status,
-    format: 'plain',
-    display_mode: null,
-    html_source: null,
-    source: null,
-    title: null,
-    note: null,
-    created_at: '2026-07-27T00:00:00Z',
-    audio_generated_at: null,
-    audio_path: null,
-    timestamps_path: null,
-    duration_sec: null,
-    was_regenerated: false,
-    generation_count: 0,
-    generation: null,
-    error_message: null,
-    ...overrides,
-  };
+  return makeTextEntry({ status, ...overrides });
 }
 
 describe('QueueList context menu', () => {

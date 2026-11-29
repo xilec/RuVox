@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
 import { commands, type TextEntry } from '../lib/tauri';
+import { makeTextEntry } from '../test/factories';
 
 vi.mock('../lib/tauri', () => ({
   commands: {
@@ -30,28 +31,14 @@ import { TextViewer } from './TextViewer';
 import { useLocaleStore } from '../stores/locale';
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
-  return {
-    id: 'entry-1',
+  return makeTextEntry({
     original_text: '## Установка\n\nЗапусти `pnpm install`.',
-    normalized_text: null,
-    status: 'ready',
     format: 'markdown',
-    display_mode: null,
-    html_source: null,
-    source: null,
     title: 'Тёмная сторона инлайнинга',
     note: 'вернуться к бенчмаркам Wasm',
     created_at: '2026-11-02T07:03:00',
-    audio_generated_at: null,
-    audio_path: null,
-    timestamps_path: null,
-    duration_sec: null,
-    was_regenerated: false,
-    generation_count: 0,
-    generation: null,
-    error_message: null,
     ...overrides,
-  };
+  });
 }
 
 describe('TextViewer entry header', () => {
