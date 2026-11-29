@@ -122,6 +122,10 @@ jobs:
       # ancient cmake_minimum_required — pin the compat floor (design D5
       # of windows-installer-and-release).
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      # espeak-ng's vendored compat headers call __has_include_next, which MSVC
+      # does not define; /D cannot define function-like macros, so force-include
+      # a shim that defines the probe as 0 (Windows build failure #393).
+      CL: /FI${{ github.workspace }}/scripts/msvc-compat.h
       # This job only proves the crate still compiles and links on MSVC, it
       # does not ship the binary — so it drops the release profile's fat LTO
       # and single codegen unit (Cargo.toml [profile.release]).
@@ -197,12 +201,14 @@ jobs:
           node-version: 20
           cache: pnpm
       - name: ONNX Runtime dylib (Piper engine, dlopened at run time)
+      - name: ONNX Runtime dylib (Piper engine, dlopened at run time)
+        # The microsoft/onnxruntime release assets are gone (#392); the shared
+        # library in the pinned PyPI wheel is the same native binary. The
+        # script verifies the wheel sha256 and the extracted ELF.
         run: |
-          ORT_VERSION=1.20.1
-          mkdir -p "$HOME/.local/onnxruntime"
-          curl -L -o /tmp/onnxruntime.tgz \
-            "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz"
-          tar -xzf /tmp/onnxruntime.tgz -C "$HOME/.local/onnxruntime" --strip-components=1
+          bash scripts/fetch-linux-onnxruntime.sh \
+            --version 1.20.1 \
+            --output "$HOME/.local/onnxruntime/lib/libonnxruntime.so"
           echo "ORT_DYLIB_PATH=$HOME/.local/onnxruntime/lib/libonnxruntime.so" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm tauri build --no-bundle

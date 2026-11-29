@@ -68,16 +68,13 @@ sudo pacman -S --needed \
 ## 2. ONNX Runtime (Piper engine)
 
 `piper-rs` dlopens `libonnxruntime.so` at run time. There is no apt
-package — download a release tarball from
-[microsoft/onnxruntime](https://github.com/microsoft/onnxruntime/releases)
-and unpack it somewhere stable:
+package, and the upstream GitHub release assets are gone, so the library is
+extracted from a pinned PyPI wheel by the repo script (it needs `python3`):
 
 ```bash
-ORT_VERSION=1.20.1
-mkdir -p ~/.local/onnxruntime
-curl -L -o /tmp/onnxruntime.tgz \
-  "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz"
-tar -xzf /tmp/onnxruntime.tgz -C ~/.local/onnxruntime --strip-components=1
+bash scripts/fetch-linux-onnxruntime.sh \
+  --version 1.20.1 \
+  --output "$HOME/.local/onnxruntime/lib/libonnxruntime.so"
 
 # Used by piper-rs at build- and run-time.
 echo 'export ORT_DYLIB_PATH="$HOME/.local/onnxruntime/lib/libonnxruntime.so"' >> ~/.bashrc
