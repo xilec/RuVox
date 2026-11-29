@@ -475,7 +475,7 @@ describe('QueueList context menu', () => {
     it('opens the dialog for a synthesized entry', async () => {
       const entry: TextEntry = {
         ...makeEntry('ready'),
-        audio_generated_at: '2026-08-31T00:00:00Z',
+        audio_generated_at: '2026-08-31T00:00:00',
         generation: makeGenerationParams({
           code_block_mode: 'brief',
           audio_bytes: 1024,
