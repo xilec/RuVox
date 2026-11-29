@@ -517,7 +517,7 @@ export const ru = {
   'errors.image.too_large': 'Изображение слишком большое ({0} байт, лимит {1})',
   'errors.image.local_invalid_path': 'Некорректный путь локального изображения',
   'errors.image.local_not_found': 'Локальное изображение не найдено: {0}',
-  'errors.image.local_not_image': 'Локальный файл не является изображением: {0}',
+  'errors.image.local_not_image': 'Локальный файл не является изображением',
   'errors.image.local_read_failed': 'Не удалось прочитать локальное изображение',
   'errors.image.local_prepare_failed': 'Не удалось подготовить ресурсы импортированного документа',
 

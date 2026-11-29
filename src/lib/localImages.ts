@@ -8,6 +8,11 @@ import { commands } from './tauri';
  * those URIs to the rendered DOM only — stored text is never rewritten.
  */
 const uriCache = new Map<string, string>();
+// A long session can accumulate hundreds of images; keep the cache bounded
+// by the encoded payload size so the webview does not retain gigabytes of
+// base64 after browsing many entries.
+const CACHE_LIMIT_BYTES = 16 * 1024 * 1024;
+let cacheBytes = 0;
 
 export function isLocalImageSrc(src: string): boolean {
   if (!src || src.startsWith('//')) return false;
@@ -45,6 +50,14 @@ export async function resolveLocalImages(
           return;
         }
         uriCache.set(key, uri);
+        cacheBytes += uri.length * 2;
+        while (cacheBytes > CACHE_LIMIT_BYTES && uriCache.size > 1) {
+          const oldest = uriCache.keys().next().value;
+          if (oldest === undefined) break;
+          const evicted = uriCache.get(oldest);
+          if (evicted !== undefined) cacheBytes -= evicted.length * 2;
+          uriCache.delete(oldest);
+        }
       }
       if (isCancelled()) return;
       img.setAttribute('data-orig-src', authored);

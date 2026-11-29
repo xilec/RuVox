@@ -36,6 +36,32 @@ pub(crate) fn is_local_ref(url: &str) -> bool {
     })
 }
 
+/// Turn a document URL into a filesystem path: drop angle brackets, query
+/// and fragment, and decode percent escapes. Editors emit all three forms.
+fn normalize_ref(url: &str) -> String {
+    let mut value = url.trim();
+    if value.len() >= 2 && value.starts_with('<') && value.ends_with('>') {
+        value = &value[1..value.len() - 1];
+    }
+    value = value.split(['?', '#']).next().unwrap_or(value);
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = &value[i + 1..i + 3];
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                decoded.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
 /// Collect local image URLs from Markdown `![alt](url)` and HTML `src="url"`
 /// markup, de-duplicated in document order. A Markdown title after whitespace
 /// is not part of the URL.
@@ -52,11 +78,15 @@ pub(crate) fn image_refs(text: &str) -> Vec<String> {
             {
                 let rest = &text[i + 2..];
                 if let Some(end) = rest.find(')') {
-                    let url = rest[..end]
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or_default()
-                        .trim_matches(|c| c == '\'' || c == '"');
+                    let raw = rest[..end].trim();
+                    let url = if raw.starts_with('<') {
+                        raw.split_once('>')
+                            .map(|(inner, _)| &inner[1..])
+                            .unwrap_or(raw)
+                    } else {
+                        raw.split_whitespace().next().unwrap_or_default()
+                    }
+                    .trim_matches(|c| c == '\'' || c == '"');
                     if is_local_ref(url) && seen.insert(url.to_string()) {
                         refs.push(url.to_string());
                     }
@@ -66,14 +96,20 @@ pub(crate) fn image_refs(text: &str) -> Vec<String> {
         if bytes[i..].starts_with(b"src=") {
             let rest = &text[i + 4..];
             let quote = rest.chars().next().filter(|c| *c == '"' || *c == '\'');
-            if let Some(quote) = quote {
+            let url = if let Some(quote) = quote {
                 let after = &rest[quote.len_utf8()..];
-                if let Some(end) = after.find(quote) {
-                    let url = &after[..end];
-                    if is_local_ref(url) && seen.insert(url.to_string()) {
-                        refs.push(url.to_string());
-                    }
-                }
+                after.find(quote).map(|end| &after[..end])
+            } else {
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || c == '>')
+                    .unwrap_or(rest.len());
+                Some(rest[..end].trim_start_matches('<').trim_end_matches('>'))
+            };
+            if let Some(url) = url
+                && is_local_ref(url)
+                && seen.insert(url.to_string())
+            {
+                refs.push(url.to_string());
             }
         }
     }
@@ -206,6 +242,7 @@ pub(crate) fn prepare_assets(
     };
     let mut fallback_count = 0;
     for (i, url) in image_refs(text).into_iter().enumerate() {
+        let url = normalize_ref(&url);
         let relative = Path::new(&url);
         if relative.is_absolute()
             || relative.components().any(|c| {
@@ -285,9 +322,14 @@ pub(crate) fn read_entry_image(storage: &StorageService, id: &str, url: &str) ->
                 CommandError::internal("image.local_read_failed", vec![])
                     .with_message(e.to_string())
             })?;
-            let record = manifest.images.get(url).ok_or_else(|| {
-                CommandError::internal("image.local_not_found", vec![url.to_string()])
-            })?;
+            let normalized = normalize_ref(url);
+            let record = manifest
+                .images
+                .get(url)
+                .or_else(|| manifest.images.get(&normalized))
+                .ok_or_else(|| {
+                    CommandError::internal("image.local_not_found", vec![url.to_string()])
+                })?;
             if !record
                 .file
                 .chars()

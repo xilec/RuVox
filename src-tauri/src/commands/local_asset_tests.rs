@@ -189,3 +189,68 @@ fn entry_without_assets_has_no_image() {
     let err = read_entry_image(&svc, &entry.id.to_string(), "a.png").expect_err("no assets");
     assert_eq!(code_of(&err), "image.local_invalid_path");
 }
+
+#[test]
+fn image_refs_handle_angle_brackets_queries_and_unquoted_html_src() {
+    let text = concat!(
+        "![x](<maps/my map.png>)\n",
+        "![y](map.png?rev=2)\n",
+        "![z](map%20copy.png)\n",
+        "<img src=charts/a.png>\n",
+    );
+    assert_eq!(
+        image_refs(text),
+        vec![
+            "maps/my map.png",
+            "map.png?rev=2",
+            "map%20copy.png",
+            "charts/a.png",
+        ]
+    );
+}
+
+#[test]
+fn hardlink_failure_falls_back_to_a_copy_and_is_recorded() {
+    let (dir, source, text) = source_with_image();
+    let id = Uuid::new_v4();
+    let folder = dir.path().join("sources").join(id.to_string());
+    fs::create_dir_all(&folder).expect("asset folder");
+    // An existing target makes hard_link fail with AlreadyExists while copy
+    // still succeeds — the documented fallback path.
+    fs::write(folder.join("asset-0.png"), b"old").expect("occupied target");
+
+    let assets = prepare_assets(dir.path(), id, &text, &source, ImportAssetMode::Hardlink)
+        .expect("prepare assets");
+    assert_eq!(assets.fallback_count, 1);
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(folder.join("manifest.json")).expect("manifest"))
+            .expect("valid json");
+    assert_eq!(
+        manifest["images"]["maps/map.png"]["method"].as_str(),
+        Some("copy")
+    );
+    assert_eq!(
+        manifest["images"]["maps/map.png"]["fallback"].as_bool(),
+        Some(true)
+    );
+}
+
+#[test]
+fn html_markup_prepares_referenced_images() {
+    let (dir, source, _text) = source_with_image();
+    let markup = "<p>См. карту</p><img src=\"maps/map.png\">".to_string();
+    let assets = prepare_assets(
+        dir.path(),
+        Uuid::new_v4(),
+        &markup,
+        &source,
+        ImportAssetMode::Copy,
+    )
+    .expect("prepare assets");
+    let folder = dir
+        .path()
+        .join("sources")
+        .join(assets.asset_dir.expect("dir"));
+    let manifest = fs::read_to_string(folder.join("manifest.json")).expect("manifest");
+    assert!(manifest.contains("maps/map.png"));
+}

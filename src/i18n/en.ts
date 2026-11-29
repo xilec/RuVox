@@ -513,7 +513,7 @@ export const en: Record<MessageKey, string> = {
   'errors.image.too_large': 'The image is too large ({0} bytes, limit {1})',
   'errors.image.local_invalid_path': 'Invalid local image path',
   'errors.image.local_not_found': 'Local image not found: {0}',
-  'errors.image.local_not_image': 'The local file is not an image: {0}',
+  'errors.image.local_not_image': 'The local file is not an image',
   'errors.image.local_read_failed': 'Failed to read the local image',
   'errors.image.local_prepare_failed': 'Failed to prepare the imported document resources',
 

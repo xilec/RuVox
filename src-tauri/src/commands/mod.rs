@@ -253,6 +253,15 @@ fn ingest_text<R: Runtime>(
         return Err(CommandError::internal("input.empty", vec![]));
     }
 
+    // HTML ingestion stores extracted prose in `text` and the markup in
+    // `html_source`; only the latter carries image URLs.
+    let markup = html_source.clone();
+    let asset_text = if format == Some(TextFormat::Html) {
+        markup.as_deref().unwrap_or(&text)
+    } else {
+        &text
+    };
+
     let mut entry = state
         .storage
         .add_entry_with_source(text.clone(), format, html_source, source, None)
@@ -262,8 +271,28 @@ fn ingest_text<R: Runtime>(
     if let Some(ref path) = source_path {
         let config = state.storage.load_config().map_err(CommandError::from)?;
         let mode = ImportAssetMode::from_config(&config.import_asset_mode);
-        let assets =
-            local_asset::prepare_assets(state.storage.data_dir(), entry_id, &text, path, mode)?;
+        let assets = match local_asset::prepare_assets(
+            state.storage.data_dir(),
+            entry_id,
+            asset_text,
+            path,
+            mode,
+        ) {
+            Ok(assets) => assets,
+            Err(err) => {
+                // The entry was already persisted: remove it so a failed
+                // import never leaves an asset-less phantom in history.
+                let _ = state.storage.delete_entry(&entry_id);
+                let _ = std::fs::remove_dir_all(
+                    state
+                        .storage
+                        .data_dir()
+                        .join("sources")
+                        .join(entry_id.to_string()),
+                );
+                return Err(err);
+            }
+        };
         entry.source_path = Some(assets.source_path.clone());
         entry.asset_mode = Some(assets.mode);
         entry.asset_dir = assets.asset_dir.clone();
