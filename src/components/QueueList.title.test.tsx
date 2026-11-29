@@ -33,7 +33,6 @@ import { useSearchQuery } from '../stores/searchQuery';
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
   return makeTextEntry({
     title: 'Заголовок',
-    created_at: '2026-07-27T00:00:00',
     ...overrides,
   });
 }

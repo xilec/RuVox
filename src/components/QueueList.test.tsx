@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
 import type { TextEntry } from '../lib/tauri';
-import { makeTextEntry } from '../test/factories';
+import { makeGenerationParams, makeTextEntry } from '../test/factories';
 
 const {
   cancelSynthesis,
@@ -410,17 +410,10 @@ describe('QueueList context menu', () => {
     const entry: TextEntry = {
       ...makeEntry('ready'),
       generation_count: 1,
-      generation: {
-        engine: 'silero_native',
-        voice: 'xenia',
-        sample_rate: 24000,
-        model: null,
-        app_version: '0.5.0',
+      generation: makeGenerationParams({
         code_block_mode: 'read',
-        normalized_text_sha256: null,
-        audio_codec: 'Ogg Opus',
         audio_bytes: 1024,
-      },
+      }),
     };
     await renderWith(entry);
     await openMenu();
@@ -483,17 +476,10 @@ describe('QueueList context menu', () => {
       const entry: TextEntry = {
         ...makeEntry('ready'),
         audio_generated_at: '2026-08-31T00:00:00Z',
-        generation: {
-          engine: 'silero_native',
-          voice: 'xenia',
-          sample_rate: 24000,
-          model: null,
-          app_version: '0.5.0',
+        generation: makeGenerationParams({
           code_block_mode: 'brief',
-          normalized_text_sha256: null,
-          audio_codec: 'Ogg Opus',
           audio_bytes: 1024,
-        },
+        }),
       };
       await renderWith(entry);
       dblclickItem();

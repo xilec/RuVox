@@ -3,23 +3,18 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { GenerationParams, TextEntry } from '../lib/tauri';
-import { makeTextEntry } from '../test/factories';
+import type { TextEntry } from '../lib/tauri';
+import { makeGenerationParams, makeTextEntry } from '../test/factories';
 import { useLocaleStore } from '../stores/locale';
 
 import { GenerationParamsDialog } from './GenerationParamsDialog';
 
-const SNAPSHOT: GenerationParams = {
-  engine: 'silero_native',
-  voice: 'xenia',
-  sample_rate: 24000,
+const SNAPSHOT = makeGenerationParams({
   model: { name: 'silero_v5_ru', sha256: 'ab12'.repeat(8) },
-  app_version: '0.5.0',
   code_block_mode: 'read',
   normalized_text_sha256: 'cd34'.repeat(8),
-  audio_codec: 'Ogg Opus',
   audio_bytes: 1536 * 1024,
-};
+});
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
   return makeTextEntry({

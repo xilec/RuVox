@@ -43,9 +43,6 @@ function makeMermaidEntry(): TextEntry {
     ...makeEntry(),
     format: 'markdown',
     html_source: null,
-    source: null,
-    title: null,
-    note: null,
     original_text:
       '```mermaid\nflowchart LR\n  A[Node]\n  click A "https://example.com"\n```',
   };

@@ -3,8 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
-import type { GenerationParams, TextEntry } from '../lib/tauri';
-import { makeTextEntry } from '../test/factories';
+import type { TextEntry } from '../lib/tauri';
+import { makeGenerationParams, makeTextEntry } from '../test/factories';
 
 const { setEntryTitle, setEntryNote, showNotification } = vi.hoisted(() => ({
   setEntryTitle: vi.fn().mockResolvedValue(undefined),
@@ -23,17 +23,10 @@ vi.mock('../lib/tauri', () => ({
 import { EntryHeader } from './EntryHeader';
 import { useLocaleStore } from '../stores/locale';
 
-const GENERATION: GenerationParams = {
-  engine: 'silero_native',
-  voice: 'xenia',
-  sample_rate: 24000,
-  model: null,
-  app_version: '0.5.0',
+const GENERATION = makeGenerationParams({
   code_block_mode: 'brief',
-  normalized_text_sha256: null,
-  audio_codec: 'Ogg Opus',
   audio_bytes: 1024,
-};
+});
 
 function makeEntry(overrides: Partial<TextEntry> = {}): TextEntry {
   return makeTextEntry({
