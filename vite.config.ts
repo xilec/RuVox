@@ -60,12 +60,17 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // tmp/ is the repo-local scratch dir (VM disks, xwin caches with
-      // symlink loops, etc.) — watching it once crashed the dev server
-      // with ELOOP on a recursive symlink. target/ is the cargo workspace's
-      // build dir at the repo root, and src-tauri/ is covered by cargo's own
+      // tmp/ and .agents/worktrees/ hold worktrees and scratch dirs (VM disks,
+      // xwin caches with symlink loops, agent checkouts with own node_modules)
+      // — watching them once crashed the dev server with ELOOP on a recursive symlink.
+      // target/ is the cargo workspace's build dir at the repo root; src-tauri/
       // watcher.
-      ignored: ["**/src-tauri/**", "**/target/**", "**/tmp/**"],
+      ignored: [
+        "**/src-tauri/**",
+        "**/target/**",
+        "**/tmp/**",
+        "**/.agents/**",
+      ],
     },
   },
 }));
