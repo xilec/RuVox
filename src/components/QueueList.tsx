@@ -6,7 +6,6 @@ import {
   Badge,
   ActionIcon,
   ScrollArea,
-  Loader,
   Menu,
   Button,
 } from '@mantine/core';
@@ -279,7 +278,10 @@ function QueueItem({
   // the shared derived fallback, one line with an ellipsis, full text in the
   // native tooltip. The old 60-character preview of `original_text` is gone.
   const titleLabel = entryDisplayTitle(entry);
-  const isProcessing = entry.status === 'processing';
+  // The stage line already names `pending`/`processing`; a badge there would
+  // repeat it and add an empty row to the card.
+  const showStatusBadge =
+    entry.status !== 'pending' && entry.status !== 'processing';
   const canPlay = entry.status === 'ready' || entry.status === 'playing';
   const tone = failureTone(entry);
   const itemClass = [
@@ -344,19 +346,25 @@ function QueueItem({
               onRetry={() => onRetry(entry.id)}
             />
           )}
-          <Group gap="xs" align="center">
-            <Badge
-              size="xs"
-              color={statusBadgeColor(entry.status)}
-              classNames={{ label: classes.statusBadgeLabel }}
-              leftSection={isProcessing ? <Loader size={8} color="blue" /> : null}
-            >
-              {tt(STATUS_KEY[entry.status])}
-            </Badge>
-            {entry.duration_sec != null && (
-              <Text className={classes.meta}>{formatDuration(entry.duration_sec)}</Text>
-            )}
-          </Group>
+          {showStatusBadge || entry.duration_sec != null ? (
+            <Group gap="xs" align="center">
+              {showStatusBadge && (
+                <Badge
+                  size="xs"
+                  color={statusBadgeColor(entry.status)}
+                  classNames={{ label: classes.statusBadgeLabel }}
+                  data-status-badge={entry.status}
+                >
+                  {tt(STATUS_KEY[entry.status])}
+                </Badge>
+              )}
+              {entry.duration_sec != null && (
+                <Text className={classes.meta}>
+                  {formatDuration(entry.duration_sec)}
+                </Text>
+              )}
+            </Group>
+          ) : null}
         </Stack>
 
         <Group gap="xs" className={classes.actions} wrap="nowrap">

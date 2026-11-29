@@ -130,6 +130,10 @@ describe('QueueList synthesis progress', () => {
     return el!;
   }
 
+  function statusBadge(id = 'entry-1'): HTMLElement | null {
+    return row(id).querySelector<HTMLElement>('[data-status-badge]');
+  }
+
   async function deliverEntryUpdated(entry: TextEntry): Promise<void> {
     await act(async () => {
       for (const listener of entryUpdatedListeners) {
@@ -160,6 +164,41 @@ describe('QueueList synthesis progress', () => {
     expect(elapsedText()).toBe('Синтез… 0:00');
     expect(cancelButton().textContent).toBe('Отменить');
     expect(cancelButton().disabled).toBe(false);
+  });
+
+  it.each([
+    ['pending', 'В очереди'],
+    ['processing', 'Синтез…'],
+  ] as const)(
+    'omits the duplicate status badge on a %s card',
+    async (status, stage) => {
+      await renderWithEntries([makeEntry(status)]);
+
+      expect(statusBadge()).toBeNull();
+      expect(row().textContent).toContain(stage);
+    },
+  );
+
+  it.each([
+    ['ready', 'Готово'],
+    ['playing', 'Играет'],
+    ['error', 'Ошибка'],
+    ['cancelled', 'Отменено'],
+  ] as const)('keeps the status badge on a %s card', async (status, label) => {
+    await renderWithEntries([makeEntry(status)]);
+
+    expect(statusBadge()?.textContent).toBe(label);
+  });
+
+  it('replaces the stage line with the status badge on completion', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    expect(statusBadge()).toBeNull();
+
+    await deliverEntryUpdated(makeEntry('ready', { duration_sec: 42 }));
+
+    expect(progressLine()).toBeNull();
+    expect(statusBadge()?.textContent).toBe('Готово');
+    expect(row().textContent).toContain('0:42');
   });
 
   it('starts the timer when the entry becomes processing, not while pending', async () => {
