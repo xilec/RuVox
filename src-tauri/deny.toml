@@ -25,6 +25,10 @@ ignore = [
   { id = "RUSTSEC-2026-0367", reason = "zip extraction under tauri-plugin-updater is Windows-only and runs after minisign verification of the archive; not reachable with untrusted input" },
   { id = "RUSTSEC-2026-0368", reason = "zip extraction under tauri-plugin-updater is Windows-only and runs after minisign verification of the archive; not reachable with untrusted input" },
   { id = "RUSTSEC-2026-0369", reason = "zip extraction under tauri-plugin-updater is Windows-only and runs after minisign verification of the archive; not reachable with untrusted input" },
+  # RUSTSEC-2026-0543 marks all chrono releases unmaintained and has no
+  # patched version. We use chrono only for trusted storage timestamps;
+  # replacing it with jiff/time is a separate dependency migration.
+  { id = "RUSTSEC-2026-0543", reason = "maintenance-status advisory with no patched release; chrono handles only trusted storage timestamps; migrate to jiff/time separately" },
 ]
 
 [licenses]

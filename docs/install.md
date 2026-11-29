@@ -18,7 +18,7 @@ Pick the block matching your distribution.
 ```bash
 sudo apt update
 sudo apt install -y \
-  build-essential pkg-config cmake clang libclang-dev \
+  build-essential pkg-config libglib2.0-dev cmake clang libclang-dev \
   libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev \
   libayatana-appindicator3-dev libmpv-dev mpv libssl-dev \
   libasound2-dev libpulse-dev libpipewire-0.3-dev \

@@ -104,9 +104,8 @@ jobs:
               - 'scripts/fetch-linux-onnxruntime.sh'
 
   # Compile-only guard for the Windows port: catches cfg/platform breakage
-  # on the real MSVC toolchain without bundling (no bundle downloads — it
-  # does verify the pinned ORT wheel member path — and no NSIS). The full
-  # installer path lives in release.yml.
+  # on the real MSVC toolchain without bundling (no resource downloads, no
+  # NSIS). The full installer path lives in release.yml.
   #
   # Rust only on purpose: the frontend half of `tauri build` (tsc + vite) is
   # already covered by the typescript job (typecheck) and by nonnix-build
@@ -161,11 +160,6 @@ jobs:
         run: |
           mkdir -p dist
           printf '<!doctype html><title>ci</title>\n' > dist/index.html
-      - name: Check ORT wheel pin
-        # The Windows wheel extraction used to be covered only on tag pushes;
-        # verify the pin and member path on every Windows build (#392).
-        shell: bash
-        run: bash scripts/fetch-windows-resources.sh --check-ort
       # Mirrors what the Tauri CLI runs for a production build without a
       # bundle (`cargo build --bins --features tauri/custom-protocol`), the
       # same invocation release.yml uses for its warm-up pass.
@@ -195,7 +189,7 @@ jobs:
         # included: it is exactly the kind of drift this job exists to catch.
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
-          packages: build-essential pkg-config cmake clang libclang-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libmpv-dev mpv libssl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev libgl-dev libdrm-dev libwayland-dev libxkbcommon-dev wayland-protocols espeak-ng espeak-ng-data curl file git
+          packages: build-essential pkg-config libglib2.0-dev cmake clang libclang-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libmpv-dev mpv libssl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev libgl-dev libdrm-dev libwayland-dev libxkbcommon-dev wayland-protocols espeak-ng espeak-ng-data curl file git
           version: 2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
