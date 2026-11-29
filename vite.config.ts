@@ -13,13 +13,18 @@ export default defineConfig(() => ({
   // must stay a no-op outside the jsdom environment.
   test: {
     setupFiles: ["src/test/setup.ts"],
-    // tmp/ holds git worktrees (tmp/wt/<task>/) and scratch data; their test
+    // tmp/wt/<task>/ and .agents/worktrees/ hold git worktrees; their test
     // files resolve against their own node_modules and fail with dual React.
     // target/ is the cargo workspace's build dir at the repo root — nothing in
     // it is a test file, but scanning it costs the whole tree.
     // Spread the defaults — a bare exclude array REPLACES them and drags
     // node_modules test files in (#259). Mirrors server.watch.ignored below.
-    exclude: [...configDefaults.exclude, "**/tmp/**", "**/target/**"],
+    exclude: [
+      ...configDefaults.exclude,
+      "**/tmp/**",
+      "**/.agents/**",
+      "**/target/**",
+    ],
   },
 
   // react-rnd's Draggable reads `process.env.DRAGGABLE_DEBUG` at render
