@@ -31,6 +31,11 @@ jobs:
     runs-on: windows-latest
     # Observed 12-14 min warm (two builds + NSIS); cold cargo cache ~20 min.
     timeout-minutes: 30
+    env:
+      # Same espeak-ng/MSVC workaround as ci.yml's windows-build job: the
+      # vendored compat headers need __has_include_next to be defined. /D
+      # cannot define function-like macros, so force-include the shim (#393).
+      CL: /FI${{ github.workspace }}/scripts/msvc-compat.h
     steps:
       - uses: actions/checkout@v5
 

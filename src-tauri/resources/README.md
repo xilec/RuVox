@@ -9,12 +9,10 @@ At release time they are replaced with real content:
 
 - `mpv/` — shinchiro mpv Windows build, extracted by
   `scripts/fetch-windows-resources.sh`
-- `onnxruntime.dll` — from the pinned microsoft/onnxruntime release
-  (same script)
-- `libonnxruntime.so` — Linux twin of the above, from the pinned
-  microsoft/onnxruntime release (`scripts/fetch-linux-onnxruntime.sh`,
-  release.yml linux-packages job); bundled into the .deb/.AppImage for the
-  silero-native engine
+- `onnxruntime.dll` — from the pinned PyPI wheel (same script)
+- `libonnxruntime.so` — Linux twin, from the pinned PyPI wheel
+  (`scripts/fetch-linux-onnxruntime.sh`, release.yml linux-packages job);
+  bundled into the .deb/.AppImage for the silero-native engine
 - `espeak-ng-data/` — copied out of the espeak-rs-sys build tree by the
   release workflow (`.github/workflows/release.yml`)
 - `mpv-linux/` — the pinned Ubuntu noble `mpv` player bundle for the

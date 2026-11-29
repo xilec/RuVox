@@ -10,8 +10,7 @@
 #                subprocess; lands at <install>/mpv/mpv.exe
 #   vulkan-1.dll copied from the runner's System32 — mpv.exe hard-imports
 #                it, and a clean Windows without GPU drivers lacks it
-#   onnxruntime  microsoft/onnxruntime release (zip) — DL'd by ort
-#                (load-dynamic); lands next to the exe
+#   onnxruntime  PyPI wheel — dlopened by ort (load-dynamic); lands next to the exe
 #   VC++ CRT     copied app-local from the runner's Visual Studio,
 #                located via vswhere (license allows shipping these DLLs
 #                next to the exe). A clean Windows has no MSVCP140.dll —
@@ -34,10 +33,9 @@ MPV_COPYRIGHT_URL="https://raw.githubusercontent.com/mpv-player/mpv/v0.41.0/Copy
 MPV_COPYRIGHT_SHA256="bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23"
 
 ORT_VERSION="1.24.2"
-ORT_ARCHIVE="onnxruntime-win-x64-${ORT_VERSION}.zip"
-ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${ORT_ARCHIVE}"
-ORT_SHA256="8e3e9c826375352e29cb2614fe44f3d7a4b0ff7b8028ad7a456af9d949a7e8b0"
-
+ORT_WHEEL="onnxruntime-${ORT_VERSION}-cp312-cp312-win_amd64.whl"
+ORT_URL="https://files.pythonhosted.org/packages/ee/62/9d725326f933bf8323e309956a17e52d33fb59d35bb5dda1886f94352938/${ORT_WHEEL}"
+ORT_SHA256="ebcee9276420a65e5fa08b05f18379c2271b5992617e5bdc0d0d6c5ea395c1a1"
 # Destination layout consumed by bundle.resources in tauri.conf.json.
 RESOURCES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/src-tauri/resources"
 
@@ -45,14 +43,35 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 fetch() {
-  local url=$1 out=$2 sha=$3
-  echo ">> $out"
-  curl -fL --retry 3 --retry-delay 5 -o "$out" "$url"
-  echo "$sha  $out" | sha256sum -c - >/dev/null
+  local url=$1 out=$2 sha=$3 attempt=1
+  while [ "$attempt" -le 3 ]; do
+    echo ">> $out (attempt $attempt)"
+    if curl -fL --retry 2 --retry-delay 5 -o "$out" "$url" \
+       && echo "$sha  $out" | sha256sum -c - >/dev/null; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    [ "$attempt" -le 3 ] || { echo "error: download failed: $url" >&2; return 1; }
+  done
 }
 
+case "${1:-}" in
+  --check-ort)
+    fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"
+    7z l "$TMP_DIR/$ORT_WHEEL" | grep -F 'onnxruntime/capi/onnxruntime.dll' >/dev/null
+    echo ">> ORT wheel ok"
+    exit 0
+    ;;
+  "")
+    ;;
+  *)
+    echo "error: unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
+
 fetch "$MPV_URL" "$TMP_DIR/$MPV_ARCHIVE" "$MPV_SHA256"
-fetch "$ORT_URL" "$TMP_DIR/$ORT_ARCHIVE" "$ORT_SHA256"
+fetch "$ORT_URL" "$TMP_DIR/$ORT_WHEEL" "$ORT_SHA256"
 fetch "$MPV_COPYRIGHT_URL" "$TMP_DIR/mpv-Copyright" "$MPV_COPYRIGHT_SHA256"
 
 mkdir -p "$RESOURCES_DIR/mpv"
@@ -72,14 +91,12 @@ else
   echo ">> WARN: vulkan-1.dll not found (expected off-runner); skipping"
 fi
 
-# Only the runtime DLL is bundled; the zip also carries headers/libs/pdb.
-# `7z x` + include pattern (paths preserved, then moved flat) — `7z e`
-# trips an old-p7zip directory-entry bug on this archive.
-7z x -y -o"$TMP_DIR/ort" "$TMP_DIR/$ORT_ARCHIVE" \
-  "onnxruntime-win-x64-${ORT_VERSION}/lib/onnxruntime.dll" >/dev/null
-cp "$TMP_DIR/ort/onnxruntime-win-x64-${ORT_VERSION}/lib/onnxruntime.dll" \
+# Only the native DLL inside the wheel is bundled; the Python extension and
+# providers DLL stay out of the installer.
+7z x -y -o"$TMP_DIR/ort" "$TMP_DIR/$ORT_WHEEL" \
+  "onnxruntime/capi/onnxruntime.dll" >/dev/null
+cp "$TMP_DIR/ort/onnxruntime/capi/onnxruntime.dll" \
   "$RESOURCES_DIR/onnxruntime.dll"
-
 # VC++ 2015+ CRT, app-local. Not a download: copied from the runner's
 # Visual Studio install. Located via vswhere — the VS root moves between
 # runner images (2022 → 18) and hardcoding it already burned one release
