@@ -63,6 +63,34 @@ given.
    `src-tauri/src/tts/teratts/download.rs`; update it when the bundle is meant
    to ship. Version discovery, in-app update and deletion are issue #317.
 
+## The neural accentuation component
+
+`export_ruaccent_nn.py` packages the optional RUAccent pipeline (MIT) that
+TeraTTSv2 can use instead of the dictionary: the four ONNX models, their
+tokenizers, the accent vocabulary and the dictionaries, in two variants —
+`int8` (about 150 MB, recommended) and `fp32` (about 500 MB).
+
+1. Check the pinned `UPSTREAM_REVISION` in `export_ruaccent_nn.py` against
+   `TigreGotico/stressonnx-models`; bump it, `UPSTREAM_REVISION` in the manifest
+   and re-run the exporter when upstream changed.
+2. Assemble into a fresh directory:
+
+   ```bash
+   nix develop -c python3 export_ruaccent_nn.py --download --out ../../tmp/ruaccent-nn-out
+   ```
+
+   `--snapshot <dir>` uses a local `ru_ruaccent` snapshot instead of downloading.
+   The script writes `int8/`, `fp32/`, a `NOTICE.txt` in each variant and a
+   `manifest.json` (format version, component, variants with file
+   path/asset/size/sha256). GitHub assets are flat: `asset` is the variant and
+   path joined with `__`.
+3. Publish a new tag with `--publish-tag` (`ruaccent-nn-v1`, …) and verify the
+   upload with `gh release view`.
+4. The application pins the release tag in
+   `src-tauri/src/tts/ruaccent.rs` (`RELEASE_BASE_URL`); update it when the
+   component is meant to ship. The component is downloaded on demand from the
+   model inventory and installed into `voices/ruaccent-nn/<variant>/`.
+
 ## Parity fixtures
 
 `parity_fixtures.py` runs the pinned upstream `teratts.py` against the bundle
