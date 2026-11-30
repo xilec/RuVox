@@ -358,6 +358,12 @@ describe('SettingsModal sections', () => {
   it('submits the selected resource import mode', async () => {
     await renderDialog();
     await clickNav('storage');
+    const values = Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        '[data-settings-field="import_asset_mode"] input[type="radio"]',
+      ),
+    ).map((input) => input.value);
+    expect(values).toEqual(['hardlink', 'absolute', 'copy']);
 
     const segment = document.querySelector<HTMLInputElement>(
       '[data-settings-field="import_asset_mode"] input[value="copy"]',

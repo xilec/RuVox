@@ -340,8 +340,8 @@ export function SettingsSections(props: SettingsSectionsProps) {
                 {...form.getInputProps('import_asset_mode')}
                 data={[
                   { label: tt('settings.import_asset_mode.hardlink'), value: 'hardlink' },
-                  { label: tt('settings.import_asset_mode.copy'), value: 'copy' },
                   { label: tt('settings.import_asset_mode.absolute'), value: 'absolute' },
+                  { label: tt('settings.import_asset_mode.copy'), value: 'copy' },
                 ]}
               />
               <Text size="xs" c="dimmed">

@@ -370,7 +370,7 @@ export const en: Record<MessageKey, string> = {
   'settings.import_asset_mode.copy': 'Copy',
   'settings.import_asset_mode.absolute': 'Absolute path',
   'settings.import_asset_mode.hint':
-    'A hard link saves space but reflects in-place edits of the source; a copy is an independent snapshot; an absolute path breaks when the source is moved.',
+    'A hard link saves space but reflects in-place edits of the source; an absolute path breaks when the source is moved; a copy is an independent snapshot.',
   'settings.data_folder': 'Data folder',
   'settings.logs_folder': 'Logs folder',
   'settings.open_folder': 'Open folder',
