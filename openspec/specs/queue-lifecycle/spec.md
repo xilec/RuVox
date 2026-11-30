@@ -155,14 +155,21 @@ live from `entry_updated` and `entry_removed` events without a full reload.
 When the queue is empty the system SHALL show the hint "Скопируйте текст и
 нажмите Add".
 
-A `processing` entry SHALL additionally show an indeterminate progress line
-and the elapsed-time text «Синтез… M:SS» (for example «Синтез… 0:42»), and a
-`pending` entry SHALL show «В очереди»; neither shows a percentage, ETA or
-chunk stage. The elapsed time SHALL be counted from the moment the frontend
-observed the entry become `processing`, and the progress line SHALL disappear
-when the entry reaches any other status. Because the persisted entry carries
-no start timestamp, the elapsed time SHALL start over after an application
-restart.
+A `processing` entry SHALL additionally show an indeterminate progress line and
+a stage line carrying the current stage name, the elapsed time and — once the
+backend has measured the stage — the remaining-time estimate. The stage name
+SHALL be «Синтез…» while the engine produces audio and «Сохранение…» while the
+command encodes the staged WAV to Opus, and the estimate SHALL read
+«осталось ~N мин» with `N` whole minutes, rounded from the backend's `eta_sec`
+and never below one, appended after ` · ` (for example «Сохранение… 1:07 ·
+осталось ~12 мин»). Until the stage has a measurement the line SHALL carry the
+stage name and the elapsed time only (for example «Синтез… 0:42»), and the line
+SHALL NOT show a percentage. A `pending` entry SHALL show «В очереди». The
+elapsed time SHALL be counted from the moment the frontend observed the entry
+become `processing`, and the progress line SHALL disappear when the entry
+reaches any other status. Because the persisted entry carries no start
+timestamp, the elapsed time SHALL start over after an application restart, and
+the stage SHALL start from «Синтез…» without an estimate.
 
 #### Scenario: Entries sorted newest first
 
@@ -220,6 +227,7 @@ restart.
 - GIVEN an entry with status `error` and `error_message` `null`
 - WHEN its card is rendered
 - THEN the card shows the localized generic failure message and «Повторить»
+
 #### Scenario: Terminal status removes the progress line
 
 - GIVEN a card showing the elapsed time for a `processing` entry
@@ -234,6 +242,29 @@ restart.
 - WHEN the queue loads and renders its card
 - THEN the elapsed time counts from 0 again, because the persisted entry
   carries no start timestamp
+
+#### Scenario: The saving stage replaces the synthesis stage
+
+- GIVEN a `processing` card showing «Синтез… 0:42»
+- WHEN a `synthesis_progress` event with `stage: "saving"` arrives for that
+  entry
+- THEN the stage line reads «Сохранение… 0:42» and keeps counting the elapsed
+  time from the start of the run
+
+#### Scenario: The estimate appears once the stage is measured
+
+- GIVEN a `processing` card whose line shows only the stage and the elapsed time
+- WHEN a `synthesis_progress` event with a non-null `eta_sec` arrives
+- THEN the line appends «осталось ~N мин», with `N` the estimate rounded to
+  whole minutes and never below one
+
+#### Scenario: A stale estimate does not survive into the next run
+
+- GIVEN a card that showed an estimate for an entry that has since left
+  `processing`
+- WHEN the entry becomes `processing` again
+- THEN the line reads the stage name and the elapsed time without an estimate
+  until the new run reports one
 
 ### Requirement: Queue search
 

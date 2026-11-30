@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
-import type { TextEntry } from '../lib/tauri';
+import type { SynthesisProgressPayload, TextEntry } from '../lib/tauri';
 import { makeTextEntry } from '../test/factories';
 
 const {
@@ -11,6 +11,8 @@ const {
   getEntries,
   showNotification,
   entryUpdatedListeners,
+  synthesisProgressListeners,
+  entryRemovedListeners,
   dialogRenders,
 } = vi.hoisted(() => ({
   cancelSynthesis: vi.fn().mockResolvedValue(undefined),
@@ -19,6 +21,12 @@ const {
   // Listeners QueueList registers on mount; tests deliver `entry_updated`
   // payloads through them to drive status transitions.
   entryUpdatedListeners: [] as ((payload: { entry: TextEntry }) => void)[],
+  // Same for `synthesis_progress`, which carries the stage and the estimate.
+  synthesisProgressListeners: [] as ((
+    payload: SynthesisProgressPayload,
+  ) => void)[],
+  // And for `entry_removed`, which must drop an entry's progress.
+  entryRemovedListeners: [] as ((payload: { id: string }) => void)[],
   // The params dialog is rendered by every QueueItem, so its invocation count
   // doubles as the item render count: a tick must not change it.
   dialogRenders: { count: 0 },
@@ -50,7 +58,16 @@ vi.mock('../lib/tauri', () => ({
       entryUpdatedListeners.push(cb);
       return Promise.resolve(() => {});
     }),
-    entryRemoved: vi.fn().mockResolvedValue(() => {}),
+    synthesisProgress: vi.fn(
+      (cb: (payload: SynthesisProgressPayload) => void) => {
+        synthesisProgressListeners.push(cb);
+        return Promise.resolve(() => {});
+      },
+    ),
+    entryRemoved: vi.fn((cb: (payload: { id: string }) => void) => {
+      entryRemovedListeners.push(cb);
+      return Promise.resolve(() => {});
+    }),
     playbackStarted: vi.fn().mockResolvedValue(() => {}),
     playbackStopped: vi.fn().mockResolvedValue(() => {}),
     playbackFinished: vi.fn().mockResolvedValue(() => {}),
@@ -60,6 +77,7 @@ vi.mock('../lib/tauri', () => ({
 import { QueueList } from './QueueList';
 import { useLocaleStore } from '../stores/locale';
 import { useSelectedEntry } from '../stores/selectedEntry';
+import { useSynthesisProgress } from '../stores/synthesisProgress';
 
 function makeEntry(
   status: TextEntry['status'],
@@ -84,6 +102,9 @@ describe('QueueList synthesis progress', () => {
     cancelSynthesis.mockResolvedValue(undefined);
     showNotification.mockClear();
     entryUpdatedListeners.length = 0;
+    synthesisProgressListeners.length = 0;
+    entryRemovedListeners.length = 0;
+    useSynthesisProgress.setState({ byEntry: new Map() });
     dialogRenders.count = 0;
     getEntries.mockReset();
   });
@@ -138,6 +159,32 @@ describe('QueueList synthesis progress', () => {
     await act(async () => {
       for (const listener of entryUpdatedListeners) {
         listener({ entry });
+      }
+      await Promise.resolve();
+    });
+  }
+  async function deliverProgress(
+    payload: Partial<SynthesisProgressPayload> = {},
+  ): Promise<void> {
+    await act(async () => {
+      for (const listener of synthesisProgressListeners) {
+        listener({
+          entry_id: 'entry-1',
+          stage: 'synthesizing',
+          done: 1,
+          total: 10,
+          eta_sec: null,
+          ...payload,
+        });
+      }
+      await Promise.resolve();
+    });
+  }
+
+  async function deliverEntryRemoved(id = "entry-1"): Promise<void> {
+    await act(async () => {
+      for (const listener of entryRemovedListeners) {
+        listener({ id });
       }
       await Promise.resolve();
     });
@@ -448,5 +495,110 @@ describe('QueueList synthesis progress', () => {
     // A tick updates the line's own state; the cards themselves do not
     // re-render, so the count is unchanged.
     expect(dialogRenders.count).toBe(rendersAfterMount);
+  });
+
+  it('shows the saving stage with a whole-minute estimate', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+
+    await deliverProgress({ stage: 'saving', done: 630, total: 1_000, eta_sec: 720 });
+
+    expect(elapsedText()).toBe('Сохранение… 0:00 · осталось ~12 мин');
+    expect(
+      row().querySelector('[data-synthesis-elapsed]')?.getAttribute(
+        'data-synthesis-stage',
+      ),
+    ).toBe('saving');
+  });
+
+  it('shows the synthesis stage with a rounded estimate once measured', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    await advance(2_000);
+
+    await deliverProgress({ stage: 'synthesizing', done: 3, total: 10, eta_sec: 90 });
+
+    // 90 s rounds to two minutes and the elapsed time keeps counting.
+    expect(elapsedText()).toBe('Синтез… 0:02 · осталось ~2 мин');
+  });
+
+  it('keeps the stage alone while no estimate exists', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+
+    await deliverProgress({ stage: 'saving', done: 0, total: 1_000, eta_sec: null });
+
+    expect(elapsedText()).toBe('Сохранение… 0:00');
+    expect(row().textContent).not.toContain('осталось');
+  });
+
+  it('never shows an estimate below one minute', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+
+    await deliverProgress({ eta_sec: 10 });
+
+    expect(elapsedText()).toBe('Синтез… 0:00 · осталось ~1 мин');
+  });
+
+  it('drops a stale estimate when the next run starts', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+    expect(elapsedText()).toContain('осталось ~12 мин');
+
+    // The run completed: the line disappears with the terminal status.
+    await deliverEntryUpdated(makeEntry('ready', { duration_sec: 42 }));
+    expect(progressLine()).toBeNull();
+
+    // A fresh run starts from the stage name, not from the previous estimate.
+    await deliverEntryUpdated(makeEntry('processing'));
+    expect(elapsedText()).toBe('Синтез… 0:00');
+  });
+
+  it('localizes the saving stage and the estimate', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+
+    act(() => {
+      useLocaleStore.setState({ locale: 'en' });
+    });
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+
+    expect(elapsedText()).toBe('Saving… 0:00 · about 12 min left');
+  });
+
+  it('does not re-render the cards on a progress tick', async () => {
+    await renderWithEntries([
+      makeEntry('processing'),
+      makeEntry('processing', { id: 'entry-2', original_text: 'второй текст' }),
+    ]);
+    // One call per card render: the mocked dialog is the render counter.
+    const rendersAfterMount = dialogRenders.count;
+    expect(rendersAfterMount).toBe(2);
+
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+
+    expect(elapsedText()).toBe('Сохранение… 0:00 · осталось ~12 мин');
+    // The line re-rendered from its own store subscription; the cards did not.
+    expect(dialogRenders.count).toBe(rendersAfterMount);
+  });
+
+  it('clears the estimate when a fresh run starts', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+    expect(elapsedText()).toContain('осталось ~12 мин');
+
+    // A second `processing` update means a new run: the old estimate is gone
+    // even though the entry never left the status.
+    await deliverEntryUpdated(makeEntry('processing'));
+
+    expect(elapsedText()).toBe('Синтез… 0:00');
+  });
+
+  it('clears the estimate when the entry is removed', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+
+    await deliverEntryRemoved();
+    expect(host.querySelector('[data-entry-id="entry-1"]')).toBeNull();
+
+    // Re-adding the same id starts from the stage name, not the old estimate.
+    await deliverEntryUpdated(makeEntry('processing'));
+    expect(elapsedText()).toBe('Синтез… 0:00');
   });
 });

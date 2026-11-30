@@ -1054,6 +1054,13 @@ pub async fn cancel_synthesis<R: Runtime>(
         &id,
     )?;
 
+    // The blocking encode thread outlives the aborted task, so close the
+    // run's sink here: otherwise it keeps emitting `synthesis_progress` for
+    // an entry that is no longer processing.
+    if let Some(sink) = state.progress_sinks.lock().get(&entry.id) {
+        sink.close();
+    }
+
     info!(
         "cancel_synthesis: id={id}, status={}, entered_tts={entered_tts}",
         entry_status_str(entry.status)

@@ -41,7 +41,10 @@ use crate::tts::engine::{EngineKind, TtsEngine};
 use crate::tts::map_via_spans;
 use crate::tts::profiles;
 use crate::tts::supervisor::Emitter;
-use crate::tts::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError, WordTimestamp};
+use crate::tts::{
+    CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
+    WordTimestamp,
+};
 
 /// In-process TeraTTSv2 engine (ONNX Runtime, no Python).
 pub struct TeraTtsEngine {
@@ -165,6 +168,7 @@ impl TeraTtsEngine {
         _sample_rate: u32,
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
     ) -> Result<SynthesizeOutput, TtsError> {
         let engine = self.ensure_loaded().await?;
 
@@ -237,6 +241,16 @@ impl TeraTtsEngine {
                         // fallback. The error is reported after the join.
                         warn!("opus encoder thread stopped early");
                         encode_failed = true;
+                    }
+                    // A finished chunk is the unit the remaining-time
+                    // estimate counts: the plan size is known before the first
+                    // part, so the card can show a number from the second one.
+                    if let Some(index) = part.chunk_index {
+                        progress.report(
+                            SynthesisStage::Synthesizing,
+                            (index + 1) as u64,
+                            part.chunk_total as u64,
+                        );
                     }
                     Ok(())
                 },
@@ -531,8 +545,16 @@ impl TtsEngine for TeraTtsEngine {
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
     ) -> Result<SynthesizeOutput, TtsError> {
-        self.run_synthesis(text, Vec::new(), voice, sample_rate, out_wav, char_mapping)
-            .await
+        self.run_synthesis(
+            text,
+            Vec::new(),
+            voice,
+            sample_rate,
+            out_wav,
+            char_mapping,
+            ProgressSink::silent(),
+        )
+        .await
     }
 
     async fn synthesize_spans(
@@ -543,9 +565,18 @@ impl TtsEngine for TeraTtsEngine {
         sample_rate: u32,
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
     ) -> Result<SynthesizeOutput, TtsError> {
-        self.run_synthesis(text, spans, voice, sample_rate, out_wav, char_mapping)
-            .await
+        self.run_synthesis(
+            text,
+            spans,
+            voice,
+            sample_rate,
+            out_wav,
+            char_mapping,
+            progress,
+        )
+        .await
     }
 
     async fn kill_current(&self) {

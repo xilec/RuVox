@@ -337,6 +337,10 @@ pub struct TestApp {
     /// The stub TTS engine behind the switcher — steer `synthesize` via its
     /// knobs (`fail_with`, `block_synthesis`).
     pub engine: Arc<StubEngine>,
+    /// Events emitted through the state emitter rather than the app handle — the
+    /// channel the engine and encoder threads use (`model_*`,
+    /// `synthesis_progress`, `tts_error`, …).
+    pub engine_events: EventLog,
     _storage_dir: TempDir,
     _voices_dir: TempDir,
     _ttsd_dir: TempDir,
@@ -377,7 +381,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
     let ttsd_dir = TempDir::new().expect("ttsd tempdir");
     let bundle_dir = TempDir::new().expect("bundle tempdir");
 
-    let (emitter, _engine_events) = recording_emitter();
+    let (emitter, engine_events) = recording_emitter();
 
     let engine = Arc::new(StubEngine::new());
     let stub: Arc<dyn TtsEngine> = engine.clone();
@@ -414,6 +418,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         tray_cmd_tx: None,
         user_quit: Arc::new(AtomicBool::new(false)),
         synthesis_tasks: Arc::new(ParkingMutex::new(std::collections::HashMap::new())),
+        progress_sinks: Arc::new(ParkingMutex::new(std::collections::HashMap::new())),
         synthesize_entered: Arc::new(ParkingMutex::new(std::collections::HashSet::new())),
         preview_dir: storage_dir.path().join("preview"),
         preview_audio: preview_audio.clone(),
@@ -426,6 +431,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         preview_audio,
         engine,
         _storage_dir: storage_dir,
+        engine_events,
         _voices_dir: voices_dir,
         _ttsd_dir: ttsd_dir,
         _bundle_dir: bundle_dir,

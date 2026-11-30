@@ -590,6 +590,18 @@ export const commands = {
 
 export interface EntryUpdatedPayload { entry: TextEntry; }
 export interface EntryRemovedPayload { id: EntryId; }
+/** `synthesis_progress` payload: which stage runs, how far it got, and the
+ * backend's remaining-time estimate in seconds (`null` until the first unit of
+ * the stage is measured, so the card shows the stage name alone). */
+export interface SynthesisProgressPayload {
+  entry_id: EntryId;
+  /** `synthesizing` while the engine produces audio, `saving` while the
+   * staged WAV is encoded to Opus. */
+  stage: 'synthesizing' | 'saving';
+  done: number;
+  total: number;
+  eta_sec: number | null;
+}
 export interface PlaybackPositionPayload { position_sec: number; entry_id: EntryId; duration_sec: number | null; }
 export interface PlaybackStartedPayload { entry_id: EntryId; duration_sec: number | null; }
 export interface PlaybackPausedPayload { entry_id: EntryId; position_sec: number; }
@@ -651,6 +663,9 @@ export const events = {
 
   entryRemoved: (cb: (p: EntryRemovedPayload) => void): Promise<UnlistenFn> =>
     tauriListen<EntryRemovedPayload>('entry_removed', (e: Event<EntryRemovedPayload>) => cb(e.payload)),
+
+  synthesisProgress: (cb: (p: SynthesisProgressPayload) => void): Promise<UnlistenFn> =>
+    tauriListen<SynthesisProgressPayload>('synthesis_progress', (e) => cb(e.payload)),
 
   playbackPosition: (cb: (p: PlaybackPositionPayload) => void): Promise<UnlistenFn> =>
     tauriListen<PlaybackPositionPayload>('playback_position', (e) => cb(e.payload)),

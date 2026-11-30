@@ -12,12 +12,20 @@ import {
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import { commands, events } from '../lib/tauri';
-import type { TextEntry, EntryId } from '../lib/tauri';
+import type {
+  TextEntry,
+  EntryId,
+  SynthesisProgressPayload,
+} from '../lib/tauri';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { useTauriEvents } from '../lib/useTauriEvents';
 import { useSelectedEntry } from '../stores/selectedEntry';
 import { useSearchQuery } from '../stores/searchQuery';
+import {
+  useEntrySynthesisProgress,
+  useSynthesisProgress,
+} from '../stores/synthesisProgress';
 import { formatDuration } from '../lib/format';
 import { GenerationParamsDialog } from '../dialogs/GenerationParamsDialog';
 import { entryDisplayTitle } from '../lib/entryTitle';
@@ -162,6 +170,27 @@ interface SynthesisProgressLineProps {
 }
 
 /**
+ * Stage text plus the optional estimate, e.g. «Синтез… 0:42» or
+ * «Сохранение… 1:07 · осталось ~12 мин». The estimate is whole minutes and
+ * never below one, so a sub-minute remainder still reads as «~1 мин»; without
+ * a measurement the backend sends `eta_sec: null` and the stage stands alone.
+ */
+function stageLine(
+  tt: ReturnType<typeof useT>,
+  elapsedSec: number,
+  progress: SynthesisProgressPayload | null,
+): string {
+  const stage =
+    progress?.stage === 'saving'
+      ? tt('queue.synthesis.stage.saving')
+      : tt('queue.synthesis.stage.synthesizing');
+  const line = `${stage} ${formatDuration(elapsedSec)}`;
+  if (progress?.eta_sec == null) return line;
+  const minutes = Math.max(1, Math.round(progress.eta_sec / 60));
+  return `${line} · ${tt('queue.synthesis.eta', [minutes])}`;
+}
+
+/**
  * Per-card synthesis stage line: the indeterminate bar and elapsed time for
  * `processing`, «В очереди» for `pending`, plus the always-visible cancel
  * action.
@@ -179,6 +208,9 @@ function SynthesisProgressLine({
   onCancelSynthesis,
 }: SynthesisProgressLineProps) {
   const tt = useT();
+  // Subscribed here, not passed down from the list: a progress tick re-renders
+  // this line only, never the item or the queue.
+  const progress = useEntrySynthesisProgress(entry.id);
   const isProcessing = entry.status === 'processing';
   const [elapsedSec, setElapsedSec] = useState(0);
   const startedAtRef = useRef<number | null>(null);
@@ -214,8 +246,12 @@ function SynthesisProgressLine({
           <div className={classes.synthesisTrack} aria-hidden="true">
             <div className={classes.synthesisBar} />
           </div>
-          <Text className={classes.synthesisStage} data-synthesis-elapsed>
-            {tt('queue.synthesis.progress', [formatDuration(elapsedSec)])}
+          <Text
+            className={classes.synthesisStage}
+            data-synthesis-elapsed
+            data-synthesis-stage={progress?.stage ?? 'synthesizing'}
+          >
+            {stageLine(tt, elapsedSec, progress)}
           </Text>
         </>
       ) : (
@@ -522,6 +558,11 @@ export function QueueList({ onRegenerate }: QueueListProps) {
           }
           return {};
         });
+
+        // Any status update invalidates the run's progress: a fresh
+        // `processing` starts a new run, and any other status ends the old one.
+        // Dropping it here keeps a stale minute count from surviving.
+        useSynthesisProgress.getState().clearProgress(payload.entry.id);
       }),
     () =>
       events.entryRemoved((payload) => {
@@ -531,6 +572,11 @@ export function QueueList({ onRegenerate }: QueueListProps) {
             ? { selectedId: null, selectedEntry: null }
             : {},
         );
+        useSynthesisProgress.getState().clearProgress(payload.id);
+      }),
+    () =>
+      events.synthesisProgress((payload) => {
+        useSynthesisProgress.getState().setProgress(payload);
       }),
     // Highlight the currently-playing entry.  Paused playback keeps the
     // highlight (user may resume); only stop/finish clears it.

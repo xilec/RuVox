@@ -23,7 +23,7 @@ use super::piper::PiperEngine;
 use super::silero_native::SileroNativeEngine;
 use super::supervisor::{CommandFactory, Emitter, TtsSupervisor};
 use super::teratts::TeraTtsEngine;
-use super::{CharMappingEntry, SynthesizeOutput, TtsError};
+use super::{CharMappingEntry, ProgressSink, SynthesizeOutput, TtsError};
 
 /// Currently-active engine plus the inputs needed to rebuild either side.
 pub struct EngineSwitcher {
@@ -352,10 +352,19 @@ impl TtsEngine for EngineSwitcher {
         sample_rate: u32,
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
     ) -> Result<SynthesizeOutput, TtsError> {
         self.current_engine()
             .await
-            .synthesize_spans(text, spans, voice, sample_rate, out_wav, char_mapping)
+            .synthesize_spans(
+                text,
+                spans,
+                voice,
+                sample_rate,
+                out_wav,
+                char_mapping,
+                progress,
+            )
             .await
     }
 

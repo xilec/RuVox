@@ -72,6 +72,13 @@ pub struct AudioPart<'a> {
     pub paragraph_break_after: bool,
     /// Offset of the part's first sample from the start of the stream, seconds.
     pub start_sec: f64,
+    /// Zero-based index of the synthesized chunk in the utterance's plan;
+    /// `None` for a pause part. A consumer can derive "chunks done" from it
+    /// and, together with [`Self::chunk_total`], a remaining-time estimate.
+    pub chunk_index: Option<usize>,
+    /// Number of chunks in the whole plan, pauses excluded. Constant for every
+    /// part of one stream; `0` when the plan is empty (never emitted).
+    pub chunk_total: usize,
 }
 
 /// Totals of a streamed synthesis, known once it returns.
@@ -355,7 +362,7 @@ impl Engine {
         let (styles, plan) = self.plan_chunks(segments, voice, policy, cancelled)?;
         let mut samples: Vec<f32> = Vec::new();
         let mut timestamps: Vec<Word> = Vec::new();
-        self.run_plan(&plan, &styles, true, cancelled, |chunk, audio| {
+        self.run_plan(&plan, &styles, true, cancelled, |_, chunk, audio| {
             let ChunkAudio {
                 samples: chunk_samples,
                 timestamps: words,
@@ -474,7 +481,7 @@ impl Engine {
             &styles,
             with_timestamps,
             cancelled,
-            |chunk, audio| {
+            |index, chunk, audio| {
                 let ChunkAudio {
                     samples,
                     timestamps: chunk_words,
@@ -496,9 +503,11 @@ impl Engine {
                     text_start: Some(chunk.text_start),
                     paragraph_break_after: chunk.paragraph_break_after,
                     start_sec,
+                    chunk_index: Some(index),
+                    chunk_total: plan.len(),
                 })?;
                 if let Some((pause, paragraph)) = chunk_pause(chunk, policy, segment_pause_ms) {
-                    emit_pause(&mut summary, emit, pause, paragraph)?;
+                    emit_pause(&mut summary, emit, pause, paragraph, plan.len())?;
                 }
                 Ok(())
             },
@@ -627,7 +636,7 @@ impl Engine {
         styles: &Styles,
         with_timestamps: bool,
         cancelled: &AtomicBool,
-        mut emit: impl FnMut(&PlannedChunk, ChunkAudio) -> Result<()>,
+        mut emit: impl FnMut(usize, &PlannedChunk, ChunkAudio) -> Result<()>,
     ) -> Result<()> {
         if plan.is_empty() {
             return Ok(());
@@ -700,7 +709,7 @@ impl Engine {
                             return Err(error);
                         }
                     };
-                    if let Err(error) = emit(&plan[expected], audio) {
+                    if let Err(error) = emit(expected, &plan[expected], audio) {
                         stop.store(true, Ordering::Relaxed);
                         return Err(error);
                     }
@@ -837,6 +846,7 @@ fn emit_pause(
     emit: &mut dyn FnMut(AudioPart<'_>) -> Result<()>,
     seconds: f64,
     paragraph_break_after: bool,
+    chunk_total: usize,
 ) -> Result<()> {
     let count = pause_samples(seconds);
     if count == 0 {
@@ -851,6 +861,8 @@ fn emit_pause(
         text_start: None,
         paragraph_break_after,
         start_sec,
+        chunk_index: None,
+        chunk_total,
     })
 }
 
@@ -1126,7 +1138,7 @@ mod tests {
             Ok(())
         };
 
-        emit_pause(&mut summary, &mut emit, 0.0, true).expect("a zero pause cannot fail");
+        emit_pause(&mut summary, &mut emit, 0.0, true, 0).expect("a zero pause cannot fail");
 
         assert!(parts.lens.is_empty(), "no callback for an empty pause");
         assert_eq!(summary, StreamSummary::default(), "totals stay untouched");
@@ -1145,8 +1157,8 @@ mod tests {
             Ok(())
         };
 
-        emit_pause(&mut summary, &mut emit, 0.2, false).expect("first pause");
-        emit_pause(&mut summary, &mut emit, 0.25, true).expect("second pause");
+        emit_pause(&mut summary, &mut emit, 0.2, false, 3).expect("first pause");
+        emit_pause(&mut summary, &mut emit, 0.25, true, 3).expect("second pause");
 
         assert_eq!(parts.lens, vec![8_820, 11_025]);
         assert_eq!(

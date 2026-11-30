@@ -92,6 +92,73 @@ async fn add_ready_entry(t: &TestApp) -> String {
     id
 }
 
+/// A run reports its stages to the queue card: the saving stage arrives as soon
+/// as the Opus encode starts, with no estimate yet, and the completing report
+/// carries `done == total` and a zero estimate, so a long encode is
+/// distinguishable from synthesis and has a visible finish line.
+#[tokio::test(flavor = "multi_thread")]
+async fn synthesis_reports_the_saving_stage_and_its_completion() {
+    let t = build_test_app();
+
+    let id = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "текст для озвучки".to_string(),
+        false,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    wait_entry_status(&t, &entry_uuid(&id), EntryStatus::Ready).await;
+
+    // Clone the payloads so no event-log guard survives into the await below.
+    let saving: Vec<serde_json::Value> = {
+        let log = t.engine_events.lock().unwrap();
+        log.iter()
+            .filter(|(name, payload)| {
+                name == "synthesis_progress"
+                    && payload["entry_id"] == id.as_str()
+                    && payload["stage"] == "saving"
+            })
+            .map(|(_, payload)| payload.clone())
+            .collect()
+    };
+
+    assert!(!saving.is_empty(), "the encode stage must be reported");
+    assert!(
+        saving[0]["eta_sec"].is_null(),
+        "the first report of a stage has no measurement yet: {:?}",
+        saving[0]
+    );
+    let last = saving.last().expect("at least one saving report");
+    assert_eq!(
+        last["done"], last["total"],
+        "the final report completes the stage"
+    );
+    assert_eq!(last["eta_sec"], 0, "nothing remains at completion");
+
+    // Nothing may arrive after the terminal status: the reaper closed the
+    // run's sink, so a straggling encoder thread cannot revive the card.
+    let reported = || {
+        t.engine_events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(name, _)| name == "synthesis_progress")
+            .count()
+    };
+    let after_ready = reported();
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(
+        reported(),
+        after_ready,
+        "progress after the terminal status"
+    );
+}
+
 // ── delete_entry ─────────────────────────────────────────────────────
 
 /// Deleting the currently-playing entry stops playback before removing
@@ -402,6 +469,47 @@ async fn cancel_synthesis_during_regeneration_keeps_audio_and_returns_ready() {
     assert!(t.player.is_playing());
 }
 
+/// A cancelled run stops reporting at once: the blocking encode thread survives
+/// the task abort, so `cancel_synthesis` closes the run's sink instead of
+/// relying on the task's own cleanup.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_synthesis_closes_the_runs_progress_sink() {
+    let t = build_test_app();
+    let id = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "длинный текст для отмены".to_string(),
+        false,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let uuid = entry_uuid(&id);
+    t.engine.block_synthesis();
+    wait_until("run registered its progress sink", TIMEOUT, || {
+        t.state().progress_sinks.lock().contains_key(&uuid)
+    })
+    .await;
+    let sink = t
+        .state()
+        .progress_sinks
+        .lock()
+        .get(&uuid)
+        .cloned()
+        .expect("sink registered before the run was cancelled");
+
+    cancel_synthesis(t.app.handle().clone(), t.state(), id)
+        .await
+        .unwrap();
+
+    assert!(
+        sink.is_closed(),
+        "cancel must close the run's sink, not just abort its task"
+    );
+}
 /// The late-result cleanup keeps a file the entry still references: a cancelled
 /// regeneration and its late result share the canonical per-entry name, so a
 /// name-based delete would wipe the restored recording.

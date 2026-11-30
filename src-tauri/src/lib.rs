@@ -381,6 +381,7 @@ fn spawn_tray_handler<R: Runtime + 'static>(
     player: Arc<dyn PlayerBackend>,
     pipeline: Arc<Mutex<TTSPipeline>>,
     synthesis_tasks: Arc<Mutex<HashMap<storage::schema::EntryId, tokio::task::AbortHandle>>>,
+    progress_sinks: Arc<Mutex<HashMap<storage::schema::EntryId, tts::progress::ProgressSink>>>,
     synthesize_entered: Arc<Mutex<HashSet<storage::schema::EntryId>>>,
     preview_lock: Arc<tokio::sync::Mutex<()>>,
     app: AppHandle<R>,
@@ -397,6 +398,7 @@ fn spawn_tray_handler<R: Runtime + 'static>(
             player,
             pipeline,
             synthesis_tasks,
+            progress_sinks,
             synthesize_entered,
             preview_lock,
         };
@@ -1039,6 +1041,7 @@ pub fn run() {
                 .lock()
                 .set_user_dictionary(dictionary_book.merged_for(engine_switcher.kind()));
             let synthesis_tasks = Arc::new(Mutex::new(HashMap::new()));
+            let progress_sinks = Arc::new(Mutex::new(HashMap::new()));
             let synthesize_entered = Arc::new(Mutex::new(HashSet::new()));
             // Serializes the engine between a preview and the queue's
             // synthesis stage; shared with the tray handler and the state.
@@ -1051,6 +1054,7 @@ pub fn run() {
                 Arc::clone(&player),
                 Arc::clone(&pipeline),
                 Arc::clone(&synthesis_tasks),
+                Arc::clone(&progress_sinks),
                 Arc::clone(&synthesize_entered),
                 Arc::clone(&preview_lock),
                 app.handle().clone(),
@@ -1068,6 +1072,7 @@ pub fn run() {
                 player,
                 pipeline,
                 dictionary_store,
+                progress_sinks,
                 tray_cmd_tx: Some(tray_tx),
                 user_quit: Arc::new(AtomicBool::new(false)),
                 synthesis_tasks,

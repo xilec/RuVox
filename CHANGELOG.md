@@ -7,6 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Added
+- **Stage and remaining time on the queue card** — a processing card now names
+  the stage that is running («Синтез…» / «Сохранение…») and, once measured, adds
+  «осталось ~N мин»; a cancelled run stops updating the card at once (#402).
 - **Document-relative images in imported Markdown and HTML** — file imports keep a per-entry folder with a text snapshot and images referenced by relative paths: hardlinks by default (with per-resource copy fallback), absolute source paths, or independent copies; the viewer renders those images as data URIs without rewriting the entry text, and entry parameters report the mode and any fallback count.
 
 - **User guide** — a Russian end-to-end guide to the interface, linked from
