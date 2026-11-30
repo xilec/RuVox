@@ -22,6 +22,7 @@ import { useT } from '../lib/i18n';
 import { renderMarkdown } from '../lib/markdown';
 import { renderHtml } from '../lib/html';
 import { renderMermaidIn } from '../lib/mermaid';
+import { resolveLocalImages } from '../lib/localImages';
 import {
   findActiveTimestamp,
   applyHighlight,
@@ -178,6 +179,28 @@ export function TextViewer({
       box.setAttribute('tabindex', '0');
     });
   }, [content, tt]);
+
+  // Local images of an imported document are resolved after the HTML is
+  // committed. Replacing content or switching entries restores the authored
+  // `src` values before the next render applies its own data URIs.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !entry?.asset_mode || displayMode === 'plain') return;
+    let cancelled = false;
+    let restore: (() => void) | undefined;
+    void resolveLocalImages(
+      container,
+      entry.id,
+      () => cancelled,
+    ).then((undo) => {
+      if (cancelled) undo();
+      else restore = undo;
+    });
+    return () => {
+      cancelled = true;
+      restore?.();
+    };
+  }, [content, entry?.id, entry?.asset_mode, displayMode]);
 
   // Clear highlight state whenever the displayed entry or view changes so
   // stale highlights do not bleed across navigation.

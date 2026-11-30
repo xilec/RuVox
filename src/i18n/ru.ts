@@ -104,6 +104,11 @@ export const ru = {
   'generation.code_block': 'Код-блоки',
   'generation.code_block.read': 'читать',
   'generation.code_block.brief': 'кратко',
+  'generation.asset_mode': 'Ресурсы',
+  'generation.asset_mode.hardlink': 'Жёсткая ссылка',
+  'generation.asset_mode.copy': 'Копия',
+  'generation.asset_mode.absolute': 'Абсолютный путь',
+  'generation.asset_fallback': 'Скопировано вместо ссылки',
   'generation.normalized_sha': 'Контрольная сумма текста',
   'generation.audio': 'Аудио',
   'generation.duration': 'Длительность',
@@ -362,6 +367,12 @@ export const ru = {
   'settings.max_cache_size.description':
     'При запуске и при ручной очистке самые старые записи удаляются, пока кэш не уложится в этот лимит.',
   'settings.max_cache_size.min_error': 'Минимум 100 МБ',
+  'settings.import_asset_mode.label': 'Способ импорта ресурсов',
+  'settings.import_asset_mode.hardlink': 'Жёсткая ссылка',
+  'settings.import_asset_mode.copy': 'Копия',
+  'settings.import_asset_mode.absolute': 'Абсолютный путь',
+  'settings.import_asset_mode.hint':
+    'Жёсткая ссылка экономит место, но правки исходного файла видны в приложении; абсолютный путь перестанет работать, если исходный файл переместить; копия — независимый снимок.',
   'settings.data_folder': 'Папка данных',
   'settings.logs_folder': 'Папка с логами',
   'settings.open_folder': 'Открыть папку',
@@ -504,6 +515,11 @@ export const ru = {
   'errors.image.not_image': 'Сервер вернул не изображение ({0})',
   'errors.image.no_content_type': 'Сервер не указал тип содержимого',
   'errors.image.too_large': 'Изображение слишком большое ({0} байт, лимит {1})',
+  'errors.image.local_invalid_path': 'Некорректный путь локального изображения',
+  'errors.image.local_not_found': 'Локальное изображение не найдено: {0}',
+  'errors.image.local_not_image': 'Локальный файл не является изображением',
+  'errors.image.local_read_failed': 'Не удалось прочитать локальное изображение',
+  'errors.image.local_prepare_failed': 'Не удалось подготовить ресурсы импортированного документа',
 
   // Import (file / URL) error codes — see src-tauri/src/import.rs
   'errors.import.unsupported_extension':

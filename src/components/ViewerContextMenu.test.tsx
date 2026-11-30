@@ -13,6 +13,7 @@ vi.mock('../lib/viewerCopy', () => ({
 }));
 
 import { ViewerContextMenu } from './ViewerContextMenu';
+import { copyImageAddress, copyImageBitmap } from '../lib/viewerCopy';
 
 function Harness({
   onAddToDictionary,
@@ -124,6 +125,22 @@ describe('ViewerContextMenu', () => {
       'Скопировать изображение',
       'Скопировать адрес изображения',
     ]);
+  });
+
+  it('copies the bitmap from the rendered data URI but the authored address', async () => {
+    vi.mocked(copyImageAddress).mockClear();
+    vi.mocked(copyImageBitmap).mockClear();
+    const img = host.querySelector('img') as HTMLImageElement;
+    img.setAttribute('data-orig-src', 'maps/map.png');
+    img.setAttribute('src', 'data:image/png;base64,AA');
+
+    await rightClick(img);
+    clickMenuItem('Скопировать изображение');
+    await rightClick(img);
+    clickMenuItem('Скопировать адрес изображения');
+
+    expect(copyImageBitmap).toHaveBeenCalledWith('data:image/png;base64,AA');
+    expect(copyImageAddress).toHaveBeenCalledWith('maps/map.png');
   });
 
   it('does not open a menu on plain content without a selection', async () => {

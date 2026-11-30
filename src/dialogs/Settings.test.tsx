@@ -92,6 +92,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     text_format: 'plain',
     max_cache_size_mb: 500,
     code_block_mode: 'brief',
+    import_asset_mode: 'hardlink',
     english_reading: 'auto',
     reading_width: 'narrow',
     reading_scale: 100,
@@ -238,6 +239,14 @@ describe('SettingsModal code block narration', () => {
 
     const patch = updateConfig.mock.calls[0][0];
     expect(patch.code_block_mode).toBe('brief');
+  });
+
+  it('keeps the saved resource import mode in the patch', async () => {
+    getConfig.mockResolvedValue(makeConfig({ import_asset_mode: 'absolute' }));
+    await renderDialog();
+    await clickSave();
+
+    expect(updateConfig.mock.calls[0][0].import_asset_mode).toBe('absolute');
   });
 
   it('renders the saved English reading as the selected segment', async () => {

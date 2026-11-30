@@ -1,5 +1,10 @@
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
-import type { GenerationParams, ModelParams, TextEntry } from '../lib/tauri';
+import type {
+  GenerationParams,
+  ImportAssetMode,
+  ModelParams,
+  TextEntry,
+} from '../lib/tauri';
 import { formatDuration, formatMb } from '../lib/format';
 import { useT } from '../lib/i18n';
 import type { MessageKey } from '../i18n/ru';
@@ -33,6 +38,17 @@ function displayCodeBlockMode(mode: string, tt: T): string {
       return tt('generation.code_block.brief');
     default:
       return mode;
+  }
+}
+
+function displayAssetMode(mode: ImportAssetMode, tt: T): string {
+  switch (mode) {
+    case 'hardlink':
+      return tt('generation.asset_mode.hardlink');
+    case 'copy':
+      return tt('generation.asset_mode.copy');
+    case 'absolute':
+      return tt('generation.asset_mode.absolute');
   }
 }
 
@@ -86,6 +102,11 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
   const g = entry.generation;
   const legacy = g === null && entry.audio_generated_at !== null;
 
+  const fallbackRows: Array<[string, string]> =
+    entry.asset_mode === 'hardlink' && entry.asset_fallback_count > 0
+      ? [[tt('generation.asset_fallback'), String(entry.asset_fallback_count)]]
+      : [];
+
   const rows: Array<[label: string, value: string]> = [
     [tt('generation.source'), entry.source ? displaySource(entry.source, tt) : ABSENT],
     [tt('generation.engine'), g ? displayEngine(g.engine, tt) : ABSENT],
@@ -100,6 +121,11 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
       tt('generation.code_block'),
       g?.code_block_mode != null ? displayCodeBlockMode(g.code_block_mode, tt) : ABSENT,
     ],
+    [
+      tt('generation.asset_mode'),
+      entry.asset_mode ? displayAssetMode(entry.asset_mode, tt) : ABSENT,
+    ],
+    ...fallbackRows,
     [
       tt('generation.normalized_sha'),
       g?.normalized_text_sha256 ? shortSha(g.normalized_text_sha256) : ABSENT,

@@ -84,6 +84,7 @@ async fn add_ready_entry(t: &TestApp) -> String {
         None,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -519,6 +520,7 @@ async fn regenerate_entry_rejects_processing_entry_and_synthesis_continues() {
         None,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -557,6 +559,7 @@ async fn cancel_synthesis_aborts_in_flight_task_and_marks_entry_cancelled() {
         t.state(),
         "текст".to_string(),
         true,
+        None,
         None,
         None,
         None,
@@ -827,6 +830,7 @@ async fn set_entry_display_mode_leaves_source_format_unchanged() {
         Some(TextFormat::Markdown),
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -880,6 +884,7 @@ async fn set_entry_title_trims_persists_and_emits() {
         "# Заголовок\n\nТекст".to_string(),
         false,
         Some(TextFormat::Markdown),
+        None,
         None,
         None,
     )
@@ -1063,6 +1068,7 @@ async fn add_text_entry_with_html_params_persists_source_and_synthesizes_text() 
         Some(TextFormat::Html),
         Some("<p>Вызови <code>API</code></p>".to_string()),
         Some(crate::storage::schema::EntrySource::File),
+        None,
     )
     .await
     .unwrap();
@@ -1102,6 +1108,7 @@ async fn tts_failure_emits_entry_updated_error_then_tts_error() {
         t.state(),
         "текст".to_string(),
         false,
+        None,
         None,
         None,
         None,
@@ -1202,6 +1209,7 @@ async fn add_text_entry_accepts_long_input_with_piper() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("long input must be accepted with Piper active");
@@ -1237,6 +1245,7 @@ async fn add_text_entry_accepts_input_at_limit() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("input at the limit must be accepted");
@@ -1255,6 +1264,7 @@ async fn add_text_entry_accepts_long_input_with_silero() {
         t.state(),
         "а".repeat(100_001),
         false,
+        None,
         None,
         None,
         None,
@@ -1384,6 +1394,7 @@ async fn synthesis_records_generation_snapshot() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("entry accepted");
@@ -1444,6 +1455,7 @@ async fn update_config_code_block_mode_applies_live_to_synthesis() {
         t.state(),
         "```python\nprint('hi')\n```".to_string(),
         false,
+        None,
         None,
         None,
         None,
@@ -1535,6 +1547,7 @@ async fn regeneration_refreshes_generation_snapshot() {
         None,
         None,
         None,
+        None,
     )
     .await
     .expect("entry accepted");
@@ -1559,4 +1572,65 @@ async fn regeneration_refreshes_generation_snapshot() {
     assert_eq!(entry.generation_count, 2);
     let g = entry.generation.expect("snapshot refreshed");
     assert_eq!(g.voice, "irina");
+}
+
+/// HTML ingestion keeps image URLs in `html_source`, not in the extracted
+/// TTS text. Asset preparation must scan the markup so relative images work.
+#[tokio::test(flavor = "multi_thread")]
+async fn html_file_import_prepares_assets_from_the_markup() {
+    let t = build_test_app();
+    let dir = t.state().storage.data_dir().join("import_source");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("a.png"),
+        include_bytes!("../../tests/fixtures/images/2x2.png"),
+    )
+    .unwrap();
+    let source = dir.join("report.html").to_string_lossy().into_owned();
+    std::fs::write(&source, "<p>Текст</p>").unwrap();
+
+    let id = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "Текст".to_string(),
+        false,
+        Some(TextFormat::Html),
+        Some("<p>Текст</p><img src=\"a.png\">".to_string()),
+        Some(EntrySource::File),
+        Some(source),
+    )
+    .await
+    .unwrap();
+    let uuid = entry_uuid(&id);
+    let entry = t.state().storage.get_entry(&uuid).unwrap();
+    assert_eq!(entry.asset_mode, Some(ImportAssetMode::Hardlink));
+    let manifest = std::fs::read_to_string(
+        t.state()
+            .storage
+            .data_dir()
+            .join("sources")
+            .join(entry.asset_dir.unwrap())
+            .join("manifest.json"),
+    )
+    .unwrap();
+    assert!(manifest.contains("a.png"));
+}
+
+/// A failed asset preparation must not leave an asset-less entry in history.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_asset_preparation_leaves_no_entry() {
+    let t = build_test_app();
+    let result = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "Текст".to_string(),
+        false,
+        None,
+        None,
+        Some(EntrySource::File),
+        Some("/no/such/report.md".to_string()),
+    )
+    .await;
+    assert!(result.is_err());
+    assert!(t.state().storage.get_all_entries().is_empty());
 }

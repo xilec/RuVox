@@ -13,7 +13,10 @@ interface MenuTarget {
   x: number;
   y: number;
   linkHref: string | null;
+  /** Authored URL, as written in the source markup. */
   imageSrc: string | null;
+  /** Rendered src (data URI for resolved local images), for bitmap copies. */
+  imageRenderedSrc: string | null;
   selection: string;
 }
 
@@ -57,7 +60,9 @@ export function ViewerContextMenu({ containerRef, onAddToDictionary }: Props) {
         x: e.clientX,
         y: e.clientY,
         linkHref: link?.getAttribute('href') ?? null,
-        imageSrc: image?.getAttribute('src') ?? null,
+        imageSrc:
+          image?.getAttribute('data-orig-src') ?? image?.getAttribute('src') ?? null,
+        imageRenderedSrc: image?.getAttribute('src') ?? null,
         selection,
       });
     };
@@ -116,7 +121,7 @@ export function ViewerContextMenu({ containerRef, onAddToDictionary }: Props) {
         )}
         {target?.imageSrc && (
           <>
-            <Menu.Item onClick={() => void copyImageBitmap(target.imageSrc ?? '')}>
+            <Menu.Item onClick={() => void copyImageBitmap(target.imageRenderedSrc ?? '')}>
               {tt('viewer.menu.copy_image')}
             </Menu.Item>
             <Menu.Item onClick={() => void copyImageAddress(target.imageSrc ?? '')}>

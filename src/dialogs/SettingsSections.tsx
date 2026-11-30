@@ -331,6 +331,25 @@ export function SettingsSections(props: SettingsSectionsProps) {
     case 'storage':
       return (
         <Stack gap="md">
+          <SettingsRow field="import_asset_mode" query={query}>
+            <Stack gap={4}>
+              <Text size="sm">{label('settings.import_asset_mode.label')}</Text>
+              <SegmentedControl
+                name="import_asset_mode"
+                key={form.key('import_asset_mode')}
+                {...form.getInputProps('import_asset_mode')}
+                data={[
+                  { label: tt('settings.import_asset_mode.hardlink'), value: 'hardlink' },
+                  { label: tt('settings.import_asset_mode.absolute'), value: 'absolute' },
+                  { label: tt('settings.import_asset_mode.copy'), value: 'copy' },
+                ]}
+              />
+              <Text size="xs" c="dimmed">
+                {tt('settings.import_asset_mode.hint')}
+              </Text>
+            </Stack>
+          </SettingsRow>
+
           <SettingsRow field="max_cache_size_mb" query={query}>
             <NumberInput
               label={label('settings.max_cache_size.label')}

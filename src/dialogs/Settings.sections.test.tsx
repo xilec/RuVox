@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
-import type { UIConfig } from '../lib/tauri';
+import type { UIConfig, UIConfigPatch } from '../lib/tauri';
 import { updaterSupported } from '../lib/updater';
 import { setLocale } from '../stores/locale';
 import { SettingsModal } from './Settings';
@@ -99,6 +99,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     text_format: 'plain',
     max_cache_size_mb: 500,
     code_block_mode: 'brief',
+    import_asset_mode: 'hardlink',
     english_reading: 'auto',
     reading_width: 'narrow',
     reading_scale: 100,
@@ -304,7 +305,7 @@ describe('SettingsModal sections', () => {
         'reading_scale',
       ],
       notifications: ['notify_on_ready', 'notify_on_error'],
-      storage: ['max_cache_size_mb', 'data_folder', 'cleanup'],
+      storage: ['import_asset_mode', 'max_cache_size_mb', 'data_folder', 'cleanup'],
       interface: ['hide_to_tray_on_close', 'theme', 'language'],
       dictionary: ['dictionary_entries', 'dictionary_open'],
       about: ['version', 'updates', 'logs_folder'],
@@ -320,7 +321,7 @@ describe('SettingsModal sections', () => {
 
     // No control is reachable from two sections, none is missing.
     expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(22);
+    expect(seen).toHaveLength(23);
   });
 
   it('submits the same config patch for the same edits', async () => {
@@ -344,6 +345,7 @@ describe('SettingsModal sections', () => {
       hide_to_tray_on_close: true,
       max_cache_size_mb: 500,
       code_block_mode: 'brief',
+      import_asset_mode: 'hardlink',
       english_reading: 'auto',
       reading_width: 'narrow',
       reading_scale: 100,
@@ -351,6 +353,30 @@ describe('SettingsModal sections', () => {
       language: 'ru',
       engine: 'silero_native',
     });
+  });
+
+  it('submits the selected resource import mode', async () => {
+    await renderDialog();
+    await clickNav('storage');
+    const values = Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        '[data-settings-field="import_asset_mode"] input[type="radio"]',
+      ),
+    ).map((input) => input.value);
+    expect(values).toEqual(['hardlink', 'absolute', 'copy']);
+
+    const segment = document.querySelector<HTMLInputElement>(
+      '[data-settings-field="import_asset_mode"] input[value="copy"]',
+    );
+    expect(segment, 'import mode segment rendered').toBeTruthy();
+    await act(async () => {
+      segment!.click();
+      await Promise.resolve();
+    });
+    await clickSave();
+
+    const patch = updateConfig.mock.calls[0]?.[0] as UIConfigPatch | undefined;
+    expect(patch?.import_asset_mode).toBe('copy');
   });
 
   it('filters rows by Russian and English labels from either catalog', async () => {
