@@ -170,3 +170,45 @@ fn stream_emits_segment_pause_between_languages() {
         "the segment pause matches the buffered path"
     );
 }
+
+#[test]
+fn streamed_timestamps_match_the_buffered_path() {
+    let Some(dir) = bundle() else {
+        eprintln!("TERATTS_BUNDLE is not set: skipping the streaming timestamp test");
+        return;
+    };
+    let (engine, voice) = load(&dir);
+    let policy = policy();
+    let cancelled = AtomicBool::new(false);
+    let segments = [Segment {
+        text: TEXT,
+        language: Language::Ru,
+        text_start: 0,
+    }];
+
+    let buffered = engine
+        .synthesize_segments(&segments, &voice, &policy, &cancelled, 0)
+        .expect("buffered synthesis");
+
+    let mut streamed_words = Vec::new();
+    engine
+        .synthesize_stream_with_timestamps(
+            &segments,
+            &voice,
+            &policy,
+            &cancelled,
+            0,
+            &mut streamed_words,
+            &mut |_part| Ok(()),
+        )
+        .expect("streamed synthesis with timestamps");
+
+    assert!(
+        !buffered.timestamps.is_empty(),
+        "the buffered path returns the timestamps to compare against"
+    );
+    assert_eq!(
+        streamed_words, buffered.timestamps,
+        "streamed word timings differ from the buffered path"
+    );
+}

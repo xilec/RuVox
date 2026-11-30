@@ -2,10 +2,10 @@
 
 ## 1. Streaming timestamps in `teratts`
 
-- [ ] 1.1 Add `synthesize_stream_with_timestamps(&mut Vec<Word>, emit)` reusing
+- [x] 1.1 Add `synthesize_stream_with_timestamps(&mut Vec<Word>, emit)` reusing
       the buffered `run_plan` conversion; keep `synthesize_stream` as a wrapper
       with no collector.
-- [ ] 1.2 Bundle-gated test: buffered and streamed word lists are identical.
+- [x] 1.2 Bundle-gated test: buffered and streamed word lists are identical.
 
 ## 2. Streaming Opus encoder in `src-tauri/src/audio`
 

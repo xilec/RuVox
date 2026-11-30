@@ -390,9 +390,10 @@ impl Engine {
     /// instead of returning one buffer.
     ///
     /// `emit` runs on the calling thread between model chunks: a consumer that
-    /// must not block (a socket writer) enqueues and returns. Word timestamps
-    /// are not produced on this path — they cost a duration-predictor call per
-    /// word and no streaming consumer needs them.
+    /// must not block (a socket writer) enqueues and returns. This path does
+    /// not produce word timestamps; use
+    /// [`Self::synthesize_stream_with_timestamps`] when the consumer needs
+    /// them (they cost a duration-predictor call per word).
     ///
     /// Cancellation is checked between chunks; a cancelled stream returns
     /// [`Error::Cancelled`] after the parts it already handed out. The whole
@@ -407,27 +408,101 @@ impl Engine {
         segment_pause_ms: u32,
         emit: &mut dyn FnMut(AudioPart<'_>) -> Result<()>,
     ) -> Result<StreamSummary> {
+        self.synthesize_stream_impl(
+            segments,
+            voice,
+            policy,
+            cancelled,
+            segment_pause_ms,
+            None,
+            emit,
+        )
+    }
+
+    /// Like [`Self::synthesize_stream`], but also fills `words` with the same
+    /// word timestamps the buffered path returns: one ordered timeline in
+    /// whole-utterance codepoint coordinates, with `start`/`end` in seconds
+    /// from the start of the stream and `start_char`/`end_char` offset by each
+    /// chunk's `text_start`.
+    ///
+    /// The timestamps are computed by the same closure the buffered path uses,
+    /// so both outputs carry identical words and ranges; callers that do not
+    /// need them should use [`Self::synthesize_stream`] and avoid paying for
+    /// the duration predictor.
+    #[allow(clippy::too_many_arguments)]
+    pub fn synthesize_stream_with_timestamps(
+        &self,
+        segments: &[Segment<'_>],
+        voice: &str,
+        policy: &ChunkPolicy,
+        cancelled: &AtomicBool,
+        segment_pause_ms: u32,
+        words: &mut Vec<Word>,
+        emit: &mut dyn FnMut(AudioPart<'_>) -> Result<()>,
+    ) -> Result<StreamSummary> {
+        self.synthesize_stream_impl(
+            segments,
+            voice,
+            policy,
+            cancelled,
+            segment_pause_ms,
+            Some(words),
+            emit,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn synthesize_stream_impl(
+        &self,
+        segments: &[Segment<'_>],
+        voice: &str,
+        policy: &ChunkPolicy,
+        cancelled: &AtomicBool,
+        segment_pause_ms: u32,
+        mut words: Option<&mut Vec<Word>>,
+        emit: &mut dyn FnMut(AudioPart<'_>) -> Result<()>,
+    ) -> Result<StreamSummary> {
         if segments.is_empty() {
             return Err(Error::InvalidText("empty text".into()));
         }
         let (styles, plan) = self.plan_chunks(segments, voice, policy, cancelled)?;
         let mut summary = StreamSummary::default();
+        let with_timestamps = words.is_some();
         let emit = &mut *emit;
-        self.run_plan(&plan, &styles, false, cancelled, |chunk, audio| {
-            let start_sec = samples_to_secs(summary.samples);
-            summary.parts += 1;
-            summary.samples += audio.samples.len();
-            emit(AudioPart {
-                samples: &audio.samples,
-                text_start: Some(chunk.text_start),
-                paragraph_break_after: chunk.paragraph_break_after,
-                start_sec,
-            })?;
-            if let Some((pause, paragraph)) = chunk_pause(chunk, policy, segment_pause_ms) {
-                emit_pause(&mut summary, emit, pause, paragraph)?;
-            }
-            Ok(())
-        })?;
+        self.run_plan(
+            &plan,
+            &styles,
+            with_timestamps,
+            cancelled,
+            |chunk, audio| {
+                let ChunkAudio {
+                    samples,
+                    timestamps: chunk_words,
+                } = audio;
+                let start_sec = samples_to_secs(summary.samples);
+                if let Some(out) = words.as_mut() {
+                    out.extend(chunk_words.into_iter().map(|mut word| {
+                        word.start += start_sec;
+                        word.end += start_sec;
+                        word.start_char += chunk.text_start;
+                        word.end_char += chunk.text_start;
+                        word
+                    }));
+                }
+                summary.parts += 1;
+                summary.samples += samples.len();
+                emit(AudioPart {
+                    samples: &samples,
+                    text_start: Some(chunk.text_start),
+                    paragraph_break_after: chunk.paragraph_break_after,
+                    start_sec,
+                })?;
+                if let Some((pause, paragraph)) = chunk_pause(chunk, policy, segment_pause_ms) {
+                    emit_pause(&mut summary, emit, pause, paragraph)?;
+                }
+                Ok(())
+            },
+        )?;
         // Same cancellation contract as the buffered path: a cancel raised
         // during the last chunk still surfaces as `Cancelled`.
         if cancelled.load(Ordering::Relaxed) {
