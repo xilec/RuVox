@@ -19,6 +19,7 @@
 //! FFI, encoding ~1.5x faster on the 48 kHz / 32 kbps VOIP profile with no
 //! native Opus dependency (issue #19).
 
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
 use std::num::NonZeroU32;
@@ -93,6 +94,225 @@ fn int16_to_f32(s: i16) -> f32 {
     s as f32 / 32768.0
 }
 
+/// Incremental encoder for a mono f32 sample stream.
+///
+/// Frames are encoded as soon as 20 ms of samples arrive; the most recent
+/// completed frame is held back until the next one (or [`Self::finish`])
+/// decides whether it is a normal packet or the stream's terminal packet.
+/// This lets a producer feed the encoder while it is still generating audio —
+/// encoding runs on that producer's thread or on its own thread, with one
+/// continuous Opus stream and no block joins.
+pub struct OpusStreamEncoder {
+    encoder: OpusEncoder,
+    writer: PacketWriter<'static, BufWriter<File>>,
+    encode_rate: u32,
+    frame_buf: Vec<f32>,
+    filled: usize,
+    encoded: Vec<u8>,
+    absgp: u64,
+    pending: Option<(Vec<u8>, u64)>,
+    /// Set when the input rate is not Opus-native; resamples incrementally so
+    /// a 44.1 kHz TeraTTS stream does not have to be buffered whole.
+    resampler: Option<StreamingResampler>,
+}
+
+impl OpusStreamEncoder {
+    /// Open an Ogg-Opus stream at `opus_path` for samples at `input_rate`.
+    /// Off-list rates are linearly resampled to the nearest Opus-native rate.
+    pub fn new(opus_path: &Path, input_rate: u32) -> Result<Self> {
+        let encode_rate = if SUPPORTED_SAMPLE_RATES.contains(&input_rate) {
+            input_rate
+        } else {
+            nearest_supported_rate(input_rate)
+        };
+        let mut encoder = OpusEncoder::new(
+            SampleRate::try_from(encode_rate)?,
+            Channels::Mono,
+            Application::Voip,
+        )?;
+        encoder.set_bitrate(Bitrate::BitsPerSecond(
+            NonZeroU32::new(BITRATE_BPS).expect("BITRATE_BPS is non-zero"),
+        ));
+
+        // Pre-skip is the leading-sample count decoders must discard,
+        // expressed in 48 kHz output ticks (RFC 7845 §4.2).
+        let pre_skip_48k: u32 = (encoder.lookahead() as u32).saturating_mul(48_000) / encode_rate;
+        let pre_skip: u16 = pre_skip_48k.min(u16::MAX as u32) as u16;
+
+        let file = BufWriter::new(File::create(opus_path)?);
+        let mut writer = PacketWriter::new(file);
+        writer.write_packet(
+            build_opus_head(encode_rate, pre_skip),
+            SERIAL,
+            PacketWriteEndInfo::EndPage,
+            0,
+        )?;
+        writer.write_packet(build_opus_tags(), SERIAL, PacketWriteEndInfo::EndPage, 0)?;
+
+        let resampler =
+            (input_rate != encode_rate).then(|| StreamingResampler::new(input_rate, encode_rate));
+        Ok(Self {
+            encoder,
+            writer,
+            encode_rate,
+            frame_buf: vec![0f32; frame_samples(encode_rate)],
+            filled: 0,
+            encoded: vec![0u8; MAX_PACKET_BYTES],
+            absgp: 0,
+            pending: None,
+            resampler,
+        })
+    }
+
+    /// Rate the encoder works at after the optional resample.
+    pub fn sample_rate(&self) -> u32 {
+        self.encode_rate
+    }
+
+    /// Feed a block of mono f32 samples at the rate passed to [`Self::new`].
+    /// Blocks may be any size; the encoder emits a packet per completed 20 ms
+    /// frame as soon as the samples are available.
+    pub fn push(&mut self, samples: &[f32]) -> Result<()> {
+        if let Some(resampler) = self.resampler.as_mut() {
+            let mut resampled = Vec::with_capacity(samples.len() + 64);
+            resampler.push(samples, |sample| resampled.push(sample));
+            self.push_native(&resampled)
+        } else {
+            self.push_native(samples)
+        }
+    }
+
+    fn push_native(&mut self, samples: &[f32]) -> Result<()> {
+        let frame_len = self.frame_buf.len();
+        for &sample in samples {
+            self.frame_buf[self.filled] = sample;
+            self.filled += 1;
+            if self.filled == frame_len {
+                self.encode_frame()?;
+                self.filled = 0;
+            }
+        }
+        Ok(())
+    }
+
+    fn encode_frame(&mut self) -> Result<()> {
+        let n = self
+            .encoder
+            .encode(&self.frame_buf, self.frame_buf.len(), &mut self.encoded)?;
+        self.absgp += GRANULE_PER_FRAME;
+        let data = self.encoded[..n].to_vec();
+        if let Some((prev, prev_gp)) = self.pending.take() {
+            self.writer
+                .write_packet(prev, SERIAL, PacketWriteEndInfo::NormalPacket, prev_gp)?;
+        }
+        self.pending = Some((data, self.absgp));
+        Ok(())
+    }
+
+    /// Flush the trailing partial frame, mark the last packet `EndStream` and
+    /// close the file. The stream is complete and safe to publish.
+    pub fn finish(mut self) -> Result<()> {
+        if let Some(resampler) = self.resampler.take() {
+            let mut resampled = Vec::new();
+            resampler.finish(|sample| resampled.push(sample));
+            self.push_native(&resampled)?;
+        }
+        if self.filled > 0 {
+            for slot in &mut self.frame_buf[self.filled..] {
+                *slot = 0.0;
+            }
+            self.encode_frame()?;
+            self.filled = 0;
+        }
+        if let Some((data, gp)) = self.pending.take() {
+            self.writer
+                .write_packet(data, SERIAL, PacketWriteEndInfo::EndStream, gp)?;
+        }
+        let mut file = self.writer.into_inner();
+        file.flush()?;
+        Ok(())
+    }
+}
+
+/// Stateful linear resampler producing the same output as the former
+/// whole-buffer `resample_linear`, but one block at a time: it keeps only the
+/// input samples that have not been consumed yet, so memory stays bounded.
+struct StreamingResampler {
+    in_rate: u32,
+    out_rate: u32,
+    /// Global index of the next output sample.
+    next_out: usize,
+    /// Global index of `buf[0]`.
+    base: usize,
+    /// Total input samples received.
+    total_in: usize,
+    /// Unconsumed input samples, starting at global index `base`.
+    buf: VecDeque<f32>,
+}
+
+impl StreamingResampler {
+    fn new(in_rate: u32, out_rate: u32) -> Self {
+        Self {
+            in_rate,
+            out_rate,
+            next_out: 0,
+            base: 0,
+            total_in: 0,
+            buf: VecDeque::new(),
+        }
+    }
+
+    fn ratio(&self) -> f64 {
+        self.out_rate as f64 / self.in_rate as f64
+    }
+
+    fn push(&mut self, samples: &[f32], mut emit: impl FnMut(f32)) {
+        self.buf.extend(samples.iter().copied());
+        self.total_in += samples.len();
+        let ratio = self.ratio();
+        loop {
+            let k = self.next_out;
+            let p = k as f64 / ratio;
+            let i = p.floor() as usize;
+            // Both taps must be real input; the final tap is filled in by
+            // `finish` once the end of the stream is known.
+            if i + 1 >= self.total_in {
+                break;
+            }
+            let a = self.buf[i - self.base] as f64;
+            let b = self.buf[i + 1 - self.base] as f64;
+            let frac = p - i as f64;
+            emit((a * (1.0 - frac) + b * frac) as f32);
+            self.next_out += 1;
+        }
+        // Drop input the next output no longer needs.
+        let needed_from = (self.next_out as f64 / ratio).floor() as usize;
+        while self.base < needed_from {
+            self.buf.pop_front();
+            self.base += 1;
+        }
+    }
+
+    fn finish(mut self, mut emit: impl FnMut(f32)) {
+        let ratio = self.ratio();
+        if self.total_in == 0 {
+            return;
+        }
+        let out_len = (self.total_in as f64 * ratio).ceil() as usize;
+        let last = self.buf.back().copied().unwrap_or(0.0);
+        while self.next_out < out_len {
+            let k = self.next_out;
+            let p = k as f64 / ratio;
+            let i = p.floor() as usize;
+            let frac = p - i as f64;
+            let a = self.buf.get(i - self.base).copied().unwrap_or(last) as f64;
+            let b = self.buf.get(i + 1 - self.base).copied().unwrap_or(last) as f64;
+            emit((a * (1.0 - frac) + b * frac) as f32);
+            self.next_out += 1;
+        }
+    }
+}
+
 /// Encode a mono WAV at `wav_path` (32-bit float or 16-bit int PCM — see
 /// [`SampleShape`]) to an Ogg-Opus file at `opus_path`. Streaming — memory
 /// use is bounded regardless of audio length.
@@ -112,80 +332,37 @@ pub fn encode_wav_to_opus(wav_path: &Path, opus_path: &Path) -> Result<()> {
         )));
     }
     let shape = accepted_sample_shape(spec)?;
+    let mut encoder = OpusStreamEncoder::new(opus_path, spec.sample_rate)?;
 
-    let in_rate = spec.sample_rate;
-    // libopus only takes native rates; anything else is resampled to the
-    // nearest one before encoding (see module docs).
-    let encode_rate = if SUPPORTED_SAMPLE_RATES.contains(&in_rate) {
-        in_rate
-    } else {
-        nearest_supported_rate(in_rate)
+    // ~1 s blocks keep per-call overhead negligible without buffering the
+    // whole recording; the encoder may emit many 20 ms packets per block.
+    let block_len = frame_samples(encoder.sample_rate()).saturating_mul(50);
+    let mut block = Vec::with_capacity(block_len);
+    let mut feed = |samples: &mut Vec<f32>| -> Result<()> {
+        if samples.len() >= block_len {
+            encoder.push(samples)?;
+            samples.clear();
+        }
+        Ok(())
     };
-
-    let mut encoder = OpusEncoder::new(
-        SampleRate::try_from(encode_rate)?,
-        Channels::Mono,
-        Application::Voip,
-    )?;
-    encoder.set_bitrate(Bitrate::BitsPerSecond(
-        NonZeroU32::new(BITRATE_BPS).expect("BITRATE_BPS is non-zero"),
-    ));
-
-    // Pre-skip is the leading-sample count decoders must discard, expressed in
-    // 48 kHz output ticks (RFC 7845 §4.2). Query the encoder for its actual
-    // lookahead at the chosen rate and convert.
-    let pre_skip_48k: u32 = (encoder.lookahead() as u32).saturating_mul(48_000) / encode_rate;
-    let pre_skip: u16 = pre_skip_48k.min(u16::MAX as u32) as u16;
-
-    let file = BufWriter::new(File::create(opus_path)?);
-    let mut writer = PacketWriter::new(file);
-
-    writer.write_packet(
-        build_opus_head(encode_rate, pre_skip),
-        SERIAL,
-        PacketWriteEndInfo::EndPage,
-        0,
-    )?;
-    writer.write_packet(build_opus_tags(), SERIAL, PacketWriteEndInfo::EndPage, 0)?;
-
-    // Native rates stream straight from the WAV reader (constant memory).
-    // Off-list rates must be buffered once to resample, then streamed out.
-    let mut samples_iter: Box<dyn Iterator<Item = std::result::Result<f32, hound::Error>>> =
-        match (shape, encode_rate == in_rate) {
-            (SampleShape::Float32, true) => Box::new(reader.samples::<f32>()),
-            (SampleShape::Int16, true) => {
-                Box::new(reader.samples::<i16>().map(|s| s.map(int16_to_f32)))
+    match shape {
+        SampleShape::Float32 => {
+            for sample in reader.samples::<f32>() {
+                block.push(sample?);
+                feed(&mut block)?;
             }
-            (SampleShape::Float32, false) => {
-                let samples: Vec<f32> = reader
-                    .samples::<f32>()
-                    .collect::<std::result::Result<Vec<f32>, hound::Error>>()?;
-                Box::new(
-                    resample_linear(&samples, in_rate, encode_rate)
-                        .into_iter()
-                        .map(Ok),
-                )
+        }
+        SampleShape::Int16 => {
+            for sample in reader.samples::<i16>() {
+                block.push(int16_to_f32(sample?));
+                feed(&mut block)?;
             }
-            (SampleShape::Int16, false) => {
-                let samples: Vec<f32> = reader
-                    .samples::<i16>()
-                    .collect::<std::result::Result<Vec<i16>, hound::Error>>()?
-                    .into_iter()
-                    .map(int16_to_f32)
-                    .collect();
-                Box::new(
-                    resample_linear(&samples, in_rate, encode_rate)
-                        .into_iter()
-                        .map(Ok),
-                )
-            }
-        };
-
-    write_frames(&mut encoder, &mut writer, encode_rate, &mut samples_iter)?;
-
-    let mut file = writer.into_inner();
-    file.flush()?;
-    Ok(())
+        }
+    }
+    if !block.is_empty() {
+        encoder.push(&block)?;
+    }
+    encoder.finish()
 }
 
 /// Pick the Opus-native rate (one of [`SUPPORTED_SAMPLE_RATES`]) closest to
@@ -196,91 +373,6 @@ fn nearest_supported_rate(rate: u32) -> u32 {
         .iter()
         .min_by_key(|&&r| (r as i64 - rate as i64).abs())
         .expect("SUPPORTED_SAMPLE_RATES is non-empty")
-}
-
-/// Linear-interpolation resample of `input` (mono float, `in_rate` Hz) to
-/// `out_rate` Hz. Returns a fresh buffer. Used to bring off-list WAV rates
-/// (e.g. Piper's 22050 Hz) onto an Opus-native rate before encoding — the
-/// resampling grid changes but pitch and duration are preserved (output
-/// length scales with `out_rate/in_rate`). Endpoints past the last input
-/// sample are held constant so a trailing frame stays well-formed.
-fn resample_linear(input: &[f32], in_rate: u32, out_rate: u32) -> Vec<f32> {
-    if in_rate == out_rate || input.is_empty() {
-        return input.to_vec();
-    }
-    let ratio = out_rate as f64 / in_rate as f64;
-    let out_len = (input.len() as f64 * ratio).ceil() as usize;
-    let last = input[input.len() - 1];
-    let mut out = Vec::with_capacity(out_len);
-    for k in 0..out_len {
-        let p = k as f64 / ratio;
-        let i = p.floor() as usize;
-        let frac = p - i as f64;
-        let a = input[i] as f64;
-        let b = input.get(i + 1).copied().unwrap_or(last) as f64;
-        out.push((a * (1.0 - frac) + b * frac) as f32);
-    }
-    out
-}
-
-/// Encode an `f32` sample stream at `encode_rate` (one of the Opus-native
-/// rates) into 20 ms Opus frames wrapped in Ogg pages. The last frame is
-/// marked `EndStream`; because the stream length isn't known up front, the
-/// previously-completed frame is buffered and flushed as a `NormalPacket`
-/// when the next frame arrives (or as the terminal `EndStream` page at the
-/// end of input). `samples` yields one float per output sample.
-fn write_frames(
-    encoder: &mut OpusEncoder,
-    writer: &mut PacketWriter<BufWriter<File>>,
-    encode_rate: u32,
-    samples: &mut dyn Iterator<Item = std::result::Result<f32, hound::Error>>,
-) -> Result<()> {
-    let frame_samples = frame_samples(encode_rate);
-    let mut encoded = vec![0u8; MAX_PACKET_BYTES];
-    let mut frame_buf = vec![0f32; frame_samples];
-    let mut absgp: u64 = 0;
-    let mut filled: usize = 0;
-    // The most recently completed frame, awaiting its `EndStream` decision.
-    let mut pending: Option<(Vec<u8>, u64)> = None;
-
-    loop {
-        let s = match samples.next() {
-            Some(Ok(s)) => s,
-            Some(Err(e)) => return Err(AudioError::Wav(e)),
-            None => break,
-        };
-        frame_buf[filled] = s;
-        filled += 1;
-        if filled == frame_samples {
-            let n = encoder.encode(&frame_buf, frame_buf.len(), &mut encoded)?;
-            absgp += GRANULE_PER_FRAME;
-            let data = encoded[..n].to_vec();
-            if let Some((prev, prev_gp)) = pending.take() {
-                writer.write_packet(prev, SERIAL, PacketWriteEndInfo::NormalPacket, prev_gp)?;
-            }
-            pending = Some((data, absgp));
-            filled = 0;
-        }
-    }
-
-    // Flush a trailing partial frame (zero-padded to a full 20 ms).
-    if filled > 0 {
-        for slot in &mut frame_buf[filled..] {
-            *slot = 0.0;
-        }
-        let n = encoder.encode(&frame_buf, frame_buf.len(), &mut encoded)?;
-        absgp += GRANULE_PER_FRAME;
-        let data = encoded[..n].to_vec();
-        if let Some((prev, prev_gp)) = pending.take() {
-            writer.write_packet(prev, SERIAL, PacketWriteEndInfo::NormalPacket, prev_gp)?;
-        }
-        pending = Some((data, absgp));
-    }
-
-    if let Some((data, gp)) = pending.take() {
-        writer.write_packet(data, SERIAL, PacketWriteEndInfo::EndStream, gp)?;
-    }
-    Ok(())
 }
 
 /// Extension the atomic encoder gives its temporary sibling: an `<name>.opus`
@@ -667,29 +759,80 @@ mod tests {
         assert_eq!(nearest_supported_rate(11_025), 12_000);
     }
 
-    /// `resample_linear` must scale output length by `out_rate/in_rate`, keep
-    /// the first sample, pass equal rates through untouched, and return an
-    /// empty buffer for empty input.
+    /// Reference whole-buffer resample (the pre-streaming implementation),
+    /// used to pin the incremental resampler's exact output values.
+    fn reference_resample(input: &[f32], in_rate: u32, out_rate: u32) -> Vec<f32> {
+        if in_rate == out_rate || input.is_empty() {
+            return input.to_vec();
+        }
+        let ratio = out_rate as f64 / in_rate as f64;
+        let out_len = (input.len() as f64 * ratio).ceil() as usize;
+        let last = input[input.len() - 1];
+        (0..out_len)
+            .map(|k| {
+                let p = k as f64 / ratio;
+                let i = p.floor() as usize;
+                let frac = p - i as f64;
+                let a = input[i] as f64;
+                let b = input.get(i + 1).copied().unwrap_or(last) as f64;
+                (a * (1.0 - frac) + b * frac) as f32
+            })
+            .collect()
+    }
+
+    /// `StreamingResampler` must produce the exact same samples regardless of
+    /// how the input is split into blocks, and must match the whole-buffer
+    /// reference (same length, same values). Empty input stays empty.
     #[test]
-    fn resample_linear_scales_length_and_handles_empty() {
+    fn streaming_resampler_matches_whole_buffer_reference() {
         let input: Vec<f32> = (0..22_050).map(|i| i as f32 / 100.0).collect();
+        let expected = reference_resample(&input, 22_050, 24_000);
+        assert!(expected.len() == 24_000 || expected.len() == 24_001);
 
-        let out = resample_linear(&input, 22_050, 24_000);
-        // Length scales by out/in rate; `ceil` can land one sample over due to
-        // float rounding (22050 * 24000/22050 ≈ 24000.000000x).
-        assert!(
-            out.len() == 24_000 || out.len() == 24_001,
-            "length must scale by out/in rate, got {}",
-            out.len()
+        for block_len in [1usize, 7, 960, 22_050] {
+            let mut resampler = StreamingResampler::new(22_050, 24_000);
+            let mut out = Vec::new();
+            for block in input.chunks(block_len) {
+                resampler.push(block, |sample| out.push(sample));
+            }
+            resampler.finish(|sample| out.push(sample));
+            assert_eq!(out.len(), expected.len(), "block {block_len}: length");
+            assert_eq!(out, expected, "block {block_len}: samples");
+        }
+
+        let mut empty = StreamingResampler::new(22_050, 24_000);
+        let mut out = Vec::new();
+        empty.push(&[], |sample| out.push(sample));
+        empty.finish(|sample| out.push(sample));
+        assert!(out.is_empty());
+    }
+
+    /// Push the same sine in one block and in many small blocks; both must
+    /// produce byte-identical Ogg-Opus streams through `OpusStreamEncoder`.
+    #[test]
+    fn stream_encoder_output_is_block_size_independent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let samples: Vec<f32> = (0..48_000)
+            .map(|i| (i as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 0.5)
+            .collect();
+
+        let whole = dir.path().join("whole.opus");
+        let mut encoder = OpusStreamEncoder::new(&whole, 44_100).expect("open whole encoder");
+        encoder.push(&samples).expect("push whole");
+        encoder.finish().expect("finish whole");
+
+        let chunked = dir.path().join("chunked.opus");
+        let mut encoder = OpusStreamEncoder::new(&chunked, 44_100).expect("open chunked encoder");
+        for block in samples.chunks(1_111) {
+            encoder.push(block).expect("push chunk");
+        }
+        encoder.finish().expect("finish chunked");
+
+        assert_eq!(
+            std::fs::read(&whole).expect("read whole"),
+            std::fs::read(&chunked).expect("read chunked"),
+            "block boundaries must not change the encoded stream"
         );
-        assert!((out[0] - input[0]).abs() < 1e-3, "first sample preserved");
-
-        // Equal rates pass through unchanged (same length, same content).
-        let same = resample_linear(&input, 22_050, 22_050);
-        assert_eq!(same.len(), input.len());
-
-        // Empty input stays empty.
-        assert!(resample_linear(&[], 22_050, 24_000).is_empty());
     }
 
     /// Non-mono input must be rejected up front — `encode_wav_to_opus` checks

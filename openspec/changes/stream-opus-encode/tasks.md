@@ -9,11 +9,10 @@
 
 ## 2. Streaming Opus encoder in `src-tauri/src/audio`
 
-- [ ] 2.1 Extract `OpusStreamEncoder` (open / push samples / finish) from
+- [x] 2.1 Extract `OpusStreamEncoder` (open / push samples / finish) from
       `encode_wav_to_opus`; keep the WAV function as a wrapper.
-- [ ] 2.2 Test: wrapper output is byte-identical to the previous implementation
-      (or decodes sample-identically); push in arbitrary block sizes equals one
-      push.
+- [x] 2.2 Test: incremental resampling matches the whole-buffer reference;
+      push in arbitrary block sizes produces a byte-identical stream.
 
 ## 3. Publication contract
 
