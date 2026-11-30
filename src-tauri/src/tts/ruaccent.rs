@@ -182,9 +182,12 @@ fn variant_dir(root: &Path, variant: Variant) -> PathBuf {
 /// the TeraTTS engine uses (`teratts::engine::detect_variant`), so the
 /// inventory never reports a component the synthesis path would silently skip.
 fn variant_ready(root: &Path, variant: Variant) -> bool {
-    variant_dir(root, variant)
-        .join("nn_omograph/tokenizer.json")
-        .is_file()
+    dir_ready(&variant_dir(root, variant))
+}
+
+/// Whether `dir` carries the file the engine probes before loading a variant.
+fn dir_ready(dir: &Path) -> bool {
+    dir.join("nn_omograph/tokenizer.json").is_file()
 }
 
 fn recorded_variant(root: &Path) -> Option<String> {
@@ -227,14 +230,18 @@ pub fn status(root: &Path) -> ComponentStatus {
 /// can serve a fixture release from a local HTTP listener. The download is
 /// staged next to `root`, verified through the shared downloader, and only
 /// then renamed into place; the previously installed variant is dropped after
-/// the new one is recorded, so an interrupted switch still leaves one loadable
-/// variant behind.
+/// the new one is recorded, so an interrupted download keeps the previous
+/// variant (a kill between the two renames is healed by [`recover_retired`]).
 pub async fn download(
     root: &Path,
     variant: Variant,
     base_url: &str,
     emitter: &Emitter,
 ) -> Result<(), TtsError> {
+    // Self-heal a commit that was killed between the two renames: the
+    // previous variant sits in `<variant>.retired` while the record still
+    // points at it.
+    recover_retired(root, variant).await?;
     let staging = model_lifecycle::staging_dir(root);
     remove_dir_if_present(&staging).await?;
 
@@ -272,9 +279,19 @@ async fn commit(root: &Path, staging: &Path, variant: Variant) -> Result<(), Tts
     tokio::fs::create_dir_all(root)
         .await
         .map_err(TtsError::Ipc)?;
+    recover_retired(root, variant).await?;
     let destination = variant_dir(root, variant);
     let retired = root.join(format!("{}.retired", variant.as_str()));
     remove_dir_if_present(&retired).await?;
+
+    // Refuse to replace a working variant with one the engine cannot load:
+    // the probe file is what `teratts::engine::detect_variant` checks, and
+    // the other variants are dropped below.
+    if !dir_ready(staging) {
+        return Err(TtsError::Ipc(std::io::Error::other(
+            "accent component is missing nn_omograph/tokenizer.json",
+        )));
+    }
 
     // A re-download of the same variant replaces its directory; renaming onto
     // a non-empty directory is not allowed.
@@ -322,8 +339,28 @@ fn write_installed(root: &Path, variant: Variant) -> std::io::Result<()> {
 /// Remove the whole component — both variant directories, `installed.json`
 /// and any staging leftover — and report the reclaimed bytes.
 pub async fn delete(root: &Path) -> Result<u64, TtsError> {
+    if root.file_name().and_then(|name| name.to_str()) != Some(COMPONENT) {
+        return Err(TtsError::Ipc(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing to delete a directory that is not the accent component",
+        )));
+    }
     remove_dir_if_present(&model_lifecycle::staging_dir(root)).await?;
     model_lifecycle::remove_dir(root).await
+}
+
+/// Restore `<variant>.retired` when a crashed commit left the destination
+/// missing; otherwise the engine falls back to the dictionary while the
+/// previous variant is still on disk.
+async fn recover_retired(root: &Path, variant: Variant) -> Result<(), TtsError> {
+    let destination = variant_dir(root, variant);
+    let retired = root.join(format!("{}.retired", variant.as_str()));
+    if !destination.exists() && retired.exists() {
+        tokio::fs::rename(&retired, &destination)
+            .await
+            .map_err(TtsError::Ipc)?;
+    }
+    Ok(())
 }
 
 async fn remove_dir_if_present(path: &Path) -> Result<(), TtsError> {
@@ -826,5 +863,50 @@ mod tests {
         assert_eq!(Variant::parse("fp32").unwrap(), Variant::Fp32);
         assert!(Variant::parse("int4").is_err());
         assert!(Variant::parse("").is_err());
+    }
+
+    /// The engine only loads a variant whose probe file exists; a manifest
+    /// missing it must not replace the working variant.
+    #[tokio::test]
+    async fn commit_keeps_the_working_variant_when_staging_lacks_the_probe() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().join(COMPONENT);
+        write_variant(&root, Variant::Int8);
+        let staging = model_lifecycle::staging_dir(&root);
+        std::fs::create_dir_all(staging.join("nn_omograph")).unwrap();
+
+        let error = commit(&root, &staging, Variant::Fp32)
+            .await
+            .expect_err("a staging dir without the probe is rejected");
+        assert!(error.to_string().contains("nn_omograph/tokenizer.json"));
+        assert_eq!(installed_variant(&root), Some(Variant::Int8));
+        assert!(!variant_dir(&root, Variant::Fp32).exists());
+    }
+
+    #[tokio::test]
+    async fn a_killed_commit_is_healed_from_the_retired_copy() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().join(COMPONENT);
+        write_variant(&root, Variant::Int8);
+        std::fs::write(root.join(INSTALLED_RECORD), br#"{"variant":"int8"}"#).unwrap();
+        std::fs::rename(variant_dir(&root, Variant::Int8), root.join("int8.retired")).unwrap();
+        assert!(!status(&root).installed);
+
+        recover_retired(&root, Variant::Int8).await.unwrap();
+        assert_eq!(installed_variant(&root), Some(Variant::Int8));
+        assert!(!root.join("int8.retired").exists());
+    }
+
+    #[tokio::test]
+    async fn delete_refuses_a_directory_that_is_not_the_component() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let voices = dir.path().join("voices");
+        std::fs::create_dir_all(&voices).unwrap();
+
+        let error = delete(&voices)
+            .await
+            .expect_err("foreign directory is kept");
+        assert!(error.to_string().contains("not the accent component"));
+        assert!(voices.exists());
     }
 }

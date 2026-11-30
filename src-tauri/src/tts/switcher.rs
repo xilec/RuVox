@@ -173,7 +173,10 @@ impl EngineSwitcher {
     /// construction, so installing or deleting that component must rebuild it
     /// — otherwise the running process keeps the old accentuation mode until
     /// the next app start. A no-op for the other engines. The model itself
-    /// stays lazy: the rebuilt engine loads on its next warmup/synthesis.
+    /// stays lazy in the sense that the loader runs in the background; the
+    /// warmup is spawned exactly like a config switch, so the UI gets the
+    /// usual `model_loading`/`model_loaded` pair instead of an unexplained
+    /// stall on the next playback.
     pub async fn reload_teratts(&self) -> Result<(), TtsError> {
         if self.kind() != EngineKind::TeraTts {
             return Ok(());
@@ -181,9 +184,10 @@ impl EngineSwitcher {
         let engine = self.build_teratts()?;
         {
             let mut slot = self.inner.write().await;
-            slot.engine = engine;
+            slot.engine = engine.clone();
             slot.piper_voice = None;
         }
+        engine.spawn_initial_warmup().await;
         Ok(())
     }
 

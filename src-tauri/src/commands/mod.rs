@@ -1571,7 +1571,12 @@ pub async fn delete_accent_component(state: State<'_, AppState>) -> CmdResult<u6
         .bundle_download_lock
         .try_lock()
         .map_err(|_| CommandError::internal("bundle.download_in_progress", vec![]))?;
-    let freed = ruaccent::delete(&root).await.map_err(CommandError::from)?;
+    // The engine keeps the accentizer loaded until the rebuild below; the
+    // delete order is safe on Linux (open files survive unlink) and the
+    // rebuild releases the files before the next Windows install pass.
+    let freed = ruaccent::delete(&root)
+        .await
+        .map_err(bundle_install_error)?;
     drop(guard);
     reload_neural_accent(&state).await;
     Ok(freed)
