@@ -278,12 +278,13 @@ function QueueItem({
   // the shared derived fallback, one line with an ellipsis, full text in the
   // native tooltip. The old 60-character preview of `original_text` is gone.
   const titleLabel = entryDisplayTitle(entry);
-  // Only these statuses carry a badge on the card: active entries have the
-  // stage line and failures have the red failure block with its reason.
+  // Reason-less errors have no failure block, so their badge stays the only
+  // status cue; other failures are named by the red block instead.
   const showStatusBadge =
     entry.status === 'ready' ||
     entry.status === 'playing' ||
-    entry.status === 'cancelled';
+    entry.status === 'cancelled' ||
+    (entry.status === 'error' && entry.error_message === null);
   const canPlay = entry.status === 'ready' || entry.status === 'playing';
   const tone = failureTone(entry);
   const itemClass = [

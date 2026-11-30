@@ -50,8 +50,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   part entries keep working when no whole-word entry exists (#279).
 
 ### Changed
-- **Compact queue cards** — `pending`/`processing`/`error` entries drop the
-  duplicate status badge; the stage line or failure block stays the single cue.
+- **Compact queue cards** — `pending`/`processing` and failed entries with a
+  stored reason drop the duplicate badge; the stage line or failure block stays.
 - **English constructs are spelled in English on the native route** — a number
   that owns a unit, percentage, currency, date, time, version, range, reference
   or ordinal suffix inside English prose now becomes Latin English words on a
