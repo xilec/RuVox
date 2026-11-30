@@ -418,6 +418,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         tray_cmd_tx: None,
         user_quit: Arc::new(AtomicBool::new(false)),
         synthesis_tasks: Arc::new(ParkingMutex::new(std::collections::HashMap::new())),
+        progress_sinks: Arc::new(ParkingMutex::new(std::collections::HashMap::new())),
         synthesize_entered: Arc::new(ParkingMutex::new(std::collections::HashSet::new())),
         preview_dir: storage_dir.path().join("preview"),
         preview_audio: preview_audio.clone(),

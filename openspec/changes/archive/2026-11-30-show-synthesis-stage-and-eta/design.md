@@ -70,12 +70,18 @@ mapping is indirect.
 derives seconds-per-unit from the window, not from the start of the run: chunk
 lengths vary, so a rate measured on the first chunk must not govern the rest.
 Before the first observation the estimate is `None`; when `done == total` it is
-`0`; otherwise it is `ceil(rate * remaining)` with a minimum of 1 s.
+`0`; otherwise it is `ceil(rate * remaining)` with a minimum of 1 s. The stage
+clock starts at the stage's *first report*, so the time the engine spends
+loading a model is not charged to the first unit, and a `total` of `0` (no plan
+to measure against) counts as completion for the throttle.
 
 The `ProgressSink` emits at most one event per second, but a stage change and a
 completing report (`done == total`) always pass; a repeated identical report is
 dropped even when forced. Stage transitions reset the estimator and the stage
-clock, so the saving estimate never inherits the synthesis rate.
+clock, so the saving estimate never inherits the synthesis rate. The sink also has a
+close gate: `cancel_synthesis` closes the run's sink (the blocking encode thread
+outlives the aborted task) and the task's reaper closes it on every outcome, so
+no event can arrive after the entry left `processing`.
 
 ### 5. The saving stage belongs to the command, not the engine
 
@@ -89,9 +95,12 @@ finishes.
 
 ### 6. Rendering: stage label, elapsed time, optional estimate
 
-`QueueList` keeps the latest payload per entry id in a map fed by the
-`entry_updated`/`synthesis_progress` listeners and drops an entry's payload when
-it leaves `processing` — a stale minute count must not survive into the next run.
+A small zustand store (`src/stores/synthesisProgress.ts`) keeps the latest
+payload per entry id, written by the `synthesis_progress` listener; the stage
+line subscribes to its own entry, so a one-second tick re-renders that line and
+nothing else. Any `entry_updated` for the entry clears its payload — a fresh
+`processing` starts a new run and any other status ends the old one — as does
+`entry_removed`, so a stale minute count never survives into the next run.
 The line renders `«<stage> <M:SS>»`, appending `« · осталось ~N мин»` when
 `eta_sec` is present, with `N = max(1, round(eta_sec / 60))`: whole minutes and
 never zero. A percentage on the bar was rejected for this change (the issue asks

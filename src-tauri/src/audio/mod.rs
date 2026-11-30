@@ -1064,38 +1064,51 @@ mod tests {
     /// a remaining-time estimate for a long recording.
     #[test]
     fn encode_progress_reports_each_block_and_finishes_at_the_total() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let wav_path = dir.path().join("long.wav");
-        let opus_path = dir.path().join("long.opus");
-        let rate = 24_000u32;
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: rate,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut writer = hound::WavWriter::create(&wav_path, spec).expect("create wav");
-        for _ in 0..rate * 2 {
-            writer.write_sample(0.0f32).expect("write sample");
+        // Two seconds at the WAV's own rate. 22 050 Hz exercises the
+        // resampling branch (nearest Opus rate 24 kHz), so the block size is
+        // measured in source frames while the estimate counts them the same
+        // way for both paths.
+        for (rate, expected) in [
+            (
+                24_000u32,
+                vec![
+                    (0, 48_000),
+                    (24_000, 48_000),
+                    (48_000, 48_000),
+                    (48_000, 48_000),
+                ],
+            ),
+            (
+                22_050u32,
+                vec![(0, 44_100), (24_000, 44_100), (44_100, 44_100)],
+            ),
+        ] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let wav_path = dir.path().join(format!("long-{rate}.wav"));
+            let opus_path = dir.path().join(format!("long-{rate}.opus"));
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: rate,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            };
+            let mut writer = hound::WavWriter::create(&wav_path, spec).expect("create wav");
+            for _ in 0..rate * 2 {
+                writer.write_sample(0.0f32).expect("write sample");
+            }
+            writer.finalize().expect("finalize wav");
+
+            let mut reports = Vec::new();
+            encode_wav_to_opus_with_progress(&wav_path, &opus_path, &mut |done, total| {
+                reports.push((done, total));
+            })
+            .expect("encode");
+
+            assert_eq!(
+                reports, expected,
+                "{rate} Hz: opening report, block reports and the final one, all against the header count"
+            );
         }
-        writer.finalize().expect("finalize wav");
-
-        let mut reports = Vec::new();
-        encode_wav_to_opus_with_progress(&wav_path, &opus_path, &mut |done, total| {
-            reports.push((done, total));
-        })
-        .expect("encode");
-
-        assert_eq!(
-            reports,
-            vec![
-                (0, 48_000),
-                (24_000, 48_000),
-                (48_000, 48_000),
-                (48_000, 48_000)
-            ],
-            "the opening report, two block reports and the final one, all against the header count"
-        );
     }
 
     /// Decode is the inverse of the encode side: a sine encoded to Opus at

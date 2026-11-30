@@ -22,6 +22,10 @@ import { useT } from '../lib/i18n';
 import { useTauriEvents } from '../lib/useTauriEvents';
 import { useSelectedEntry } from '../stores/selectedEntry';
 import { useSearchQuery } from '../stores/searchQuery';
+import {
+  useEntrySynthesisProgress,
+  useSynthesisProgress,
+} from '../stores/synthesisProgress';
 import { formatDuration } from '../lib/format';
 import { GenerationParamsDialog } from '../dialogs/GenerationParamsDialog';
 import { entryDisplayTitle } from '../lib/entryTitle';
@@ -158,9 +162,6 @@ const ELAPSED_TICK_MS = 1000;
 
 interface SynthesisProgressLineProps {
   entry: TextEntry;
-  /** Latest `synthesis_progress` for this entry, or `null` before the backend
-   * reports one. */
-  progress: SynthesisProgressPayload | null;
   /** Card preview, used by the cancel button's accessible label so the
    * action names the entry. */
   entryLabel: string;
@@ -202,12 +203,14 @@ function stageLine(
  */
 function SynthesisProgressLine({
   entry,
-  progress,
   entryLabel,
   cancelBusy,
   onCancelSynthesis,
 }: SynthesisProgressLineProps) {
   const tt = useT();
+  // Subscribed here, not passed down from the list: a progress tick re-renders
+  // this line only, never the item or the queue.
+  const progress = useEntrySynthesisProgress(entry.id);
   const isProcessing = entry.status === 'processing';
   const [elapsedSec, setElapsedSec] = useState(0);
   const startedAtRef = useRef<number | null>(null);
@@ -276,7 +279,6 @@ function SynthesisProgressLine({
 
 interface QueueItemProps {
   entry: TextEntry;
-  progress: SynthesisProgressPayload | null;
   isSelected: boolean;
   isPlaying: boolean;
   onSelect: (entry: TextEntry) => void;
@@ -296,7 +298,6 @@ interface QueueItemProps {
 
 function QueueItem({
   entry,
-  progress,
   isSelected,
   isPlaying,
   retryBusy,
@@ -361,7 +362,6 @@ function QueueItem({
           </Text>
           <SynthesisProgressLine
             entry={entry}
-            progress={progress}
             entryLabel={titleLabel}
             cancelBusy={cancelBusy}
             onCancelSynthesis={onCancelSynthesis}
@@ -440,12 +440,6 @@ interface QueueListProps {
 export function QueueList({ onRegenerate }: QueueListProps) {
   const tt = useT();
   const [entries, setEntries] = useState<TextEntry[]>([]);
-  // Latest stage/estimate per in-flight entry, from `synthesis_progress`.
-  // Dropped as soon as the entry leaves `processing`, so a stale estimate can
-  // never reappear on the next run of the same entry.
-  const [synthesisProgress, setSynthesisProgress] = useState<
-    ReadonlyMap<EntryId, SynthesisProgressPayload>
-  >(() => new Map());
   const [playingId, setPlayingId] = useState<EntryId | null>(null);
   const [playingVisible, setPlayingVisible] = useState(true);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -565,17 +559,10 @@ export function QueueList({ onRegenerate }: QueueListProps) {
           return {};
         });
 
-        // A run that left `processing` has no live estimate: drop the last
-        // payload so the next run of the same entry starts from the stage name
-        // instead of inheriting a stale minute count.
-        if (payload.entry.status !== 'processing') {
-          setSynthesisProgress((prev) => {
-            if (!prev.has(payload.entry.id)) return prev;
-            const next = new Map(prev);
-            next.delete(payload.entry.id);
-            return next;
-          });
-        }
+        // Any status update invalidates the run's progress: a fresh
+        // `processing` starts a new run, and any other status ends the old one.
+        // Dropping it here keeps a stale minute count from surviving.
+        useSynthesisProgress.getState().clearProgress(payload.entry.id);
       }),
     () =>
       events.entryRemoved((payload) => {
@@ -585,18 +572,11 @@ export function QueueList({ onRegenerate }: QueueListProps) {
             ? { selectedId: null, selectedEntry: null }
             : {},
         );
-        setSynthesisProgress((prev) => {
-          if (!prev.has(payload.id)) return prev;
-          const next = new Map(prev);
-          next.delete(payload.id);
-          return next;
-        });
+        useSynthesisProgress.getState().clearProgress(payload.id);
       }),
     () =>
       events.synthesisProgress((payload) => {
-        setSynthesisProgress((prev) =>
-          new Map(prev).set(payload.entry_id, payload),
-        );
+        useSynthesisProgress.getState().setProgress(payload);
       }),
     // Highlight the currently-playing entry.  Paused playback keeps the
     // highlight (user may resume); only stop/finish clears it.
@@ -775,7 +755,6 @@ export function QueueList({ onRegenerate }: QueueListProps) {
                 retryBusy={retryingIds.has(entry.id)}
                 cancelBusy={cancellingIds.has(entry.id)}
                 onCancelSynthesis={handleCancelSynthesis}
-                progress={synthesisProgress.get(entry.id) ?? null}
               />
             ))}
           </Stack>

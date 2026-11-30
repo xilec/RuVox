@@ -3,7 +3,7 @@
 
 use super::*;
 
-use crate::tts::progress::{ProgressSink, SynthesisStage};
+use crate::tts::progress::{ProgressSink, SynthesisStage, release_run};
 
 /// Everything [`spawn_synthesis`] needs, snapshotted in one shot so call
 /// sites stay one line. Built from the managed state via
@@ -18,6 +18,9 @@ pub(crate) struct SynthesisDeps<R: Runtime> {
     pub player: Arc<dyn crate::player::PlayerBackend>,
     pub pipeline: Arc<Mutex<TTSPipeline>>,
     pub synthesis_tasks: Arc<Mutex<HashMap<EntryId, AbortHandle>>>,
+    /// Progress sinks of the runs in flight, so `cancel_synthesis` can close a
+    /// run's sink even after its task was aborted (see `AppState`).
+    pub progress_sinks: Arc<Mutex<HashMap<EntryId, ProgressSink>>>,
     pub synthesize_entered: Arc<Mutex<HashSet<EntryId>>>,
     /// Engine lock shared with `preview_pronunciation`; held around the
     /// engine call in [`synthesize_audio`].
@@ -37,6 +40,7 @@ impl<R: Runtime> Clone for SynthesisDeps<R> {
             player: Arc::clone(&self.player),
             pipeline: Arc::clone(&self.pipeline),
             synthesis_tasks: Arc::clone(&self.synthesis_tasks),
+            progress_sinks: Arc::clone(&self.progress_sinks),
             synthesize_entered: Arc::clone(&self.synthesize_entered),
             preview_lock: Arc::clone(&self.preview_lock),
         }
@@ -55,6 +59,7 @@ impl<R: Runtime> SynthesisDeps<R> {
             player: Arc::clone(&state.player),
             pipeline: Arc::clone(&state.pipeline),
             synthesis_tasks: Arc::clone(&state.synthesis_tasks),
+            progress_sinks: Arc::clone(&state.progress_sinks),
             synthesize_entered: Arc::clone(&state.synthesize_entered),
             preview_lock: Arc::clone(&state.preview_lock),
         }
@@ -712,9 +717,18 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
         player,
         pipeline,
         synthesis_tasks,
+        progress_sinks,
         synthesize_entered,
         preview_lock,
     } = deps;
+    // One sink for the whole run: the engine reports chunks into it and the
+    // Opus encode reports frames, so the queue card sees the stage change and
+    // one estimate per stage. Created before the task so the reaper and
+    // `cancel_synthesis` share this run's handle.
+    let progress = ProgressSink::new(entry_id, Arc::clone(&emitter));
+    progress_sinks.lock().insert(entry_id, progress.clone());
+    let sinks_for_cleanup = Arc::clone(&progress_sinks);
+    let progress_for_cleanup = progress.clone();
     let entered_for_task = Arc::clone(&synthesize_entered);
     let tasks_for_cleanup = Arc::clone(&synthesis_tasks);
     let entered_for_cleanup = Arc::clone(&synthesize_entered);
@@ -733,10 +747,9 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                 )
                 .await?;
                 mark_processing(&storage, &app, &entry_id, &normalized);
-                // One sink for the whole run: the engine reports chunks into it
-                // and the Opus encode reports frames, so the queue card sees the
-                // stage change and one estimate per stage.
-                let progress = ProgressSink::new(entry_id, Arc::clone(&emitter));
+                // The run's sink, shared with the engine call and the
+                // encoder; the card renders its stage and estimate.
+                let progress = progress.clone();
                 let normalized_for_snapshot = normalized.clone();
                 let outcome = synthesize_audio(
                     tts.as_ref(),
@@ -835,6 +848,9 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
     drop(tokio::spawn(async move {
         let result = handle.await;
         cleanup_finished_handle(&tasks_for_cleanup, &entry_id);
+        // The run is over (done, failed, aborted or panicked): close its sink
+        // so nothing emits into a card that no longer shows a run.
+        release_run(&sinks_for_cleanup, &entry_id, &progress_for_cleanup);
         // `synthesize_entered` is unmarked right after the synthesize await
         // on the normal path and by `cancel_synthesis` on the abort path;
         // only a panic can leave the entry marked, so only then clean up.

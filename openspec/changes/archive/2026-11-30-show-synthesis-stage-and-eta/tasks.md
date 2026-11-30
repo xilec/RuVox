@@ -25,8 +25,8 @@
 
 - [x] 3.1 Add `SynthesisProgressPayload` and `events.synthesisProgress` to
       `src/lib/tauri.ts`.
-- [x] 3.2 Keep the latest payload per entry in `QueueList` and drop it when the
-      entry leaves `processing`.
+- [x] 3.2 Keep the latest payload per entry in a small zustand store, written
+      by the listener, and clear it on any status update or removal.
 - [x] 3.3 Render the stage name, keep the elapsed time and append
       «осталось ~N мин» when the estimate exists; add the RU and EN strings.
 - [x] 3.4 Extend `QueueList.progress.test.tsx` with the saving stage, the

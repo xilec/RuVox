@@ -15,9 +15,11 @@ starts at the `saving` stage.
 Events SHALL be throttled to at most about one per second per entry, and the
 throttle MUST NOT drop a stage change or the report that completes a stage
 (`done == total`). The estimate SHALL be derived from the measured rate over the
-recent reports of the stage, not from the whole run, and SHALL be `0` once the
-stage completes. No event SHALL be emitted after the entry leaves `processing`;
-the terminal status still arrives through `entry_updated`.
+recent reports of the stage, not from the whole run, measured from the stage's
+first report so engine start-up time is not charged to the first unit, and SHALL
+be `0` once the stage completes. No event SHALL be emitted after the entry leaves
+`processing` — not even by a blocking encode thread that outlives its aborted
+task — and the terminal status still arrives through `entry_updated`.
 
 #### Scenario: Stage change reaches the frontend immediately
 

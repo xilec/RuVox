@@ -8,12 +8,13 @@
 //! per second no matter how often the producer calls in, and a stage change or
 //! the final update is never lost to the throttle.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::storage::schema::EntryId;
 use crate::tts::supervisor::Emitter;
@@ -25,8 +26,11 @@ const MIN_EMIT_INTERVAL: Duration = Duration::from_secs(1);
 /// Measured steps kept for the smoothed rate.
 const ETA_WINDOW: usize = 8;
 
-/// Which half of a run is reporting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which half of a run is reporting. The wire names (`synthesizing` / `saving`)
+/// are the `stage` values pinned by spec `ipc-commands`; the frontend mirrors
+/// them in `SynthesisProgressPayload` (`src/lib/tauri.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SynthesisStage {
     /// The engine is producing audio.
     Synthesizing,
@@ -34,14 +38,17 @@ pub enum SynthesisStage {
     Saving,
 }
 
-impl SynthesisStage {
-    /// Wire name carried by the `synthesis_progress` payload.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Synthesizing => "synthesizing",
-            Self::Saving => "saving",
-        }
-    }
+/// `synthesis_progress` payload: which stage runs, how far it got in that
+/// stage's units, and the backend's remaining-time estimate.
+#[derive(Debug, Clone, Serialize)]
+pub struct SynthesisProgressPayload {
+    pub entry_id: EntryId,
+    pub stage: SynthesisStage,
+    pub done: u64,
+    pub total: u64,
+    /// `None` until the stage has a measurement — the card then shows the
+    /// stage name alone.
+    pub eta_sec: Option<u64>,
 }
 
 /// Smoothed remaining-time estimate from `(done, elapsed)` observations.
@@ -82,7 +89,12 @@ impl EtaEstimator {
         let units = last_done.saturating_sub(first_done);
         let per_unit = if units == 0 {
             // A single observation, or several with no progress between them:
-            // fall back to the average since the stage started.
+            // fall back to the average since the stage's first report. A zero
+            // elapsed means the stage clock has just started (the first report
+            // of a stage) — there is no measurement yet.
+            if last_elapsed.is_zero() {
+                return None;
+            }
             last_elapsed.as_secs_f64() / last_done as f64
         } else {
             (last_elapsed.saturating_sub(first_elapsed)).as_secs_f64() / units as f64
@@ -122,7 +134,8 @@ impl Throttle {
 #[derive(Debug)]
 struct State {
     stage: SynthesisStage,
-    started: Instant,
+    /// Stage clock, armed by the stage's first report.
+    started: Option<Instant>,
     estimator: EtaEstimator,
     throttle: Throttle,
     /// Last emitted `(stage, done, total)`, so a repeated report cannot emit
@@ -136,6 +149,9 @@ struct Reporter {
     entry_id: EntryId,
     emit: Emitter,
     clock: Clock,
+    /// Set once the run is cancelled or finished; every later report is a
+    /// no-op.
+    closed: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -161,15 +177,15 @@ impl ProgressSink {
     }
 
     fn with_clock(entry_id: EntryId, emit: Emitter, clock: Clock) -> Self {
-        let now = clock();
         Self {
             reporter: Some(Arc::new(Reporter {
                 entry_id,
                 emit,
                 clock,
+                closed: AtomicBool::new(false),
                 state: Mutex::new(State {
                     stage: SynthesisStage::Synthesizing,
-                    started: now,
+                    started: None,
                     estimator: EtaEstimator::default(),
                     throttle: Throttle::default(),
                     last: None,
@@ -187,53 +203,99 @@ impl ProgressSink {
         let Some(reporter) = &self.reporter else {
             return;
         };
+        // A cancelled or finished run goes quiet at once: a blocking encode
+        // thread outlives the aborted task and would otherwise keep emitting
+        // into a card that no longer shows a run.
+        if reporter.closed.load(Ordering::Relaxed) {
+            return;
+        }
         let now = (reporter.clock)();
         let mut state = reporter.state.lock();
 
         let stage_changed = state.stage != stage;
         if stage_changed {
             state.stage = stage;
-            state.started = now;
+            state.started = None;
             state.estimator.reset();
         }
-        let elapsed = now.saturating_duration_since(state.started);
+        // The stage clock starts at the stage's first report, so the time the
+        // engine spends loading a model is not charged to the first unit.
+        let started = *state.started.get_or_insert(now);
+        let elapsed = now.saturating_duration_since(started);
         let eta_sec = state.estimator.observe(done, total, elapsed);
 
         let current = (stage, done, total);
         if !stage_changed && state.last == Some(current) {
             return;
         }
-        let complete = total > 0 && done >= total;
+        // `total == 0` means the producer has no plan to measure against: the
+        // report completes the stage, so the throttle must not drop it.
+        let complete = total == 0 || done >= total;
         if !state.throttle.allows(now, stage_changed || complete) {
             return;
         }
         state.last = Some(current);
         drop(state);
 
-        let payload = progress_payload(&reporter.entry_id, stage, done, total, eta_sec);
-        (reporter.emit)("synthesis_progress", payload);
+        let payload = SynthesisProgressPayload {
+            entry_id: reporter.entry_id,
+            stage,
+            done,
+            total,
+            eta_sec,
+        };
+        let value = serde_json::to_value(&payload)
+            .expect("synthesis_progress payload has only serializable fields");
+        (reporter.emit)("synthesis_progress", value);
+    }
+
+    /// Stop emitting. Called when the run is cancelled or finishes, including
+    /// the case where a blocking encode thread outlives its aborted task.
+    pub fn close(&self) {
+        if let Some(reporter) = &self.reporter {
+            reporter.closed.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the run is closed — cancelled or finished. Used by the cancel
+    /// path's test; production code only calls [`Self::close`].
+    pub fn is_closed(&self) -> bool {
+        self.reporter
+            .as_ref()
+            .is_some_and(|reporter| reporter.closed.load(Ordering::Relaxed))
+    }
+
+    /// Whether `other` is this very run — lets the registry drop its own sink
+    /// without removing a newer run's for the same entry.
+    fn is_same_run(&self, other: &Self) -> bool {
+        match (&self.reporter, &other.reporter) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
     }
 }
 
-/// Event payload: which stage runs, how far it got, and the estimate.
-fn progress_payload(
+/// Close `sink` and forget it in the per-entry registry, unless a newer run for
+/// the same entry has replaced it in the meantime.
+pub fn release_run(
+    sinks: &Mutex<HashMap<EntryId, ProgressSink>>,
     entry_id: &EntryId,
-    stage: SynthesisStage,
-    done: u64,
-    total: u64,
-    eta_sec: Option<u64>,
-) -> Value {
-    json!({
-        "entry_id": entry_id.to_string(),
-        "stage": stage.as_str(),
-        "done": done,
-        "total": total,
-        "eta_sec": eta_sec,
-    })
+    sink: &ProgressSink,
+) {
+    sink.close();
+    let mut sinks = sinks.lock();
+    if sinks
+        .get(entry_id)
+        .is_some_and(|held| held.is_same_run(sink))
+    {
+        sinks.remove(entry_id);
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
     use std::sync::Arc;
 
     use super::*;
@@ -445,5 +507,84 @@ mod tests {
     fn a_silent_sink_reports_nothing() {
         // No emitter at all: a report must be a no-op, not a panic.
         ProgressSink::silent().report(SynthesisStage::Synthesizing, 1, 2);
+    }
+    #[test]
+    fn the_stage_clock_starts_at_the_first_report_not_at_construction() {
+        let (sink, now, log) = sink_with_clock();
+        // The engine spends 30 s loading the model before the first chunk.
+        advance(&now, 30_000);
+
+        sink.report(SynthesisStage::Synthesizing, 1, 10);
+        advance(&now, 1_000);
+        sink.report(SynthesisStage::Synthesizing, 2, 10);
+
+        let events = log.lock();
+        assert!(events[0]["eta_sec"].is_null());
+        // Two chunks in one measured second, eight left: the model load must
+        // not inflate the estimate.
+        assert_eq!(events[1]["eta_sec"], 8);
+    }
+
+    #[test]
+    fn a_zero_total_report_is_never_throttled_away() {
+        let (sink, now, log) = sink_with_clock();
+        sink.report(SynthesisStage::Synthesizing, 0, 0);
+        advance(&now, 100);
+        sink.report(SynthesisStage::Synthesizing, 1, 0);
+
+        let events = log.lock();
+        assert_eq!(events.len(), 2, "an unknown plan still reports completion");
+        assert!(events[1]["eta_sec"].is_null());
+    }
+
+    #[test]
+    fn close_stops_every_further_report() {
+        let (sink, now, log) = sink_with_clock();
+        sink.report(SynthesisStage::Saving, 1, 10);
+        sink.close();
+        advance(&now, 5_000);
+
+        sink.report(SynthesisStage::Saving, 2, 10);
+        sink.report(SynthesisStage::Saving, 10, 10);
+
+        assert_eq!(log.lock().len(), 1, "a closed run must go quiet");
+    }
+
+    #[test]
+    fn release_run_keeps_a_newer_runs_sink() {
+        let (old, _old_clock, _old_log) = sink_with_clock();
+        let (new, _new_clock, _new_log) = sink_with_clock();
+        let sinks = Mutex::new(HashMap::from([(entry_id(), new.clone())]));
+
+        release_run(&sinks, &entry_id(), &old);
+        assert!(
+            sinks.lock().contains_key(&entry_id()),
+            "a stale reaper must not drop a newer run's sink"
+        );
+
+        release_run(&sinks, &entry_id(), &new);
+        assert!(sinks.lock().is_empty());
+    }
+
+    #[test]
+    fn payload_serializes_to_the_spec_wire_shape() {
+        let payload = SynthesisProgressPayload {
+            entry_id: entry_id(),
+            stage: SynthesisStage::Saving,
+            done: 3,
+            total: 9,
+            eta_sec: Some(42),
+        };
+
+        assert_eq!(
+            serde_json::to_value(&payload).expect("serializable"),
+            json!({
+                "entry_id": entry_id().to_string(),
+                "stage": "saving",
+                "done": 3,
+                "total": 9,
+                "eta_sec": 42,
+            })
+        );
     }
 }

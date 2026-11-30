@@ -12,6 +12,7 @@ const {
   showNotification,
   entryUpdatedListeners,
   synthesisProgressListeners,
+  entryRemovedListeners,
   dialogRenders,
 } = vi.hoisted(() => ({
   cancelSynthesis: vi.fn().mockResolvedValue(undefined),
@@ -24,6 +25,8 @@ const {
   synthesisProgressListeners: [] as ((
     payload: SynthesisProgressPayload,
   ) => void)[],
+  // And for `entry_removed`, which must drop an entry's progress.
+  entryRemovedListeners: [] as ((payload: { id: string }) => void)[],
   // The params dialog is rendered by every QueueItem, so its invocation count
   // doubles as the item render count: a tick must not change it.
   dialogRenders: { count: 0 },
@@ -61,7 +64,10 @@ vi.mock('../lib/tauri', () => ({
         return Promise.resolve(() => {});
       },
     ),
-    entryRemoved: vi.fn().mockResolvedValue(() => {}),
+    entryRemoved: vi.fn((cb: (payload: { id: string }) => void) => {
+      entryRemovedListeners.push(cb);
+      return Promise.resolve(() => {});
+    }),
     playbackStarted: vi.fn().mockResolvedValue(() => {}),
     playbackStopped: vi.fn().mockResolvedValue(() => {}),
     playbackFinished: vi.fn().mockResolvedValue(() => {}),
@@ -71,6 +77,7 @@ vi.mock('../lib/tauri', () => ({
 import { QueueList } from './QueueList';
 import { useLocaleStore } from '../stores/locale';
 import { useSelectedEntry } from '../stores/selectedEntry';
+import { useSynthesisProgress } from '../stores/synthesisProgress';
 
 function makeEntry(
   status: TextEntry['status'],
@@ -96,6 +103,8 @@ describe('QueueList synthesis progress', () => {
     showNotification.mockClear();
     entryUpdatedListeners.length = 0;
     synthesisProgressListeners.length = 0;
+    entryRemovedListeners.length = 0;
+    useSynthesisProgress.setState({ byEntry: new Map() });
     dialogRenders.count = 0;
     getEntries.mockReset();
   });
@@ -167,6 +176,15 @@ describe('QueueList synthesis progress', () => {
           eta_sec: null,
           ...payload,
         });
+      }
+      await Promise.resolve();
+    });
+  }
+
+  async function deliverEntryRemoved(id = "entry-1"): Promise<void> {
+    await act(async () => {
+      for (const listener of entryRemovedListeners) {
+        listener({ id });
       }
       await Promise.resolve();
     });
@@ -542,5 +560,45 @@ describe('QueueList synthesis progress', () => {
     await deliverProgress({ stage: 'saving', eta_sec: 720 });
 
     expect(elapsedText()).toBe('Saving… 0:00 · about 12 min left');
+  });
+
+  it('does not re-render the cards on a progress tick', async () => {
+    await renderWithEntries([
+      makeEntry('processing'),
+      makeEntry('processing', { id: 'entry-2', original_text: 'второй текст' }),
+    ]);
+    // One call per card render: the mocked dialog is the render counter.
+    const rendersAfterMount = dialogRenders.count;
+    expect(rendersAfterMount).toBe(2);
+
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+
+    expect(elapsedText()).toBe('Сохранение… 0:00 · осталось ~12 мин');
+    // The line re-rendered from its own store subscription; the cards did not.
+    expect(dialogRenders.count).toBe(rendersAfterMount);
+  });
+
+  it('clears the estimate when a fresh run starts', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+    expect(elapsedText()).toContain('осталось ~12 мин');
+
+    // A second `processing` update means a new run: the old estimate is gone
+    // even though the entry never left the status.
+    await deliverEntryUpdated(makeEntry('processing'));
+
+    expect(elapsedText()).toBe('Синтез… 0:00');
+  });
+
+  it('clears the estimate when the entry is removed', async () => {
+    await renderWithEntries([makeEntry('processing')]);
+    await deliverProgress({ stage: 'saving', eta_sec: 720 });
+
+    await deliverEntryRemoved();
+    expect(host.querySelector('[data-entry-id="entry-1"]')).toBeNull();
+
+    // Re-adding the same id starts from the stage name, not the old estimate.
+    await deliverEntryUpdated(makeEntry('processing'));
+    expect(elapsedText()).toBe('Синтез… 0:00');
   });
 });
