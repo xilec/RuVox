@@ -177,13 +177,27 @@ impl TeraTtsEngine {
         let (summary, words, audio) = tokio::task::spawn_blocking(move || {
             let segments = segments_for(&text, &spans);
             let staged_path = PathBuf::from(&out_wav);
-            let part_path = opus_part_path_for_staged_wav(&staged_path);
+            let part_path = crate::audio::opus_part_path_for(&staged_path);
             if let Some(parent) = staged_path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| TtsError::Ttsd {
                     code: "synthesis_failed".to_string(),
                     message: format!("не удалось создать каталог аудио: {e}"),
                 })?;
             }
+
+            let mut wav = hound::WavWriter::create(
+                &staged_path,
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: teratts::synth::SAMPLE_RATE,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )
+            .map_err(|e| TtsError::Ttsd {
+                code: "synthesis_failed".to_string(),
+                message: format!("не удалось открыть WAV: {e}"),
+            })?;
 
             // One continuous Opus stream, encoded on its own thread while the
             // model synthesizes. A bounded channel keeps the queue at a few
@@ -201,20 +215,6 @@ impl TeraTtsEngine {
                 }
                 stream.finish()
             });
-
-            let mut wav = hound::WavWriter::create(
-                &staged_path,
-                hound::WavSpec {
-                    channels: 1,
-                    sample_rate: teratts::synth::SAMPLE_RATE,
-                    bits_per_sample: 16,
-                    sample_format: hound::SampleFormat::Int,
-                },
-            )
-            .map_err(|e| TtsError::Ttsd {
-                code: "synthesis_failed".to_string(),
-                message: format!("не удалось открыть WAV: {e}"),
-            })?;
 
             let mut words = Vec::new();
             let mut encode_failed = false;
@@ -456,21 +456,6 @@ fn neutralize_code_markup(text: String, spans: &[Span]) -> String {
 /// threads. Each block is one chunk's audio (or a pause), so four slots keep
 /// memory at a few MB even for a two-hour article.
 const ENCODER_QUEUE_BLOCKS: usize = 4;
-
-/// The synthesis command stages WAV as `<id>.next.wav`; the Opus part it
-/// publishes atomically is `<id>.opus.part`. Deriving the part name here keeps
-/// the engine's output staging invisible to the command — it only sees the
-/// path in `AudioOutcome::Encoded`.
-fn opus_part_path_for_staged_wav(staged_wav: &Path) -> PathBuf {
-    let name = staged_wav
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("");
-    match name.strip_suffix(".next.wav") {
-        Some(id) => staged_wav.with_file_name(format!("{id}.opus.part")),
-        None => staged_wav.with_extension("opus.part"),
-    }
-}
 
 /// Map engine word timestamps (offsets in the synthesized text) back to
 /// original-text offsets through the pipeline char mapping.

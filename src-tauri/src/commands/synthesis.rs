@@ -174,10 +174,13 @@ pub(super) fn staged_wav_filename(entry_id: &EntryId) -> String {
 /// Partial artifacts a synthesis run may leave in the audio dir, for the
 /// stale-result cleanup. They are never the entry's published recording.
 fn transient_audio_names(entry_id: &EntryId) -> [String; 2] {
-    [
-        staged_wav_filename(entry_id),
-        format!("{entry_id}.{}", crate::audio::OPUS_PART_EXTENSION),
-    ]
+    let staged = staged_wav_filename(entry_id);
+    let part = crate::audio::opus_part_path_for(std::path::Path::new(&staged))
+        .file_name()
+        .expect("a staged wav always has a file name")
+        .to_string_lossy()
+        .into_owned();
+    [staged, part]
 }
 
 /// Everything later synthesis phases need from [`synthesize_audio`]: the

@@ -129,6 +129,38 @@ async fn finalize_audio_files_publishes_engine_wav_fallback() {
     assert!(!staged_path.exists());
 }
 
+/// A missing encoded part must fail the publish instead of pairing a stale
+/// recording with new timestamps. The previous Opus file stays untouched.
+#[tokio::test]
+async fn finalize_audio_files_rejects_a_missing_encoded_part() {
+    let (storage, _dir) = make_service();
+    let entry = storage.add_entry("text".to_string()).unwrap();
+    let id = entry.id;
+    let wav_filename = format!("{id}.wav");
+    let audio_dir = storage.data_dir().join("audio");
+    let staged_path = audio_dir.join(staged_wav_filename(&id));
+    let opus_path = audio_dir.join(format!("{id}.opus"));
+    let missing_part = audio_dir.join(format!("{id}.opus.part"));
+    std::fs::write(&staged_path, b"staged wav").unwrap();
+    std::fs::write(&opus_path, b"previous opus").unwrap();
+
+    let output = SynthesizeOutput {
+        timestamps: Vec::new(),
+        duration_sec: 1.0,
+        audio: AudioOutcome::Encoded(missing_part),
+    };
+    let error = finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, SynthesisError::StoreFailed(_)), "{error:?}");
+    assert_eq!(std::fs::read(&opus_path).unwrap(), b"previous opus");
+    assert!(
+        staged_path.exists(),
+        "the staged WAV is kept for the error path"
+    );
+}
+
 #[test]
 fn synthesis_error_user_messages_match_legacy_strings() {
     assert_eq!(

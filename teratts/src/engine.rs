@@ -618,8 +618,9 @@ impl Engine {
 
     /// Run the plan across the lane pool, delivering chunks in text order.
     ///
-    /// `with_timestamps` is off for the streaming path, which never returns
-    /// timestamps and would pay a duration-predictor call per word for nothing.
+    /// `with_timestamps` is off for `synthesize_stream` and on when the caller
+    /// collects words; a word costs a duration-predictor call, so the plain
+    /// streaming path must not pay for it.
     fn run_plan(
         &self,
         plan: &[PlannedChunk],

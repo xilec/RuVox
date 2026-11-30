@@ -385,6 +385,22 @@ pub const OPUS_PART_EXTENSION: &str = "opus.part";
 pub fn opus_part_path(opus_path: &Path) -> std::path::PathBuf {
     opus_path.with_extension(OPUS_PART_EXTENSION)
 }
+/// Opus staging path for an engine-written recording, derived from the
+/// staged WAV name. Synthesis stages `<id>.next.wav` and publishes
+/// `<id>.opus`, so the part is `<id>.opus.part`; other staged names (e.g. a
+/// preview `<uuid>.wav`) get `<name>.opus.part`. This is the single home for
+/// that contract — the engine, the preview guard and stale-file cleanup all
+/// use it.
+pub fn opus_part_path_for(staged_wav: &Path) -> std::path::PathBuf {
+    let name = staged_wav
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    match name.strip_suffix(".next.wav") {
+        Some(id) => staged_wav.with_file_name(format!("{id}.opus.part")),
+        None => staged_wav.with_extension("opus.part"),
+    }
+}
 
 /// Encode `wav_path` to Opus and publish the result at `opus_path`
 /// atomically: the encoder writes a sibling `<opus_path>.part` file, which is
@@ -781,23 +797,44 @@ mod tests {
     }
 
     /// `StreamingResampler` must produce the exact same samples regardless of
-    /// how the input is split into blocks, and must match the whole-buffer
-    /// reference (same length, same values). Empty input stays empty.
+    /// how the input is split into blocks, in both up- and downsampling, and
+    /// must match the whole-buffer reference (same length, same values).
     #[test]
     fn streaming_resampler_matches_whole_buffer_reference() {
         let input: Vec<f32> = (0..22_050).map(|i| i as f32 / 100.0).collect();
-        let expected = reference_resample(&input, 22_050, 24_000);
-        assert!(expected.len() == 24_000 || expected.len() == 24_001);
-
-        for block_len in [1usize, 7, 960, 22_050] {
-            let mut resampler = StreamingResampler::new(22_050, 24_000);
-            let mut out = Vec::new();
-            for block in input.chunks(block_len) {
-                resampler.push(block, |sample| out.push(sample));
+        for (in_rate, out_rate) in [(22_050u32, 24_000u32), (48_000, 24_000)] {
+            let short = &input[..input.len().min(24_000)];
+            let expected = reference_resample(short, in_rate, out_rate);
+            for block_len in [1usize, 7, 960, short.len()] {
+                let mut resampler = StreamingResampler::new(in_rate, out_rate);
+                let mut out = Vec::new();
+                for block in short.chunks(block_len) {
+                    resampler.push(block, |sample| out.push(sample));
+                }
+                resampler.finish(|sample| out.push(sample));
+                assert_eq!(
+                    out.len(),
+                    expected.len(),
+                    "{in_rate}->{out_rate}, block {block_len}: length"
+                );
+                assert_eq!(
+                    out, expected,
+                    "{in_rate}->{out_rate}, block {block_len}: samples"
+                );
             }
-            resampler.finish(|sample| out.push(sample));
-            assert_eq!(out.len(), expected.len(), "block {block_len}: length");
-            assert_eq!(out, expected, "block {block_len}: samples");
+        }
+
+        // One and two samples exercise the end-of-stream tap fallback.
+        for len in [1usize, 2] {
+            let short = &input[..len];
+            let expected = reference_resample(short, 44_100, 48_000);
+            let mut resampler = StreamingResampler::new(44_100, 48_000);
+            let mut out = Vec::new();
+            for sample in short {
+                resampler.push(std::slice::from_ref(sample), |s| out.push(s));
+            }
+            resampler.finish(|s| out.push(s));
+            assert_eq!(out, expected, "{len}-sample input");
         }
 
         let mut empty = StreamingResampler::new(22_050, 24_000);
