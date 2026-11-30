@@ -64,6 +64,15 @@ entry that is no longer `processing` SHALL be discarded without changing its
 status (see the Synthesis Cancellation Command requirement in
 `ipc-commands`).
 
+On startup, validation of persisted history SHALL NOT leave an entry in
+`pending` or `processing` when it has no usable recording: the synthesis task
+that would own it lived in the previous process and is gone. Such an entry
+SHALL become `error` with the message «Синтез прерван при закрытии приложения»
+in `error_message`, and the corrected status SHALL be persisted. An entry with
+an existing recording is still repaired to `ready`; a `ready` entry without a
+recording keeps the existing reset to `pending`. An entry whose recording was deliberately removed by cache eviction
+keeps its own `error_message` and stays `pending` across restarts.
+
 #### Scenario: Successful synthesis
 
 - GIVEN a newly added entry with status `pending`
@@ -112,6 +121,21 @@ status (see the Synthesis Cancellation Command requirement in
 - WHEN its late synthesis completion or failure arrives
 - THEN the entry status is left unchanged, files the entry still references
   are kept, and the late result's other files are removed
+
+#### Scenario: Interrupted entries fail on restart
+
+- GIVEN a persisted entry with status `processing` or `pending` and no stored
+  recording
+- WHEN the application loads the history on startup
+- THEN the entry status becomes `error`, `error_message` is «Синтез прерван при
+  закрытии приложения», and the corrected state is persisted
+
+#### Scenario: Evicted audio stays pending
+
+- GIVEN a `pending` entry whose recording was removed by cache eviction and
+  whose `error_message` explains that
+- WHEN the application loads the history on startup
+- THEN the entry keeps status `pending` and its own message
 
 ### Requirement: Queue list rendering
 

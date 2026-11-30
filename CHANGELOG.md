@@ -165,6 +165,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **Interrupted entries no longer wait forever** — an entry left `pending` or
+  `processing` when the app exited mid-synthesis becomes `error` on the next launch with
+  «Синтез прерван при закрытии приложения»; the message is persisted and the
+  entry can be regenerated instead of showing «В очереди» with no runner (#400).
 - **Neural accentuation no longer panics on Cyrillic text** — the engine
   treated a chunk's codepoint offset as a byte offset when it planned an
   accented sentence, so planning any Russian text could slice inside a letter
