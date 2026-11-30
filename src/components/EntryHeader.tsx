@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Badge,
   Button,
   Group,
   Loader,
@@ -31,7 +30,7 @@ import {
 } from '../lib/entryTitle';
 import { ABSENT, displayEngine, displayVoice } from '../lib/generationDisplay';
 import { formatNaiveUtcDateTime } from '../lib/datetime';
-import { STATUS_KEY, statusBadgeColor } from '../lib/entryStatus';
+import { STATUS_KEY } from '../lib/entryStatus';
 import { useLocaleStore } from '../stores/locale';
 import { IconPencil } from './icons';
 import classes from './EntryHeader.module.css';
@@ -504,13 +503,12 @@ export function EntryHeader({ entry, controls }: EntryHeaderProps) {
             <Text size="xs" c="dimmed" aria-hidden>
               ·
             </Text>
-            <Badge
-              size="xs"
-              color={statusBadgeColor(entry.status)}
-              leftSection={processing ? <Loader size={8} color="blue" /> : null}
-            >
-              {tt(STATUS_KEY[entry.status])}
-            </Badge>
+            <Group gap={4} wrap="nowrap" align="center">
+              {processing && <Loader size={10} color="blue" />}
+              <Text size="xs" c={entry.status === 'error' ? 'red' : 'dimmed'}>
+                {tt(STATUS_KEY[entry.status])}
+              </Text>
+            </Group>
             <Text size="xs" c="dimmed" aria-hidden>
               ·
             </Text>

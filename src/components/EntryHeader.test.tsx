@@ -159,6 +159,15 @@ describe('EntryHeader', () => {
     return el!;
   }
 
+  it('reads the status as part of the metadata line, not as a pill', () => {
+    render(makeEntry({ status: 'processing' }));
+
+    // The header is a quiet metadata line: a solid uppercase badge next to the
+    // dimmed date, engine and voice fought the row it sat in.
+    expect(host.querySelector('.mantine-Badge')).toBeNull();
+    expect(host.textContent).toContain('Обработка');
+  });
+
   it('renders the stored title, note and metadata row', () => {
     render(makeEntry());
 
