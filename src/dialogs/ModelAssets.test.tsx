@@ -221,7 +221,14 @@ describe('ModelAssetsDialog accent component', () => {
     expect(deleteButton!.hasAttribute('disabled')).toBe(false);
   });
 
-  it('reports download progress and disables the choice while it runs', async () => {
+  it('reports download progress and locks the choice until the install settles', async () => {
+    let finishInstall: (() => void) | undefined;
+    installAccentComponent.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishInstall = () => resolve();
+        }),
+    );
     renderDialog();
     await vi.waitFor(() => {
       expect(accentCard().textContent).toContain('Не установлен');
@@ -234,6 +241,11 @@ describe('ModelAssetsDialog accent component', () => {
     await vi.waitFor(() => {
       expect(installAccentComponent).toHaveBeenCalledWith('fp32');
     });
+    // The request is still in flight: the choice must be locked before any
+    // progress event arrives, otherwise a second download can start.
+    const pendingInput =
+      accentCard().querySelector<HTMLInputElement>('input[value="fp32"]');
+    expect(pendingInput!.disabled, 'locked while the install runs').toBe(true);
 
     act(() => {
       eventHandlers.bundleDownloadProgress?.({
@@ -253,6 +265,36 @@ describe('ModelAssetsDialog accent component', () => {
     });
     const fp32Input = accentCard().querySelector<HTMLInputElement>('input[value="fp32"]');
     expect(fp32Input!.disabled, 'the three-way choice is locked while downloading').toBe(true);
+
+    act(() => finishInstall!());
+    await vi.waitFor(() => {
+      expect(installAccentComponent).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('explains a failed probe and retries it', async () => {
+    getAccentStatus
+      .mockRejectedValueOnce(new Error('ipc failed'))
+      .mockResolvedValue(accentMissing);
+    renderDialog();
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain(
+        'Не удалось проверить состояние акцентуатора.',
+      );
+    });
+
+    const retry = [...accentCard().querySelectorAll('button')].find(
+      (button) => (button.textContent ?? '').trim() === 'Повторить',
+    );
+    expect(retry, 'retry action rendered').toBeTruthy();
+    act(() => retry!.click());
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Не установлен');
+    });
+    expect(accentCard().textContent).not.toContain('Не удалось проверить состояние');
+    expect(getAccentStatus).toHaveBeenCalledTimes(2);
   });
 
   it('returns to the fresh state after deleting the component', async () => {

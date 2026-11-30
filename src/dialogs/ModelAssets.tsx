@@ -30,6 +30,11 @@ import { useT } from '../lib/i18n';
 import { bundleDownloadPercent } from '../lib/bundleDownload';
 import { PIPER_VOICES } from '../lib/piperVoices';
 
+/** Red destructive button shared by the three delete actions. */
+const DELETE_BUTTON_STYLES = {
+  root: { '&:hover': { color: 'var(--mantine-color-red-6)' } },
+};
+
 interface Props {
   opened: boolean;
   onClose: () => void;
@@ -143,6 +148,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   const [accentBusy, setAccentBusy] = useState(false);
   const [accentError, setAccentError] = useState<string | null>(null);
   const [accentDeleteOpen, setAccentDeleteOpen] = useState(false);
+  const [accentProbeFailed, setAccentProbeFailed] = useState(false);
   const [accentDeleting, setAccentDeleting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [piperOpen, setPiperOpen] = useState(false);
@@ -156,8 +162,14 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
       .finally(() => setLoading(false));
     commands
       .getAccentStatus()
-      .then(setAccent)
-      .catch(() => setAccent(null));
+      .then((status) => {
+        setAccent(status);
+        setAccentProbeFailed(false);
+      })
+      .catch(() => {
+        setAccent(null);
+        setAccentProbeFailed(true);
+      });
   };
 
   const checkUpdates = () => {
@@ -340,14 +352,11 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
         setAccentBusy(false);
         clearAccentProgress();
         setAccentError(formatError(err));
+        load(false);
       });
   };
 
   const chooseAccent = (value: string) => {
-    if (value === 'none') {
-      if (accent && (accent.installed || accent.bytes > 0)) setAccentDeleteOpen(true);
-      return;
-    }
     const variant = value as AccentVariant;
     if (accent?.installed && accent.variant === variant) return;
     startAccentDownload(variant);
@@ -355,6 +364,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
 
   const removeAccent = async () => {
     setAccentDeleting(true);
+    setAccentError(null);
     try {
       const freed = await commands.deleteAccentComponent();
       setAccentDeleteOpen(false);
@@ -486,7 +496,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
                   color="gray"
                   disabled={!asset.deletable || deleting}
                   onClick={() => setDeleteTarget(asset)}
-                  styles={{ root: { '&:hover': { color: 'var(--mantine-color-red-6)' } } }}
+                  styles={DELETE_BUTTON_STYLES}
                 >
                   {t('settings.models.delete_button')}
                 </Button>
@@ -546,7 +556,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
                 color="gray"
                 disabled={!asset.deletable || deleting}
                 onClick={() => setDeleteTarget(asset)}
-                styles={{ root: { '&:hover': { color: 'var(--mantine-color-red-6)' } } }}
+                styles={DELETE_BUTTON_STYLES}
               >
                 {t('settings.models.delete_button')}
               </Button>
@@ -665,7 +675,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
 
         <Stack gap={6} data-accent-card>
           <Group gap={6} align="center" wrap="nowrap">
-            <Text size="sm" fw={500}>
+            <Text size="sm" fw={500} component="h3">
               {t('settings.models.accent.title')}
             </Text>
             {accent?.installed && accent.variant && (
@@ -685,7 +695,18 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
           <Text size="xs" c="dimmed">
             {t('settings.models.accent.description')}
           </Text>
+          {accentProbeFailed && (
+            <Alert color="red" variant="light">
+              <Group gap="xs" align="center">
+                <Text size="xs">{t('settings.models.accent.probe_failed')}</Text>
+                <Button size="xs" variant="subtle" onClick={() => load(false)}>
+                  {t('common.retry')}
+                </Button>
+              </Group>
+            </Alert>
+          )}
           <SegmentedControl
+            aria-label={t('settings.models.accent.title')}
             size="xs"
             value={accent?.installed && accent.variant ? accent.variant : 'none'}
             onChange={chooseAccent}
@@ -707,7 +728,11 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
                   Math.round(accentDownload.percent),
                 ])}
               </Text>
-              <Progress value={accentDownload.percent} animated />
+              <Progress
+                value={accentDownload.percent}
+                animated
+                aria-label={t('settings.models.accent.title')}
+              />
             </Stack>
           )}
           {accentError && (
@@ -728,7 +753,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
                 (!accent.installed && accent.bytes === 0)
               }
               onClick={() => setAccentDeleteOpen(true)}
-              styles={{ root: { '&:hover': { color: 'var(--mantine-color-red-6)' } } }}
+              styles={DELETE_BUTTON_STYLES}
             >
               {t('settings.models.delete_button')}
             </Button>

@@ -11,6 +11,7 @@ export const en: Record<MessageKey, string> = {
   'common.delete': 'Delete',
   'common.save': 'Save',
   'common.error': 'Error',
+  'common.retry': 'Retry',
   'common.mb': 'MB',
   'common.gb': 'GB',
   'common.kb': 'KB',
@@ -335,6 +336,7 @@ export const en: Record<MessageKey, string> = {
     'Neural stress placement for TeraTTSv2: it reads the context — "за́мок" vs "замо́к", "го́да" vs "года́" — and restores "ё". Without the component the dictionary is used: one stress per word.',
   'settings.models.accent.recommended':
     'int8 is the recommended variant: about 150 MB and barely behind fp32 (~500 MB).',
+  'settings.models.accent.probe_failed': 'Could not check the accent component state.',
   'settings.models.accent.none': 'Do not download',
   'settings.models.accent.int8': 'int8 (~150 MB)',
   'settings.models.accent.fp32': 'fp32 (~500 MB)',
@@ -355,6 +357,7 @@ export const en: Record<MessageKey, string> = {
   'settings.accent.label': 'Accentuation',
   'settings.accent.neural': 'neural network',
   'settings.accent.dictionary': 'dictionary',
+  'settings.accent.unknown': 'could not check',
   'settings.accent.probing': 'checking…',
   'settings.accent.description':
     'For TeraTTSv2: the neural network places stress from the context, the dictionary knows one stress per word. The component is downloaded in "Models and voices".',

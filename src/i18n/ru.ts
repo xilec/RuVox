@@ -12,6 +12,7 @@ export const ru = {
   'common.delete': 'Удалить',
   'common.save': 'Сохранить',
   'common.error': 'Ошибка',
+  'common.retry': 'Повторить',
   'common.mb': 'МБ',
   'common.gb': 'ГБ',
   'common.kb': 'КБ',
@@ -337,6 +338,8 @@ export const ru = {
     'Нейросетевая расстановка ударений для TeraTTSv2: понимает контекст — «за́мок» и «замо́к», «го́да» и «года́» — и восстанавливает «ё». Без компонента работает словарь: одно ударение на слово.',
   'settings.models.accent.recommended':
     'int8 — рекомендуемый вариант: около 150 МБ и почти не уступает fp32 (~500 МБ).',
+  'settings.models.accent.probe_failed':
+    'Не удалось проверить состояние акцентуатора.',
   'settings.models.accent.none': 'Не скачивать',
   'settings.models.accent.int8': 'int8 (~150 МБ)',
   'settings.models.accent.fp32': 'fp32 (~500 МБ)',
@@ -357,6 +360,7 @@ export const ru = {
   'settings.accent.label': 'Акцентуация',
   'settings.accent.neural': 'нейросеть',
   'settings.accent.dictionary': 'словарь',
+  'settings.accent.unknown': 'не удалось проверить',
   'settings.accent.probing': 'проверяю…',
   'settings.accent.description':
     'Для TeraTTSv2: нейросеть ставит ударения по контексту, словарь знает одно ударение на слово. Компонент скачивается в «Модели и голоса».',

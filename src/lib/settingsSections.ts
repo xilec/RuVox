@@ -55,8 +55,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionSpec[] = [
   { id: 'about', titleKey: 'settings.section.about' },
 ];
 /** Accentuation mode the engine will use: the optional neural component or
- *  the built-in dictionary. Null while the probe has not answered yet. */
-export type AccentMode = 'neural' | 'dictionary';
+ *  the built-in dictionary. Null while the probe has not answered yet;
+ *  `unknown` when the probe itself failed. */
+export type AccentMode = 'neural' | 'dictionary' | 'unknown';
 
 export type SettingsRowId =
   | 'accent'

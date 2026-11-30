@@ -13,12 +13,14 @@ const {
   updateConfig,
   showNotification,
   eventHandlers,
+  getAccentStatus,
 } = vi.hoisted(() => ({
   getConfig: vi.fn<() => Promise<UIConfig>>(),
   getAvailableEngines: vi.fn(),
   getTerattsVoices: vi.fn<() => Promise<string[]>>(),
   updateConfig: vi.fn<(patch: UIConfigPatch) => Promise<void>>().mockResolvedValue(undefined),
   showNotification: vi.fn(),
+  getAccentStatus: vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 }),
   /** Handlers the model inventory subscribes to, so a test can emit one. */
   eventHandlers: {
     bundleDownloadFinished: null as null | ((payload: { engine: string; ok: boolean }) => void),
@@ -49,7 +51,7 @@ vi.mock('../lib/tauri', () => ({
     installModelAsset: vi.fn().mockResolvedValue(undefined),
     deleteModelAsset: vi.fn().mockResolvedValue(0),
     skipModelUpdate: vi.fn().mockResolvedValue(undefined),
-    getAccentStatus: vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 }),
+    getAccentStatus,
     clearCache: vi.fn(),
     getDictionaries: vi.fn().mockResolvedValue([]),
     saveDictionary: vi.fn().mockResolvedValue(undefined),
@@ -564,5 +566,70 @@ describe('SettingsModal code block narration', () => {
     await clickSave();
     expect(updateConfig).toHaveBeenCalledTimes(2);
     expect(updateConfig.mock.calls[1][0]).not.toHaveProperty('engine');
+  });
+});
+
+describe('SettingsModal accentuation row', () => {
+  let container: HTMLElement | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    getConfig.mockResolvedValue(makeConfig());
+    getTerattsVoices.mockResolvedValue([]);
+    getAvailableEngines.mockResolvedValue({
+      piper: { available: true, reason: null, reads_latin_natively: false },
+      silero: { available: false, reason: null, reads_latin_natively: false },
+      silero_native: { available: true, reason: null, reads_latin_natively: false },
+      teratts: { available: true, reason: null, reads_latin_natively: true },
+    });
+  });
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    container = null;
+    root = null;
+    vi.clearAllMocks();
+  });
+
+  const renderDialog = async () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    container = el;
+    const r = createRoot(el);
+    root = r;
+    await act(async () => {
+      r.render(
+        <MantineProvider>
+          <SettingsModal opened onClose={() => {}} />
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+    });
+  };
+
+  const mode = () =>
+    document.querySelector('[data-accent-mode]')?.textContent?.trim() ?? '';
+
+  it('shows the neural mode when the component is installed', async () => {
+    getAccentStatus.mockResolvedValue({
+      installed: true,
+      variant: 'int8',
+      bytes: 138 * 1024 * 1024,
+    });
+    await renderDialog();
+    await vi.waitFor(() => expect(mode()).toBe('нейросеть'));
+  });
+
+  it('shows the dictionary mode when the component is missing', async () => {
+    getAccentStatus.mockResolvedValue({ installed: false, variant: null, bytes: 0 });
+    await renderDialog();
+    await vi.waitFor(() => expect(mode()).toBe('словарь'));
+  });
+
+  it('reports a failed probe instead of claiming the dictionary mode', async () => {
+    getAccentStatus.mockRejectedValue(new Error('ipc failed'));
+    await renderDialog();
+    await vi.waitFor(() => expect(mode()).toBe('не удалось проверить'));
   });
 });
