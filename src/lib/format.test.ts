@@ -27,9 +27,11 @@ describe('formatSeconds', () => {
     expect(formatSeconds(1.5, 'en')).toBe('1.5');
   });
 
-  it('rounds to the nearest tenth and clamps negative input', () => {
+  it('rounds to the nearest tenth, keeps one decimal and clamps input', () => {
     expect(formatSeconds(0.84, 'en')).toBe('0.8');
-    expect(formatSeconds(-1, 'en')).toBe('0');
+    expect(formatSeconds(-1, 'en')).toBe('0.0');
+    expect(formatSeconds(2, 'ru')).toBe('2,0');
+    expect(formatSeconds(59.9, 'en')).toBe('59.9');
   });
 });
 

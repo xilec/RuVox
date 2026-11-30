@@ -164,6 +164,23 @@ describe('GenerationParamsDialog', () => {
     expect(body).toMatch(/Всего\s*1:24/);
   });
 
+  it('promotes a measurement that rounds up to a minute into the clock shape', () => {
+    render(
+      makeEntry({
+        generation: makeGenerationParams({
+          timings: { synthesis_ms: 59_960, saving_ms: 40, total_ms: 60_000 },
+        }),
+      }),
+    );
+
+    const body = document.body.textContent ?? '';
+    // Rounding must not leave "60 с" (a minute without one) or a "0 с" that
+    // reads like an unmeasured stage.
+    expect(body).toMatch(/Синтез речи\s*1:00/);
+    expect(body).toMatch(/Сохранение записи\s*0,0 с/);
+    expect(body).toMatch(/Всего\s*1:00/);
+  });
+
   it('omits the timing rows for snapshots written before the measurement existed', () => {
     render(makeEntry());
 

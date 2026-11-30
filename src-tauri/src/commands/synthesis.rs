@@ -352,7 +352,7 @@ fn as_millis(elapsed: std::time::Duration) -> u64 {
 /// cost inside `synthesis`, and claiming `Some(0)` would advertise a measurement
 /// of nothing. The total is the sum of the two, so the dialog's rows add up
 /// exactly.
-fn stage_timings(
+pub(crate) fn stage_timings(
     synthesis: std::time::Duration,
     save: std::time::Duration,
     output: &SynthesizeOutput,
@@ -364,6 +364,20 @@ fn stage_timings(
         saving_ms,
         total_ms: synthesis_ms.saturating_add(saving_ms.unwrap_or(0)),
     }
+}
+
+/// The one log record per finished generation (spec `logging`, "Generation
+/// timings are logged"): `key=value` tokens a grep can read, `saving_ms=none`
+/// when no separate save pass ran, and `applied` telling whether the entry kept
+/// these numbers or a newer generation superseded them.
+fn log_generation_timings(entry_id: &EntryId, timings: GenerationTimings, applied: bool) {
+    let saving_ms = timings
+        .saving_ms
+        .map_or_else(|| "none".to_string(), |ms| ms.to_string());
+    info!(
+        "generation timings: entry_id={entry_id} synthesis_ms={} saving_ms={saving_ms} total_ms={} applied={applied}",
+        timings.synthesis_ms, timings.total_ms,
+    );
 }
 
 /// Codec of the stored audio file, keyed off the final filename: the Opus
@@ -805,10 +819,13 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                 )
                 .await?;
                 let synthesis_elapsed = synthesis_started.elapsed();
-                let save_started = std::time::Instant::now();
                 // Read the header before finalize_audio_files publishes the
                 // staged WAV and removes it.
                 let sample_rate = wav_sample_rate(&outcome.out_wav_path);
+                // The save window opens once the synthesis inputs are read, so
+                // it measures publication (encode plus file work), not JSON
+                // bookkeeping.
+                let save_started = std::time::Instant::now();
                 let (ts_filename, audio_filename) = finalize_audio_files(
                     &storage,
                     &entry_id,
@@ -818,6 +835,8 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     &progress,
                 )
                 .await?;
+                let timings =
+                    stage_timings(synthesis_elapsed, save_started.elapsed(), &outcome.output);
                 let generation = build_generation_snapshot(
                     tts.as_ref(),
                     &storage,
@@ -826,17 +845,9 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     &normalized_for_snapshot,
                     sample_rate,
                     &audio_filename,
-                    stage_timings(synthesis_elapsed, save_started.elapsed(), &outcome.output),
+                    timings,
                 )
                 .await;
-                if let Some(timings) = generation.timings {
-                    info!(
-                        "generation timings: entry_id={entry_id} synthesis_ms={} saving_ms={:?} total_ms={}",
-                        timings.synthesis_ms,
-                        timings.saving_ms,
-                        timings.total_ms,
-                    );
-                }
                 let applied = mark_ready_and_emit(
                     &storage,
                     &app,
@@ -846,6 +857,11 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     &audio_filename,
                     generation,
                 );
+                // Part of the feature, not a leftover: the run that motivated it
+                // could not be explained after the fact. `applied` tells whether
+                // the numbers describe the audio this entry kept or a generation
+                // superseded by a newer one.
+                log_generation_timings(&entry_id, timings, applied);
                 if applied && play_when_ready {
                     let path = storage.data_dir().join("audio").join(&audio_filename);
                     autoplay(player.as_ref(), path, &entry_id);

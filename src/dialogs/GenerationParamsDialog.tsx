@@ -81,10 +81,12 @@ function displayAudio(g: GenerationParams, tt: T): string {
  * The unit lives in the i18n template so both languages keep their separator.
  */
 function displayTiming(ms: number, tt: T, locale: string): string {
-  const seconds = ms / 1000;
-  return seconds < 60
-    ? tt('generation.timing.seconds', [formatSeconds(seconds, locale)])
-    : formatDuration(seconds);
+  // Decide on the same rounded tenth the formatter prints, so a 59 960 ms pass
+  // reads "1:00" instead of a "60 с" that looks like a minute without one.
+  const tenths = Math.round(ms / 100);
+  return tenths < 600
+    ? tt('generation.timing.seconds', [formatSeconds(tenths / 10, locale)])
+    : formatDuration(tenths / 10);
 }
 
 function displaySource(source: NonNullable<TextEntry['source']>, tt: T): string {

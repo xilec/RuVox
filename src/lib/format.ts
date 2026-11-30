@@ -25,9 +25,12 @@ export function formatDuration(seconds: number): string {
  * follows the active locale while nothing else about the number does.
  */
 export function formatSeconds(seconds: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
-    Math.max(0, seconds),
-  );
+  // One decimal in both directions: a whole two seconds is "2,0", not "2",
+  // so the column keeps a steady shape.
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(Math.max(0, seconds));
 }
 
 /** `1536000` → `"1.5"` (megabytes with one decimal, for the `{0} МБ` template). */

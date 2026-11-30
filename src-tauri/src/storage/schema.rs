@@ -217,8 +217,8 @@ pub struct GenerationTimings {
     /// save pass; `Some(0)` would claim a measurement of nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saving_ms: Option<u64>,
-    /// Synthesis plus save: what the listener waits for once the text is
-    /// normalized.
+    /// The two measured stages added up, so the dialog's rows agree with each
+    /// other; it deliberately excludes snapshot bookkeeping.
     pub total_ms: u64,
 }
 

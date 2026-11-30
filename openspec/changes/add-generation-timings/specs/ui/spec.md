@@ -19,9 +19,11 @@ only when `timings.saving_ms` is present, «Сохранение записи» 
 rows at all rather than dashes. To keep the rows adding up, «Всего» SHALL be
 omitted whenever the save measurement is absent, because the total then equals
 the synthesis figure. Costs of a minute or more SHALL render as `m:ss`, or
-`h:mm:ss` past an hour; costs below a minute SHALL render with one decimal and
-the active locale's separator followed by the localized seconds unit («1,5 с»
-in Russian, "1.5 s" in English).
+`h:mm:ss` past an hour; costs below a minute SHALL render with exactly one
+decimal and the active locale's separator, followed by the localized seconds
+unit («1,5 с» in Russian, "1.5 s" in English). The shape SHALL be chosen from the
+rounded value the formatter prints, so a measurement that rounds up to a minute
+renders as a clock (`1:00`), never as «60 с».
 
 Values absent from the snapshot SHALL render as a placeholder dash rather than guessed values. For entries with audio but no snapshot (synthesized by older builds), the dialog SHALL show an explanatory line that parameters were not recorded. Engine and voice names SHALL be shown with their localized or engine-specific display names: Piper voices by their localized names, Silero speakers by their speaker name, TeraTTS voices by their stored id, and an id the catalogue does not know by the stored id. The viewer header SHALL use the same shared display helpers, so the two surfaces never disagree. The dialog and menu item SHALL be localized in Russian and English.
 

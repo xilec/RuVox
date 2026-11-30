@@ -44,7 +44,9 @@ The reason this change exists is that the previous run could not be explained
 after the fact. One info line per finished generation — same three numbers as
 the snapshot — is cheap and makes `RUST_LOG`-level diagnosis possible without
 opening the JSON. It follows the token style of the existing `synthesis
-complete` line so log greps stay simple.
+complete` line so log greps stay simple, and carries `applied` because two
+back-to-back regenerations can discard a measurement that was still correctly
+taken — the log has to say which of the two it describes.
 
 ### Formatting lives in the shared formatter
 
