@@ -30,6 +30,7 @@ hound = "3"
 rand = "0.9"
 regex = "1"
 unicode-normalization = "0.1"
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 
 [dev-dependencies]
 tempfile = "3"
