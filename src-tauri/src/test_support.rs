@@ -137,6 +137,7 @@ impl TtsEngine for StubEngine {
         Ok(SynthesizeOutput {
             timestamps: Vec::new(),
             duration_sec: 1.0,
+            ..Default::default()
         })
     }
 

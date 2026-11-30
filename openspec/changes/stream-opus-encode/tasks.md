@@ -16,12 +16,12 @@
 
 ## 3. Publication contract
 
-- [ ] 3.1 `SynthesizeOutput.audio: AudioOutcome` with `NeedsEncode` default,
+- [x] 3.1 `SynthesizeOutput.audio: AudioOutcome` with `NeedsEncode` default,
       `Encoded(PathBuf)`, `WavFallback`.
-- [ ] 3.2 `finalize_audio_files`: publish an engine-encoded part atomically,
+- [x] 3.2 `finalize_audio_files`: publish an engine-encoded part atomically,
       publish a deliberate WAV fallback without re-encoding, keep the current
       path for `NeedsEncode`.
-- [ ] 3.3 Command tests for all three outcomes (rename, fallback, existing).
+- [x] 3.3 Command tests for all three outcomes (rename, fallback, existing).
 
 ## 4. TeraTTS adapter streaming pipeline
 

@@ -393,10 +393,10 @@ async fn build_generation_snapshot(
 
 /// Phases 5 + 5b: publish the fresh audio and persist word timestamps.
 ///
-/// Publication is ordered and atomic: the engine wrote `<id>.next.wav`; the
-/// Opus encoder writes a `<id>.opus.part` sibling and renames it over
-/// `<id>.opus` (or the staged WAV is renamed over `<id>.wav` when the encode
-/// fails). A publish failure returns an error and leaves the entry's previous
+/// Publication is ordered and atomic: the engine wrote `<id>.next.wav`; either
+/// the command's Opus encoder or the engine's streaming encoder writes a
+/// `<id>.opus.part` sibling and renames it over `<id>.opus` (or the staged WAV
+/// is renamed over `<id>.wav` when the encode fails). A publish failure returns
 /// recording untouched — the timestamps are saved only after the audio is in
 /// place, so a failed publish cannot pair new word timings with old audio.
 ///
@@ -413,34 +413,60 @@ pub(super) async fn finalize_audio_files(
     let opus_path = audio_dir.join(format!("{entry_id}.opus"));
     let publish_path = audio_dir.join(wav_filename);
 
-    let staged_for_publish = staged_wav_path.clone();
-    let opus_for_publish = opus_path.clone();
-    let publish = tokio::task::spawn_blocking(move || {
-        crate::audio::encode_wav_to_opus_atomic(&staged_for_publish, &opus_for_publish)
-    })
-    .await;
-
-    let audio_filename = match publish {
-        Ok(Ok(())) => {
+    let audio_filename = match &output.audio {
+        AudioOutcome::NeedsEncode => {
+            let staged_for_publish = staged_wav_path.clone();
+            let opus_for_publish = opus_path.clone();
+            let publish = tokio::task::spawn_blocking(move || {
+                crate::audio::encode_wav_to_opus_atomic(&staged_for_publish, &opus_for_publish)
+            })
+            .await;
+            match publish {
+                Ok(Ok(())) => {
+                    if let Err(e) = std::fs::remove_file(&staged_wav_path) {
+                        warn!("failed to remove staged wav for {entry_id}: {e}");
+                    }
+                    format!("{entry_id}.opus")
+                }
+                Ok(Err(e)) => {
+                    // The encoder rejected the WAV (e.g. an unsupported
+                    // layout): keep the staged file as the recording.
+                    warn!("opus encode failed for {entry_id}, keeping wav: {e}");
+                    std::fs::rename(&staged_wav_path, &publish_path).map_err(|rename_err| {
+                        SynthesisError::StoreFailed(format!(
+                            "staged wav {staged_wav_path:?} -> {publish_path:?}: {rename_err}"
+                        ))
+                    })?;
+                    wav_filename.to_string()
+                }
+                Err(e) => {
+                    warn!("opus encode task panicked for {entry_id}, keeping wav: {e}");
+                    std::fs::rename(&staged_wav_path, &publish_path).map_err(|rename_err| {
+                        SynthesisError::StoreFailed(format!(
+                            "staged wav {staged_wav_path:?} -> {publish_path:?}: {rename_err}"
+                        ))
+                    })?;
+                    wav_filename.to_string()
+                }
+            }
+        }
+        AudioOutcome::Encoded(part_path) => {
+            // The engine already wrote a complete Ogg-Opus stream while the
+            // audio was being synthesized; only the atomic rename is left.
+            std::fs::rename(part_path, &opus_path).map_err(|rename_err| {
+                let _ = std::fs::remove_file(part_path);
+                SynthesisError::StoreFailed(format!(
+                    "encoded opus {part_path:?} -> {opus_path:?}: {rename_err}"
+                ))
+            })?;
             if let Err(e) = std::fs::remove_file(&staged_wav_path) {
                 warn!("failed to remove staged wav for {entry_id}: {e}");
             }
             format!("{entry_id}.opus")
         }
-        Ok(Err(e)) => {
-            // The encoder rejected the WAV (e.g. an unsupported layout): keep
-            // the staged file as the entry's recording, publishing it with a
-            // rename so the previous audio survives a rename failure too.
-            warn!("opus encode failed for {entry_id}, keeping wav: {e}");
-            std::fs::rename(&staged_wav_path, &publish_path).map_err(|rename_err| {
-                SynthesisError::StoreFailed(format!(
-                    "staged wav {staged_wav_path:?} -> {publish_path:?}: {rename_err}"
-                ))
-            })?;
-            wav_filename.to_string()
-        }
-        Err(e) => {
-            warn!("opus encode task panicked for {entry_id}, keeping wav: {e}");
+        AudioOutcome::WavFallback => {
+            // The engine tried and failed to encode; a second attempt here
+            // would fail the same way. Publish the WAV it left behind.
             std::fs::rename(&staged_wav_path, &publish_path).map_err(|rename_err| {
                 SynthesisError::StoreFailed(format!(
                     "staged wav {staged_wav_path:?} -> {publish_path:?}: {rename_err}"

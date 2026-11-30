@@ -47,6 +47,7 @@ async fn finalize_audio_files_falls_back_to_wav_when_opus_encode_fails() {
     let output = SynthesizeOutput {
         timestamps: Vec::new(),
         duration_sec: 1.0,
+        ..Default::default()
     };
 
     let (ts_filename, audio_filename) =
@@ -63,6 +64,69 @@ async fn finalize_audio_files_falls_back_to_wav_when_opus_encode_fails() {
         "the staged wav is published, not kept"
     );
     assert!(wav_path.exists());
+}
+
+/// When the engine already completed the Opus encode during synthesis, the
+/// command only renames its part file: it must not re-encode the WAV, and the
+/// staged WAV must be dropped after publication.
+#[tokio::test]
+async fn finalize_audio_files_publishes_engine_encoded_opus() {
+    let (storage, _dir) = make_service();
+    let entry = storage.add_entry("text".to_string()).unwrap();
+    let id = entry.id;
+    let wav_filename = format!("{id}.wav");
+    let audio_dir = storage.data_dir().join("audio");
+    let staged_path = audio_dir.join(staged_wav_filename(&id));
+    let part_path = audio_dir.join(format!("{id}.opus.part"));
+    let opus_path = audio_dir.join(format!("{id}.opus"));
+    std::fs::write(&staged_path, b"staged wav").unwrap();
+    std::fs::write(&part_path, b"complete opus stream").unwrap();
+    std::fs::write(&opus_path, b"previous opus").unwrap();
+
+    let output = SynthesizeOutput {
+        timestamps: Vec::new(),
+        duration_sec: 1.0,
+        audio: AudioOutcome::Encoded(part_path.clone()),
+    };
+    let (_, audio_filename) =
+        finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
+            .await
+            .unwrap();
+
+    assert_eq!(audio_filename, format!("{id}.opus"));
+    assert_eq!(std::fs::read(&opus_path).unwrap(), b"complete opus stream");
+    assert!(!staged_path.exists(), "staged wav is dropped");
+    assert!(!part_path.exists(), "the part was published, not kept");
+}
+
+/// A deliberate engine fallback publishes its staged WAV as-is, without a
+/// second encode attempt that would fail the same way.
+#[tokio::test]
+async fn finalize_audio_files_publishes_engine_wav_fallback() {
+    let (storage, _dir) = make_service();
+    let entry = storage.add_entry("text".to_string()).unwrap();
+    let id = entry.id;
+    let wav_filename = format!("{id}.wav");
+    let audio_dir = storage.data_dir().join("audio");
+    let staged_path = audio_dir.join(staged_wav_filename(&id));
+    std::fs::write(&staged_path, b"not a wav file").unwrap();
+
+    let output = SynthesizeOutput {
+        timestamps: Vec::new(),
+        duration_sec: 1.0,
+        audio: AudioOutcome::WavFallback,
+    };
+    let (_, audio_filename) =
+        finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
+            .await
+            .unwrap();
+
+    assert_eq!(audio_filename, wav_filename);
+    assert_eq!(
+        std::fs::read(audio_dir.join(&wav_filename)).unwrap(),
+        b"not a wav file"
+    );
+    assert!(!staged_path.exists());
 }
 
 #[test]
@@ -107,6 +171,7 @@ fn fake_output() -> SynthesizeOutput {
     SynthesizeOutput {
         timestamps: Vec::new(),
         duration_sec: 1.0,
+        ..Default::default()
     }
 }
 

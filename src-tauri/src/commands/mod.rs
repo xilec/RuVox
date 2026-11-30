@@ -34,8 +34,8 @@ use crate::tts::piper::catalog;
 use crate::tts::piper::download::download_voice;
 use crate::tts::ruaccent::{self, ComponentStatus, Variant};
 use crate::tts::{
-    AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine, TtsError,
-    availability,
+    AudioOutcome, AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine,
+    TtsError, availability,
 };
 use tts_contract::{Stress, TextProfile};
 

@@ -195,6 +195,7 @@ impl TeraTtsEngine {
         Ok(SynthesizeOutput {
             timestamps: map_timestamps(result.timestamps, char_mapping.as_deref()),
             duration_sec: result.duration_sec,
+            ..Default::default()
         })
     }
 }
