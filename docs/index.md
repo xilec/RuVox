@@ -21,7 +21,7 @@ Skipping such fragments drops information, so the pipeline imitates a competent 
 
 - **Adding text** — paste, drag a `.txt`/`.md`/`.html` file or a link onto the window, or use the split Add button («Файл…», «Файл с кодировкой…», «По ссылке…»); encoding is auto-detected (BOM, UTF-8, CP1251/KOI8-R/CP866, …) with a manual override.
 - **Preview dialog** — a separate floating window shows the original and normalized version side-by-side before synthesis; the source format selector (auto / plain / Markdown / HTML) lives there, and the original can be edited before synthesis.
-- **Queue** — all entries with status badges (`pending` / `processing` / `ready` / `playing` / `error`); the context menu regenerates audio, exports it («Сохранить аудио как…»: WAV / Ogg Opus) and shows the parameters each recording was made with (also on double-click).
+- **Queue** — status badges for `ready` / `playing` / `cancelled`; active cards show «В очереди» or «Синтез… M:SS» with an inline cancel, and failed cards show a red failure block with the stored reason or a generic message. The context menu regenerates audio, exports it («Сохранить аудио как…»: WAV / Ogg Opus) and shows the parameters each recording was made with (also on double-click).
 - **Word highlight** — synchronized highlighting of the word being read in every display mode (plain, Markdown, HTML), via binary search over `WordTimestamp`.
 - **Code block modes** — «Кратко» (default) replaces fenced code blocks with a marker sentence; «Читать полностью» hands them to the engine (TeraTTSv2 and Piper read the code themselves, Silero narrates it in full); switched in Settings, applies live.
 - **Mermaid** — diagrams render in the UI; for TTS they are replaced with the marker "тут мермэйд диаграмма".
