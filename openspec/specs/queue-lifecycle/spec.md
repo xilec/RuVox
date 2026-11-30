@@ -70,7 +70,8 @@ that would own it lived in the previous process and is gone. Such an entry
 SHALL become `error` with the message «Синтез прерван при закрытии приложения»
 in `error_message`, and the corrected status SHALL be persisted. An entry with
 an existing recording is still repaired to `ready`; a `ready` entry without a
-recording keeps the existing reset to `pending`.
+recording keeps the existing reset to `pending`. An entry whose recording was deliberately removed by cache eviction
+keeps its own `error_message` and stays `pending` across restarts.
 
 #### Scenario: Successful synthesis
 
@@ -128,6 +129,13 @@ recording keeps the existing reset to `pending`.
 - WHEN the application loads the history on startup
 - THEN the entry status becomes `error`, `error_message` is «Синтез прерван при
   закрытии приложения», and the corrected state is persisted
+
+#### Scenario: Evicted audio stays pending
+
+- GIVEN a `pending` entry whose recording was removed by cache eviction and
+  whose `error_message` explains that
+- WHEN the application loads the history on startup
+- THEN the entry keeps status `pending` and its own message
 
 ### Requirement: Queue list rendering
 

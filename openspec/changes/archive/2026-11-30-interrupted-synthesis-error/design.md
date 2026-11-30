@@ -44,6 +44,11 @@ stale audio metadata is cleared first, then the interrupted-status rule applies.
 inconsistent state, not a synthesis that died mid-flight, and the existing
 tests pin that behavior.
 
+Cache eviction deliberately writes `pending` with no audio. It now persists
+«Запись удалена из кэша — перегенерируйте», and startup leaves such entries
+alone: an explanatory message means the state is not an interrupted synthesis.
+The same message is written when a missing audio file is repaired.
+
 ### 4. Message and persistence
 
 The message «Синтез прерван при закрытии приложения» lives in one associated

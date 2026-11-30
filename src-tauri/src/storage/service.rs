@@ -161,6 +161,9 @@ impl StorageService {
 
     /// Message shown on entries whose synthesis died with the process.
     const INTERRUPTED_MESSAGE: &str = "Синтез прерван при закрытии приложения";
+    /// A pending entry whose recording was deliberately removed already has
+    /// an explanation; it is not an interrupted synthesis.
+    const RECORDING_REMOVED_MESSAGE: &str = "Запись удалена из кэша — перегенерируйте";
 
     /// Returns true when the entry was modified (status fixed).
     /// A queued or running entry with no usable recording has no runner after
@@ -182,13 +185,16 @@ impl StorageService {
                 entry.duration_sec = None;
                 entry.audio_generated_at = None;
                 entry.generation = None;
-                if matches!(entry.status, EntryStatus::Pending | EntryStatus::Processing) {
+                if matches!(entry.status, EntryStatus::Pending | EntryStatus::Processing)
+                    && entry.error_message.is_none()
+                {
                     entry.status = EntryStatus::Error;
                     entry.error_message = Some(Self::INTERRUPTED_MESSAGE.to_string());
                     return true;
                 }
                 if entry.status == EntryStatus::Ready {
                     entry.status = EntryStatus::Pending;
+                    entry.error_message = Some(Self::RECORDING_REMOVED_MESSAGE.to_string());
                     return true;
                 }
             }
@@ -196,14 +202,17 @@ impl StorageService {
             match entry.status {
                 // No synthesis task survives a restart; do not leave the card
                 // waiting for a runner that no longer exists.
-                EntryStatus::Pending | EntryStatus::Processing => {
+                EntryStatus::Pending | EntryStatus::Processing if entry.error_message.is_none() => {
                     entry.status = EntryStatus::Error;
                     entry.error_message = Some(Self::INTERRUPTED_MESSAGE.to_string());
                     return true;
                 }
+                // Already explained by eviction or a missing-file repair.
+                EntryStatus::Pending | EntryStatus::Processing => {}
                 // Ready but no audio_path — inconsistent state, reset.
                 EntryStatus::Ready => {
                     entry.status = EntryStatus::Pending;
+                    entry.error_message = Some(Self::RECORDING_REMOVED_MESSAGE.to_string());
                     return true;
                 }
                 _ => {}
@@ -377,6 +386,9 @@ impl StorageService {
             remove_file_if_exists(&self.audio_dir.join(filename));
         }
         entry.status = EntryStatus::Pending;
+        // Distinguish deliberate cache eviction from a synthesis that died:
+        // startup validation must not relabel this entry as interrupted.
+        entry.error_message = Some(Self::RECORDING_REMOVED_MESSAGE.to_string());
         entry.audio_generated_at = None;
         entry.duration_sec = None;
         // The snapshot describes the deleted audio; the count survives like
@@ -895,43 +907,145 @@ mod tests {
         assert_eq!(all[0].status, EntryStatus::Pending);
     }
 
-    /// Entries left without a runner by a restart become `error` with an
-    /// explicit message. Both lifecycle states that can appear in a persisted
-    /// history are covered, and the message survives the immediate re-save.
-    #[test]
-    fn interrupted_entries_become_errors_on_load() {
-        for (index, status) in ["pending", "processing"].into_iter().enumerate() {
-            let dir = TempDir::new().unwrap();
-            let cache = dir.path().to_path_buf();
-            fs::create_dir_all(cache.join("audio")).unwrap();
-            let id = format!("00000000-0000-0000-0000-{:012}", index + 1);
-            let history = format!(
-                r#"{{
-                    "version": 1,
-                    "entries": [
-                        {{
-                            "id": "{id}",
-                            "original_text": "interrupted",
-                            "status": "{status}",
-                            "created_at": "2025-01-01T00:00:00.000000"
-                        }}
-                    ]
-                }}"#
-            );
-            fs::write(cache.join("history.json"), history).unwrap();
+    /// Write a one-entry history in the given persisted status; the entry has
+    /// no recording, as after a crash mid-synthesis.
+    fn write_ownerless_history(cache: &Path, status: &str) -> Uuid {
+        let id: Uuid = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+        let history = format!(
+            r#"{{
+                "version": 1,
+                "entries": [
+                    {{
+                        "id": "{id}",
+                        "original_text": "interrupted",
+                        "status": "{status}",
+                        "created_at": "2025-01-01T00:00:00.000000"
+                    }}
+                ]
+            }}"#
+        );
+        fs::write(cache.join("history.json"), history).unwrap();
+        id
+    }
 
-            let svc = StorageService::with_cache_dir(cache.clone()).unwrap();
-            let entries = svc.get_all_entries();
-            assert_eq!(entries.len(), 1);
-            assert_eq!(entries[0].status, EntryStatus::Error, "from {status}");
-            assert_eq!(
-                entries[0].error_message.as_deref(),
-                Some(StorageService::INTERRUPTED_MESSAGE)
-            );
-            // The fix is persisted, so a second restart sees the same state.
-            let raw = fs::read_to_string(cache.join("history.json")).unwrap();
-            assert!(raw.contains(StorageService::INTERRUPTED_MESSAGE));
-        }
+    fn assert_interrupted_error(svc: &StorageService, id: &Uuid) {
+        let entry = svc.get_entry(id).unwrap();
+        assert_eq!(entry.status, EntryStatus::Error);
+        assert_eq!(
+            entry.error_message.as_deref(),
+            Some(StorageService::INTERRUPTED_MESSAGE)
+        );
+    }
+
+    #[test]
+    fn pending_entry_without_a_runner_becomes_error() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        let id = write_ownerless_history(&cache, "pending");
+
+        let svc = StorageService::with_cache_dir(cache.clone()).unwrap();
+        assert_interrupted_error(&svc, &id);
+        // The repair is persisted; a second load sees the same state.
+        drop(svc);
+        let reloaded = StorageService::with_cache_dir(cache).unwrap();
+        assert_interrupted_error(&reloaded, &id);
+    }
+
+    #[test]
+    fn processing_entry_without_a_runner_becomes_error() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        let id = write_ownerless_history(&cache, "processing");
+
+        let svc = StorageService::with_cache_dir(cache.clone()).unwrap();
+        assert_interrupted_error(&svc, &id);
+        drop(svc);
+        let reloaded = StorageService::with_cache_dir(cache).unwrap();
+        assert_interrupted_error(&reloaded, &id);
+    }
+
+    /// A queued regeneration whose old file was deleted is just as ownerless
+    /// as one with no `audio_path` at all.
+    #[test]
+    fn pending_entry_with_a_missing_file_becomes_error() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        let history = r#"{
+            "version": 1,
+            "entries": [{
+                "id": "00000000-0000-0000-0000-000000000004",
+                "original_text": "interrupted",
+                "status": "pending",
+                "created_at": "2025-01-01T00:00:00.000000",
+                "audio_path": "missing.wav"
+            }]
+        }"#;
+        fs::write(cache.join("history.json"), history).unwrap();
+
+        let svc = StorageService::with_cache_dir(cache).unwrap();
+        let id: Uuid = "00000000-0000-0000-0000-000000000004".parse().unwrap();
+        let entry = svc.get_entry(&id).unwrap();
+        assert_eq!(entry.status, EntryStatus::Error);
+        assert_eq!(
+            entry.error_message.as_deref(),
+            Some(StorageService::INTERRUPTED_MESSAGE)
+        );
+        assert!(entry.audio_path.is_none());
+    }
+
+    /// A still-running regeneration whose previous recording exists stays
+    /// playable: the crash message would make a valid recording unplayable.
+    #[test]
+    fn interrupted_regeneration_with_audio_stays_ready() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        let audio = "00000000-0000-0000-0000-000000000005.wav";
+        fs::write(cache.join("audio").join(audio), b"existing recording").unwrap();
+        let history = format!(
+            r#"{{
+                "version": 1,
+                "entries": [{{
+                    "id": "00000000-0000-0000-0000-000000000005",
+                    "original_text": "interrupted",
+                    "status": "processing",
+                    "created_at": "2025-01-01T00:00:00.000000",
+                    "audio_path": "{audio}"
+                }}]
+            }}"#
+        );
+        fs::write(cache.join("history.json"), history).unwrap();
+
+        let svc = StorageService::with_cache_dir(cache).unwrap();
+        let id: Uuid = "00000000-0000-0000-0000-000000000005".parse().unwrap();
+        let entry = svc.get_entry(&id).unwrap();
+        assert_eq!(entry.status, EntryStatus::Ready);
+        assert!(entry.error_message.is_none());
+        assert_eq!(entry.audio_path.as_deref(), Some(audio));
+    }
+
+    /// Cache eviction deliberately leaves a `pending` entry with no audio;
+    /// startup must keep its own explanation instead of inventing a crash.
+    #[test]
+    fn evicted_audio_does_not_become_an_interrupted_error() {
+        let (svc, dir) = make_service();
+        let entry = svc.add_entry("evicted".to_string()).unwrap();
+        let id = entry.id;
+        svc.save_audio(&id, b"RIFF data").unwrap();
+        svc.delete_audio(&id).unwrap();
+        assert_eq!(svc.get_entry(&id).unwrap().status, EntryStatus::Pending);
+        drop(svc);
+
+        let reloaded = StorageService::with_cache_dir(dir.path().to_path_buf()).unwrap();
+        let entry = reloaded.get_entry(&id).unwrap();
+        assert_eq!(entry.status, EntryStatus::Pending);
+        assert_eq!(
+            entry.error_message.as_deref(),
+            Some(StorageService::RECORDING_REMOVED_MESSAGE)
+        );
     }
 
     #[test]
