@@ -36,6 +36,6 @@
 
 - [x] 5.1 `cargo test` for `src-tauri`, `teratts`, `audio`; clippy `-D warnings`.
 - [x] 5.2 `CHANGELOG.md` `[Unreleased]` entry.
-- [ ] 5.3 Update the user guide only if any user-visible wording changes (none
+- [x] 5.3 Update the user guide only if any user-visible wording changes (none
       expected).
 - [ ] 5.4 Archive the change and sync the delta spec.
