@@ -117,6 +117,10 @@ export const en: Record<MessageKey, string> = {
   'generation.duration': 'Duration',
   'generation.generated_at': 'Generated',
   'generation.count': 'Generation number',
+  'generation.timing.synthesis': 'Speech synthesis',
+  'generation.timing.saving': 'Recording save',
+  'generation.timing.total': 'Total',
+  'generation.timing.seconds': '{0} s',
   'generation.legacy':
     'Parameters were not recorded: the audio was created by an older app version.',
 

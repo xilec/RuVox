@@ -339,6 +339,33 @@ fn wav_sample_rate(wav_path: &std::path::Path) -> Option<u32> {
         .map(|reader| reader.spec().sample_rate)
 }
 
+/// Milliseconds in a measured stage, saturating instead of wrapping. A run
+/// longer than 584 million years reports its ceiling rather than a small
+/// number.
+fn as_millis(elapsed: std::time::Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Stage costs for the generation snapshot. The save number is recorded only
+/// when the command encoded the staged WAV, i.e. when a save pass actually ran:
+/// an engine that encodes while it synthesizes (TeraTTS) already carries that
+/// cost inside `synthesis`, and claiming `Some(0)` would advertise a measurement
+/// of nothing. The total is the sum of the two, so the dialog's rows add up
+/// exactly.
+fn stage_timings(
+    synthesis: std::time::Duration,
+    save: std::time::Duration,
+    output: &SynthesizeOutput,
+) -> GenerationTimings {
+    let synthesis_ms = as_millis(synthesis);
+    let saving_ms = matches!(output.audio, AudioOutcome::NeedsEncode).then(|| as_millis(save));
+    GenerationTimings {
+        synthesis_ms,
+        saving_ms,
+        total_ms: synthesis_ms.saturating_add(saving_ms.unwrap_or(0)),
+    }
+}
+
 /// Codec of the stored audio file, keyed off the final filename: the Opus
 /// transcode renamed the intermediate WAV to `.opus`, or the encode failed
 /// and the `.wav` stayed as the playback fallback.
@@ -370,6 +397,9 @@ fn model_params(info: ModelInfo) -> ModelParams {
 /// audio file exists. Every lookup is best-effort: unknown values stay
 /// `None` — a failed manifest read or a missing file must never fail a
 /// completed synthesis.
+// One argument per recorded fact; a struct would only move the same list to a
+// different file.
+#[allow(clippy::too_many_arguments)]
 async fn build_generation_snapshot(
     tts: &dyn TtsEngine,
     storage: &StorageService,
@@ -378,6 +408,7 @@ async fn build_generation_snapshot(
     normalized: &str,
     sample_rate: Option<u32>,
     audio_filename: &str,
+    timings: GenerationTimings,
 ) -> GenerationParams {
     let model = tts.model_info(voice).await.map(model_params);
 
@@ -401,6 +432,7 @@ async fn build_generation_snapshot(
         normalized_text_sha256: normalized_sha,
         audio_codec: audio_codec_for(audio_filename).map(str::to_string),
         audio_bytes,
+        timings: Some(timings),
     }
 }
 
@@ -751,6 +783,13 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                 // encoder; the card renders its stage and estimate.
                 let progress = progress.clone();
                 let normalized_for_snapshot = normalized.clone();
+                // Stage clock for the generation snapshot (spec `ipc-commands`,
+                // "Generation Parameters Snapshot"): synthesis covers the engine
+                // call, save covers a command-side encode plus publication. The
+                // save measurement is only kept when such an encode ran — for an
+                // engine that encodes while it synthesizes (TeraTTS) the encode is
+                // already inside the synthesis number.
+                let synthesis_started = std::time::Instant::now();
                 let outcome = synthesize_audio(
                     tts.as_ref(),
                     &storage,
@@ -765,6 +804,8 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     progress.clone(),
                 )
                 .await?;
+                let synthesis_elapsed = synthesis_started.elapsed();
+                let save_started = std::time::Instant::now();
                 // Read the header before finalize_audio_files publishes the
                 // staged WAV and removes it.
                 let sample_rate = wav_sample_rate(&outcome.out_wav_path);
@@ -785,8 +826,17 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     &normalized_for_snapshot,
                     sample_rate,
                     &audio_filename,
+                    stage_timings(synthesis_elapsed, save_started.elapsed(), &outcome.output),
                 )
                 .await;
+                if let Some(timings) = generation.timings {
+                    info!(
+                        "generation timings: entry_id={entry_id} synthesis_ms={} saving_ms={:?} total_ms={}",
+                        timings.synthesis_ms,
+                        timings.saving_ms,
+                        timings.total_ms,
+                    );
+                }
                 let applied = mark_ready_and_emit(
                     &storage,
                     &app,

@@ -206,6 +206,22 @@ pub struct ModelParams {
     pub upstream_revision: Option<String>,
 }
 
+/// Wall-clock cost of one generation, measured by the command. Absent on
+/// snapshots written by builds that did not measure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenerationTimings {
+    /// Time the engine and the command spent producing audio.
+    pub synthesis_ms: u64,
+    /// Time the command spent encoding and publishing the recording. `None`
+    /// when the engine encoded while it synthesized, so there was no separate
+    /// save pass; `Some(0)` would claim a measurement of nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saving_ms: Option<u64>,
+    /// Synthesis plus save: what the listener waits for once the text is
+    /// normalized.
+    pub total_ms: u64,
+}
+
 /// Per-entry snapshot of the synthesis parameters, written when audio is
 /// produced (see `ipc-commands` spec, "Generation Parameters Snapshot").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -228,6 +244,10 @@ pub struct GenerationParams {
     pub audio_codec: Option<String>,
     /// Size of the stored audio file in bytes.
     pub audio_bytes: Option<u64>,
+    /// Measured cost of this generation; `None` on snapshots written before the
+    /// measurement existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<GenerationTimings>,
 }
 
 /// Top-level structure of `<data root>/history.json`
@@ -675,6 +695,11 @@ mod tests {
             normalized_text_sha256: Some("cd34".repeat(32)),
             audio_codec: Some("Ogg Opus".to_string()),
             audio_bytes: Some(54321),
+            timings: Some(GenerationTimings {
+                synthesis_ms: 12_000,
+                saving_ms: Some(800),
+                total_ms: 12_800,
+            }),
         };
         let entry_json = format!(
             r#"{{
@@ -719,6 +744,32 @@ mod tests {
         assert_eq!(g.sample_rate, None);
         assert_eq!(g.model, None);
         assert_eq!(g.audio_codec, None);
+    }
+
+    #[test]
+    fn generation_timings_are_optional_and_absent_save_stays_absent() {
+        // Older snapshots carry no timings at all, and an engine that encodes
+        // while it synthesizes has no separate save pass: both cases must
+        // parse, and the save measurement must stay out of the JSON instead of
+        // claiming 0 ms.
+        let minimal = r#"{
+            "engine": "piper",
+            "voice": "ruslan",
+            "app_version": "0.5.0"
+        }"#;
+        let parsed: GenerationParams =
+            serde_json::from_str(minimal).expect("snapshot without timings");
+        assert_eq!(parsed.timings, None);
+
+        let timings = GenerationTimings {
+            synthesis_ms: 211_400,
+            saving_ms: None,
+            total_ms: 211_400,
+        };
+        let json = serde_json::to_string(&timings).unwrap();
+        assert_eq!(json, r#"{"synthesis_ms":211400,"total_ms":211400}"#);
+        let back: GenerationTimings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, timings);
     }
 
     #[test]

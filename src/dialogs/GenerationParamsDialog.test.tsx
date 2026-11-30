@@ -133,6 +133,45 @@ describe('GenerationParamsDialog', () => {
     expect(body).toContain('—');
   });
 
+  it('renders the measured synthesis cost alone when there was no save pass', () => {
+    render(
+      makeEntry({
+        generation: makeGenerationParams({
+          timings: { synthesis_ms: 211_400, total_ms: 211_400 },
+        }),
+      }),
+    );
+
+    const body = document.body.textContent ?? '';
+    expect(body).toMatch(/Синтез речи\s*3:31/);
+    // Nothing to add up when the engine encoded while it synthesized.
+    expect(body).not.toContain('Сохранение записи');
+    expect(body).not.toContain('Всего');
+  });
+
+  it('renders synthesis, save and total when the command encoded after synthesis', () => {
+    render(
+      makeEntry({
+        generation: makeGenerationParams({
+          timings: { synthesis_ms: 83_000, saving_ms: 1_500, total_ms: 84_500 },
+        }),
+      }),
+    );
+
+    const body = document.body.textContent ?? '';
+    expect(body).toMatch(/Синтез речи\s*1:23/);
+    expect(body).toMatch(/Сохранение записи\s*1,5 с/);
+    expect(body).toMatch(/Всего\s*1:24/);
+  });
+
+  it('omits the timing rows for snapshots written before the measurement existed', () => {
+    render(makeEntry());
+
+    const body = document.body.textContent ?? '';
+    expect(body).not.toContain('Синтез речи');
+    expect(body).not.toContain('Сохранение записи');
+  });
+
   it('renders nothing without an entry', () => {
     render(null);
     expect(document.body.textContent).not.toContain('Параметры записи');

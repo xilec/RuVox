@@ -118,6 +118,10 @@ export const ru = {
   'generation.duration': 'Длительность',
   'generation.generated_at': 'Сгенерировано',
   'generation.count': 'Номер генерации',
+  'generation.timing.synthesis': 'Синтез речи',
+  'generation.timing.saving': 'Сохранение записи',
+  'generation.timing.total': 'Всего',
+  'generation.timing.seconds': '{0} с',
   'generation.legacy':
     'Параметры не записаны: аудио создано в более старой версии приложения.',
 

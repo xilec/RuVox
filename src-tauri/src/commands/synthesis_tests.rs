@@ -244,6 +244,7 @@ fn fake_generation() -> GenerationParams {
         normalized_text_sha256: None,
         audio_codec: Some("Ogg Opus".to_string()),
         audio_bytes: None,
+        timings: None,
     }
 }
 

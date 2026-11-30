@@ -66,6 +66,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   full-length wait after synthesis; the recording is still published
   atomically, word timestamps are unchanged, and an encode failure keeps the
   staged WAV as before.
+- **Generation timings in the recording parameters** — «Параметры записи…»
+  now reports what the run cost: «Синтез речи», «Сохранение записи» (only for
+  engines that encode after synthesizing — TeraTTSv2 encodes while it
+  synthesizes, so it shows synthesis alone) and «Всего». The numbers are
+  measured, stored in the entry's generation snapshot and also written to the
+  log as a `generation timings:` record, so a slow run can be explained after
+  the fact; recordings made by older builds show no timing rows.
+- **Durations roll over into hours** — a two-hour recording reads `2:00:35` in
+  the queue card and the parameters dialog instead of `120:35`, matching the
+  player's clock (#402 follow-up).
 - **Compact queue cards** — `pending`/`processing` entries drop the duplicate
   badge; failed cards keep the compact failure block with a generic message.
 - **English constructs are spelled in English on the native route** — a number
