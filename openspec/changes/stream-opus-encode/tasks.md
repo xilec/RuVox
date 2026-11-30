@@ -25,17 +25,17 @@
 
 ## 4. TeraTTS adapter streaming pipeline
 
-- [ ] 4.1 Stream parts into the staged WAV writer and a bounded channel to one
+- [x] 4.1 Stream parts into the staged WAV writer and a bounded channel to one
       encoder thread; collect timestamps; return `Encoded` or `WavFallback`.
-- [ ] 4.2 Cancellation/error paths: encoder thread aborts, `.opus.part` removed,
+- [x] 4.2 Cancellation/error paths: encoder thread aborts, `.opus.part` removed,
       synthesis error path unchanged.
-- [ ] 4.3 App-level test or manual check that the entry becomes `ready` with an
+- [x] 4.3 App-level test or manual check that the entry becomes `ready` with an
       `.opus` recording from the streaming path.
 
 ## 5. Gates, docs, archive
 
-- [ ] 5.1 `cargo test` for `src-tauri`, `teratts`, `audio`; clippy `-D warnings`.
-- [ ] 5.2 `CHANGELOG.md` `[Unreleased]` entry.
+- [x] 5.1 `cargo test` for `src-tauri`, `teratts`, `audio`; clippy `-D warnings`.
+- [x] 5.2 `CHANGELOG.md` `[Unreleased]` entry.
 - [ ] 5.3 Update the user guide only if any user-visible wording changes (none
       expected).
 - [ ] 5.4 Archive the change and sync the delta spec.

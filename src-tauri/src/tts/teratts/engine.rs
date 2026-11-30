@@ -174,28 +174,116 @@ impl TeraTtsEngine {
         let cancel = Arc::clone(&self.cancel);
         let policy = profiles::profile_for(EngineKind::TeraTts).chunk;
         let text = neutralize_code_markup(text, &spans);
-        let result = tokio::task::spawn_blocking(move || {
+        let (summary, words, audio) = tokio::task::spawn_blocking(move || {
             let segments = segments_for(&text, &spans);
-            engine.synthesize_segments(
+            let staged_path = PathBuf::from(&out_wav);
+            let part_path = opus_part_path_for_staged_wav(&staged_path);
+            if let Some(parent) = staged_path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| TtsError::Ttsd {
+                    code: "synthesis_failed".to_string(),
+                    message: format!("не удалось создать каталог аудио: {e}"),
+                })?;
+            }
+
+            // One continuous Opus stream, encoded on its own thread while the
+            // model synthesizes. A bounded channel keeps the queue at a few
+            // blocks; the encoder is faster than real time and cannot fall
+            // behind a synthesis that itself runs slower than real time.
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(ENCODER_QUEUE_BLOCKS);
+            let encoder_path = part_path.clone();
+            let encoder = std::thread::spawn(move || {
+                let mut stream = crate::audio::OpusStreamEncoder::new(
+                    &encoder_path,
+                    teratts::synth::SAMPLE_RATE,
+                )?;
+                for samples in rx {
+                    stream.push(&samples)?;
+                }
+                stream.finish()
+            });
+
+            let mut wav = hound::WavWriter::create(
+                &staged_path,
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: teratts::synth::SAMPLE_RATE,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )
+            .map_err(|e| TtsError::Ttsd {
+                code: "synthesis_failed".to_string(),
+                message: format!("не удалось открыть WAV: {e}"),
+            })?;
+
+            let mut words = Vec::new();
+            let mut encode_failed = false;
+            let synthesis = engine.synthesize_stream_with_timestamps(
                 &segments,
                 &voice,
                 &policy,
                 &cancel,
                 policy.pauses.segment_ms,
-            )
+                &mut words,
+                &mut |part| {
+                    for &sample in part.samples {
+                        let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                        wav.write_sample(value)
+                            .map_err(|e| teratts::Error::Synthesis(format!("wav write: {e}")))?;
+                    }
+                    if !encode_failed && tx.send(part.samples.to_vec()).is_err() {
+                        // The encoder thread stopped; keep writing the WAV so
+                        // a failed encode still yields the recording as Opus
+                        // fallback. The error is reported after the join.
+                        warn!("opus encoder thread stopped early");
+                        encode_failed = true;
+                    }
+                    Ok(())
+                },
+            );
+            drop(tx);
+            let encoded = encoder.join();
+            let wav_finalized = wav.finalize();
+
+            if synthesis.is_err() || wav_finalized.is_err() {
+                let _ = std::fs::remove_file(&part_path);
+                let _ = std::fs::remove_file(&staged_path);
+            }
+            let summary = synthesis.map_err(map_error)?;
+            wav_finalized.map_err(|e| TtsError::Ttsd {
+                code: "synthesis_failed".to_string(),
+                message: format!("не удалось записать WAV: {e}"),
+            })?;
+
+            let audio = match encoded {
+                Ok(Ok(())) if !encode_failed => crate::tts::AudioOutcome::Encoded(part_path),
+                Ok(Ok(())) => {
+                    let _ = std::fs::remove_file(&part_path);
+                    crate::tts::AudioOutcome::WavFallback
+                }
+                Ok(Err(e)) => {
+                    warn!("streaming opus encode failed, keeping wav: {e}");
+                    let _ = std::fs::remove_file(&part_path);
+                    crate::tts::AudioOutcome::WavFallback
+                }
+                Err(_) => {
+                    warn!("streaming opus encoder panicked, keeping wav");
+                    let _ = std::fs::remove_file(&part_path);
+                    crate::tts::AudioOutcome::WavFallback
+                }
+            };
+            Ok::<_, TtsError>((summary, words, audio))
         })
         .await
         .map_err(|e| TtsError::Ttsd {
             code: "synthesis_failed".to_string(),
             message: format!("задача синтеза TeraTTS прервана: {e}"),
-        })?
-        .map_err(map_error)?;
+        })??;
 
-        write_wav(&out_wav, &result.wav).await?;
         Ok(SynthesizeOutput {
-            timestamps: map_timestamps(result.timestamps, char_mapping.as_deref()),
-            duration_sec: result.duration_sec,
-            ..Default::default()
+            timestamps: map_timestamps(words, char_mapping.as_deref()),
+            duration_sec: summary.duration_sec,
+            audio,
         })
     }
 }
@@ -364,17 +452,24 @@ fn neutralize_code_markup(text: String, spans: &[Span]) -> String {
     }
 }
 
-/// Write the engine's WAV bytes to `out_wav`, creating the parent directory.
-async fn write_wav(out_wav: &str, wav: &[u8]) -> Result<(), TtsError> {
-    let out_path = PathBuf::from(out_wav);
-    if let Some(parent) = out_path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(TtsError::Ipc)?;
+/// Number of synthesized audio blocks kept between the synthesis and encoder
+/// threads. Each block is one chunk's audio (or a pause), so four slots keep
+/// memory at a few MB even for a two-hour article.
+const ENCODER_QUEUE_BLOCKS: usize = 4;
+
+/// The synthesis command stages WAV as `<id>.next.wav`; the Opus part it
+/// publishes atomically is `<id>.opus.part`. Deriving the part name here keeps
+/// the engine's output staging invisible to the command — it only sees the
+/// path in `AudioOutcome::Encoded`.
+fn opus_part_path_for_staged_wav(staged_wav: &Path) -> PathBuf {
+    let name = staged_wav
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    match name.strip_suffix(".next.wav") {
+        Some(id) => staged_wav.with_file_name(format!("{id}.opus.part")),
+        None => staged_wav.with_extension("opus.part"),
     }
-    tokio::fs::write(&out_path, wav)
-        .await
-        .map_err(TtsError::Ipc)
 }
 
 /// Map engine word timestamps (offsets in the synthesized text) back to
