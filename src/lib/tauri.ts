@@ -97,7 +97,11 @@ export interface GenerationParams {
 }
 
 /** Measured cost of one generation, in milliseconds. */
-export interface GenerationTimings {
+/**
+ * Measured cost of one generation, in milliseconds. Reached through
+ * `GenerationParams.timings`, so it is not exported on its own.
+ */
+interface GenerationTimings {
   synthesis_ms: number;
   /** Omitted when the engine encoded while it synthesized (no separate save). */
   saving_ms?: number;
