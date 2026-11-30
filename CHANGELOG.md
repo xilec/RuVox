@@ -154,6 +154,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **The year genitive «года» is stressed on «о»** — the RUAccent dictionary
+  keeps one accent per word form and its «года» entry is the colloquial plural
+  («года́»), so TeraTTSv2 read «1914 года» and «с прошлого года» with the
+  stress on «а»; the adapter now corrects the form to «г+ода». The locative
+  «в году́» keeps the dictionary accent and still needs context.
 - **English words read the same in code and prose** — inline code and
   identifier parts used a separate per-letter transliteration, so `view`
   sounded «виев», `--force` — «форке» and `forge` — «форге» while the same
