@@ -498,12 +498,9 @@ impl Engine {
                     text: chunk.text.clone(),
                     source_text: strip_marks(&chunk.text),
                     text_start: segment.text_start
-                        + match (origin.as_ref(), accented.as_deref()) {
-                            (Some(map), Some(accented)) => {
-                                original_byte_offset(segment.text, accented, map, chunk.start)
-                            }
-                            _ => chunk.start,
-                        },
+                        + origin.as_ref().map_or(chunk.start, |map| {
+                            original_char_offset(segment.text, map, chunk.start)
+                        }),
                     accentuate: !neural_accented,
                     language: segment.language,
                     options,
@@ -894,26 +891,21 @@ fn same_letter(original: char, accented: char) -> bool {
     original == accented || matches!((original, accented), ('е', 'ё') | ('ё', 'е'))
 }
 
-/// Byte offset in `original` of a byte offset in `accented`, using the map
-/// from [`origin_map`].
-fn original_byte_offset(
-    original: &str,
-    accented: &str,
-    map: &[Option<usize>],
-    offset: usize,
-) -> usize {
-    let boundary = accented[..offset].chars().count();
-    let mut index = boundary;
+/// Character offset in `original` of a character offset in `accented`,
+/// using the map from [`origin_map`].
+///
+/// `chunk.start` is a codepoint offset in the accented text, and
+/// `segment.text_start` is a codepoint offset too. Treating the chunk start
+/// as a byte offset would shift every timestamp after a multi-byte character
+/// and slice inside a Cyrillic letter (a panic), so the mapping stays in
+/// characters end to end.
+fn original_char_offset(original: &str, map: &[Option<usize>], start: usize) -> usize {
+    let mut index = start;
     loop {
         match map.get(index) {
-            Some(Some(original_char)) => {
-                return original
-                    .char_indices()
-                    .nth(*original_char)
-                    .map_or(original.len(), |(byte, _)| byte);
-            }
+            Some(Some(original_char)) => return *original_char,
             Some(None) => index += 1,
-            None => return original.len(),
+            None => return original.chars().count(),
         }
     }
 }
@@ -928,10 +920,15 @@ mod tests {
         let accented = "До 1914 г+ода +это был пос+ёлок.";
         let map = origin_map(original, accented);
         assert_eq!(strip_marks(accented), "До 1914 года это был посёлок.");
-        let word = accented.find("+это").expect("the marked word is there");
+        let word = accented[..accented.find("+это").expect("the marked word is there")]
+            .chars()
+            .count();
+        let expected = original[..original.find("это").expect("the word is there")]
+            .chars()
+            .count();
         assert_eq!(
-            original_byte_offset(original, accented, &map, word),
-            original.find("это").expect("the word is there"),
+            original_char_offset(original, &map, word),
+            expected,
             "the inserted mark does not move the word start"
         );
     }
@@ -959,11 +956,13 @@ mod tests {
                 Some(11),
             ]
         );
-        let word = accented.find("+это").expect("the marked word is there");
-        assert_eq!(
-            original_byte_offset(original, accented, &map, word),
-            original.find("это").expect("the word is there")
-        );
+        let word = accented[..accented.find("+это").expect("the marked word is there")]
+            .chars()
+            .count();
+        let expected = original[..original.find("это").expect("the word is there")]
+            .chars()
+            .count();
+        assert_eq!(original_char_offset(original, &map, word), expected);
     }
 
     #[test]
@@ -973,10 +972,23 @@ mod tests {
         let map = origin_map(original, accented);
         assert_eq!(map, vec![Some(0), None, Some(1), Some(3), Some(4)]);
         assert_eq!(
-            original_byte_offset(original, accented, &map, accented.len()),
-            original.len(),
+            original_char_offset(original, &map, accented.chars().count()),
+            original.chars().count(),
             "the end of the accented text maps to the end of the source"
         );
+    }
+
+    /// Regression: a chunk boundary after four Cyrillic characters is the
+    /// fifth codepoint but the sixth byte; slicing the accented text by it
+    /// panicked inside a letter and produced wrong timestamps.
+    #[test]
+    fn a_cyrillic_chunk_boundary_maps_by_characters_not_bytes() {
+        let original = "Это тест";
+        let accented = "Это +тест";
+        let map = origin_map(original, accented);
+        let start = accented.chars().count() - "тест".chars().count();
+        let expected = original.chars().count() - "тест".chars().count();
+        assert_eq!(original_char_offset(original, &map, start), expected);
     }
 
     #[test]

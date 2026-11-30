@@ -159,6 +159,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **Neural accentuation no longer panics on Cyrillic text** — the engine
+  treated a chunk's codepoint offset as a byte offset when it planned an
+  accented sentence, so planning any Russian text could slice inside a letter
+  and abort synthesis with «is not a char boundary»; the mapping now stays in
+  characters, which also makes word highlighting land on the right character.
 - **The year genitive «года» is stressed on «о»** — the RUAccent dictionary
   keeps one accent per word form and its «года» entry is the colloquial plural
   («года́»), so TeraTTSv2 read «1914 года» and «с прошлого года» with the
