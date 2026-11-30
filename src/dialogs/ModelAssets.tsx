@@ -4,18 +4,22 @@ import {
   Badge,
   Button,
   Collapse,
+  Divider,
   Group,
   Loader,
   Modal,
   Progress,
+  SegmentedControl,
   Stack,
   Table,
   Text,
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { commands, events } from '../lib/tauri';
+import { ACCENT_COMPONENT_ID, commands, events } from '../lib/tauri';
 import type {
+  AccentStatus,
+  AccentVariant,
   ModelAssetId,
   ModelAssetStatus,
   ModelStatus,
@@ -135,6 +139,11 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [download, setDownload] = useState<DownloadState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelAssetStatus | null>(null);
+  const [accent, setAccent] = useState<AccentStatus | null>(null);
+  const [accentBusy, setAccentBusy] = useState(false);
+  const [accentError, setAccentError] = useState<string | null>(null);
+  const [accentDeleteOpen, setAccentDeleteOpen] = useState(false);
+  const [accentDeleting, setAccentDeleting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [piperOpen, setPiperOpen] = useState(false);
 
@@ -145,6 +154,10 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
       .then(setStatus)
       .catch(() => setStatus(null))
       .finally(() => setLoading(false));
+    commands
+      .getAccentStatus()
+      .then(setAccent)
+      .catch(() => setAccent(null));
   };
 
   const checkUpdates = () => {
@@ -195,6 +208,13 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
       }),
       events.bundleDownloadFinished((p) => {
         setDownload(null);
+        if (p.engine === ACCENT_COMPONENT_ID) {
+          // The component is committed after this event, so the status reload
+          // happens in the command promise instead of here. The card shows
+          // failures inline; no generic "model installed" toast.
+          if (!p.ok) setAccentError(p.message ?? t('bundle.unknown_error'));
+          return;
+        }
         load(false);
         onAvailabilityChanged();
         if (p.ok) {
@@ -290,10 +310,78 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
       });
   };
 
+  /** Drop the progress bar for the accent download only; a model-bundle
+   *  download running in another part of the dialog keeps its own state. */
+  const clearAccentProgress = () => {
+    setDownload((current) =>
+      current?.asset === ACCENT_COMPONENT_ID ? null : current,
+    );
+  };
+
+  const startAccentDownload = (variant: AccentVariant) => {
+    if (accentBusy || download !== null) return;
+    setAccentError(null);
+    setAccentBusy(true);
+    setDownload({ asset: ACCENT_COMPONENT_ID, file: 'manifest.json', percent: 0 });
+    commands
+      .installAccentComponent(variant)
+      .then(() => {
+        setAccentBusy(false);
+        clearAccentProgress();
+        load(false);
+        onAvailabilityChanged();
+        notifications.show({
+          title: t('settings.models.accent.installed.title'),
+          message: t('settings.models.accent.installed.message'),
+          color: 'green',
+        });
+      })
+      .catch((err) => {
+        setAccentBusy(false);
+        clearAccentProgress();
+        setAccentError(formatError(err));
+      });
+  };
+
+  const chooseAccent = (value: string) => {
+    if (value === 'none') {
+      if (accent && (accent.installed || accent.bytes > 0)) setAccentDeleteOpen(true);
+      return;
+    }
+    const variant = value as AccentVariant;
+    if (accent?.installed && accent.variant === variant) return;
+    startAccentDownload(variant);
+  };
+
+  const removeAccent = async () => {
+    setAccentDeleting(true);
+    try {
+      const freed = await commands.deleteAccentComponent();
+      setAccentDeleteOpen(false);
+      load(false);
+      onAvailabilityChanged();
+      notifications.show({
+        title: t('settings.models.accent.deleted.title'),
+        message: t('settings.models.accent.deleted.message', [formatSize(freed)]),
+        color: 'green',
+      });
+    } catch (err) {
+      notifications.show({
+        title: t('settings.models.accent.delete_failed.title'),
+        message: formatError(err),
+        color: 'red',
+      });
+    } finally {
+      setAccentDeleting(false);
+    }
+  };
+
   const bundleAssets = status?.assets.filter((a) => a.kind === 'bundle') ?? [];
   const voiceAssets = status?.assets.filter((a) => a.kind === 'voice') ?? [];
   const installedVoices = voiceAssets.filter((a) => a.installed).length;
   const piperBytes = voiceAssets.reduce((sum, a) => sum + a.installed_bytes, 0);
+  /** Accent download progress, when the running download is the component's. */
+  const accentDownload = download?.asset === ACCENT_COMPONENT_ID ? download : null;
 
   const progress = (asset: ModelAssetStatus) => {
     if (download?.asset !== asset.id) return null;
@@ -573,6 +661,85 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
           </Table>
         )}
 
+        <Divider />
+
+        <Stack gap={6} data-accent-card>
+          <Group gap={6} align="center" wrap="nowrap">
+            <Text size="sm" fw={500}>
+              {t('settings.models.accent.title')}
+            </Text>
+            {accent?.installed && accent.variant && (
+              <Badge size="xs" variant="light" color="teal">
+                {t('settings.models.accent.installed', [
+                  accent.variant,
+                  formatSize(accent.bytes),
+                ])}
+              </Badge>
+            )}
+            {accent && !accent.installed && accent.bytes > 0 && (
+              <Text size="xs" c="dimmed">
+                {t('settings.models.accent.leftover', [formatSize(accent.bytes)])}
+              </Text>
+            )}
+          </Group>
+          <Text size="xs" c="dimmed">
+            {t('settings.models.accent.description')}
+          </Text>
+          <SegmentedControl
+            size="xs"
+            value={accent?.installed && accent.variant ? accent.variant : 'none'}
+            onChange={chooseAccent}
+            disabled={accent === null || accentBusy || download !== null}
+            data={[
+              { value: 'none', label: t('settings.models.accent.none') },
+              { value: 'int8', label: t('settings.models.accent.int8') },
+              { value: 'fp32', label: t('settings.models.accent.fp32') },
+            ]}
+          />
+          <Text size="xs" c="dimmed">
+            {t('settings.models.accent.recommended')}
+          </Text>
+          {accentDownload && (
+            <Stack gap={2}>
+              <Text size="xs" c="dimmed">
+                {t('settings.models.downloading', [
+                  accentDownload.file,
+                  Math.round(accentDownload.percent),
+                ])}
+              </Text>
+              <Progress value={accentDownload.percent} animated />
+            </Stack>
+          )}
+          {accentError && (
+            <Alert color="red" variant="light" title={t('settings.models.accent.failed.title')}>
+              <Text size="xs">{accentError}</Text>
+            </Alert>
+          )}
+          <Group gap="xs" align="center">
+            <Button
+              size="xs"
+              variant="default"
+              color="gray"
+              disabled={
+                accent === null ||
+                accentDeleting ||
+                accentBusy ||
+                download !== null ||
+                (!accent.installed && accent.bytes === 0)
+              }
+              onClick={() => setAccentDeleteOpen(true)}
+              styles={{ root: { '&:hover': { color: 'var(--mantine-color-red-6)' } } }}
+            >
+              {t('settings.models.delete_button')}
+            </Button>
+            {accent && !accent.installed && (
+              <Text size="xs" c="dimmed">
+                {t('settings.models.accent.not_installed')}
+              </Text>
+            )}
+          </Group>
+        </Stack>
+
         <Modal
           opened={deleteTarget !== null}
           onClose={() => !deleting && setDeleteTarget(null)}
@@ -595,7 +762,31 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
             </Group>
           </Stack>
         </Modal>
+
+        <Modal
+          opened={accentDeleteOpen}
+          onClose={() => !accentDeleting && setAccentDeleteOpen(false)}
+          title={t('settings.models.accent.delete_title')}
+          zIndex={500}
+        >
+          <Stack gap="sm">
+            <Text size="sm">{t('settings.models.accent.delete_message')}</Text>
+            <Group justify="flex-end">
+              <Button
+                variant="default"
+                disabled={accentDeleting}
+                onClick={() => setAccentDeleteOpen(false)}
+              >
+                {t('settings.models.cancel')}
+              </Button>
+              <Button color="red" loading={accentDeleting} onClick={removeAccent}>
+                {t('settings.models.delete_button')}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
       </Stack>
+
     </Modal>
   );
 }

@@ -3,15 +3,37 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelStatus } from '../lib/tauri';
+import type {
+  AccentStatus,
+  BundleDownloadProgressPayload,
+  BundleDownloadFinishedPayload,
+  ModelStatus,
+} from '../lib/tauri';
 
-const { getModelStatus } = vi.hoisted(() => ({
+const {
+  getModelStatus,
+  getAccentStatus,
+  installAccentComponent,
+  deleteAccentComponent,
+  eventHandlers,
+} = vi.hoisted(() => ({
   getModelStatus: vi.fn<() => Promise<ModelStatus>>(),
+  getAccentStatus: vi.fn<() => Promise<AccentStatus>>(),
+  installAccentComponent: vi.fn<(variant: string) => Promise<void>>(),
+  deleteAccentComponent: vi.fn<() => Promise<number>>(),
+  eventHandlers: {
+    bundleDownloadProgress: null as null | ((payload: BundleDownloadProgressPayload) => void),
+    bundleDownloadFinished: null as null | ((payload: BundleDownloadFinishedPayload) => void),
+  },
 }));
 
 vi.mock('../lib/tauri', () => ({
+  ACCENT_COMPONENT_ID: 'ruaccent-nn',
   commands: {
     getModelStatus,
+    getAccentStatus,
+    installAccentComponent,
+    deleteAccentComponent,
     installModelAsset: vi.fn().mockResolvedValue(undefined),
     deleteModelAsset: vi.fn().mockResolvedValue(0),
     skipModelUpdate: vi.fn().mockResolvedValue(undefined),
@@ -19,8 +41,14 @@ vi.mock('../lib/tauri', () => ({
   },
   events: {
     bundleDownloadStarted: () => Promise.resolve(() => {}),
-    bundleDownloadProgress: () => Promise.resolve(() => {}),
-    bundleDownloadFinished: () => Promise.resolve(() => {}),
+    bundleDownloadProgress: (handler: (payload: BundleDownloadProgressPayload) => void) => {
+      eventHandlers.bundleDownloadProgress = handler;
+      return Promise.resolve(() => {});
+    },
+    bundleDownloadFinished: (handler: (payload: BundleDownloadFinishedPayload) => void) => {
+      eventHandlers.bundleDownloadFinished = handler;
+      return Promise.resolve(() => {});
+    },
     voiceDownloadStarted: () => Promise.resolve(() => {}),
     voiceDownloadProgress: () => Promise.resolve(() => {}),
     voiceDownloadFinished: () => Promise.resolve(() => {}),
@@ -74,11 +102,37 @@ const status: ModelStatus = {
   ],
 };
 
+const accentMissing: AccentStatus = { installed: false, variant: null, bytes: 0 };
+const accentInt8: AccentStatus = { installed: true, variant: 'int8', bytes: 144301530 };
+
 let container: HTMLDivElement;
 let root: Root;
 
+function renderDialog() {
+  act(() => {
+    root.render(
+      <MantineProvider>
+        <ModelAssetsDialog opened onClose={() => {}} onAvailabilityChanged={() => {}} />
+      </MantineProvider>,
+    );
+  });
+}
+
+/** Accent card root: scopes queries to the component card, not the tables. */
+function accentCard(): HTMLElement {
+  const card = document.querySelector<HTMLElement>('[data-accent-card]');
+  expect(card, 'accent card rendered').toBeTruthy();
+  return card!;
+}
+
 beforeEach(() => {
   getModelStatus.mockResolvedValue(status);
+  getAccentStatus.mockReset();
+  getAccentStatus.mockResolvedValue(accentMissing);
+  installAccentComponent.mockReset();
+  installAccentComponent.mockResolvedValue(undefined);
+  deleteAccentComponent.mockReset();
+  deleteAccentComponent.mockResolvedValue(accentInt8.bytes);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -92,13 +146,7 @@ afterEach(() => {
 
 describe('ModelAssetsDialog', () => {
   it('shows the unified fields and explains the active-bundle restriction', async () => {
-    act(() => {
-      root.render(
-        <MantineProvider>
-          <ModelAssetsDialog opened onClose={() => {}} onAvailabilityChanged={() => {}} />
-        </MantineProvider>,
-      );
-    });
+    renderDialog();
 
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain('Silero (нативный)');
@@ -120,13 +168,7 @@ describe('ModelAssetsDialog', () => {
   });
 
   it('shows a visible result after checking for updates', async () => {
-    act(() => {
-      root.render(
-        <MantineProvider>
-          <ModelAssetsDialog opened onClose={() => {}} onAvailabilityChanged={() => {}} />
-        </MantineProvider>,
-      );
-    });
+    renderDialog();
 
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain('Silero (нативный)');
@@ -142,5 +184,132 @@ describe('ModelAssetsDialog', () => {
       expect(getModelStatus).toHaveBeenCalledWith(true);
       expect(document.body.textContent).toContain('Доступно обновлений: 1');
     });
+  });
+});
+
+describe('ModelAssetsDialog accent component', () => {
+  it('offers the three variants with int8 recommended on a fresh install', async () => {
+    renderDialog();
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Не установлен — ударения расставляет словарь.');
+    });
+
+    const text = accentCard().textContent ?? '';
+    expect(text).toContain('Не скачивать');
+    expect(text).toContain('int8 (~150 МБ)');
+    expect(text).toContain('fp32 (~500 МБ)');
+    expect(text).toContain('int8 — рекомендуемый вариант');
+    expect(text).toContain('Не установлен — ударения расставляет словарь.');
+    expect(getAccentStatus).toHaveBeenCalled();
+  });
+
+  it('shows the installed variant with its size and a delete action', async () => {
+    getAccentStatus.mockResolvedValue(accentInt8);
+    renderDialog();
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Установлен int8');
+    });
+
+    const text = accentCard().textContent ?? '';
+    expect(text).toContain('138 МБ');
+    const deleteButton = [...accentCard().querySelectorAll('button')].find(
+      (button) => (button.textContent ?? '').trim() === 'Удалить',
+    );
+    expect(deleteButton, 'delete action rendered').toBeTruthy();
+    expect(deleteButton!.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('reports download progress and disables the choice while it runs', async () => {
+    renderDialog();
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Не установлен');
+    });
+
+    const fp32 = accentCard().querySelector<HTMLInputElement>('input[value="fp32"]');
+    expect(fp32, 'fp32 option rendered').toBeTruthy();
+    act(() => fp32!.click());
+
+    await vi.waitFor(() => {
+      expect(installAccentComponent).toHaveBeenCalledWith('fp32');
+    });
+
+    act(() => {
+      eventHandlers.bundleDownloadProgress?.({
+        engine: 'ruaccent-nn',
+        file: 'nn_omograph/model.int8.onnx',
+        file_idx: 4,
+        total_files: 16,
+        downloaded_bytes: 50,
+        total_bytes: 100,
+      });
+    });
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain(
+        'Скачивание: nn_omograph/model.int8.onnx (28%)',
+      );
+    });
+    const fp32Input = accentCard().querySelector<HTMLInputElement>('input[value="fp32"]');
+    expect(fp32Input!.disabled, 'the three-way choice is locked while downloading').toBe(true);
+  });
+
+  it('returns to the fresh state after deleting the component', async () => {
+    getAccentStatus.mockResolvedValueOnce(accentInt8);
+    getAccentStatus.mockResolvedValue(accentMissing);
+    renderDialog();
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Установлен int8');
+    });
+
+    const deleteButton = [...accentCard().querySelectorAll('button')].find(
+      (button) => (button.textContent ?? '').trim() === 'Удалить',
+    );
+    act(() => deleteButton!.click());
+
+    const dialog = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+        (element) => (element.textContent ?? '').includes('Удалить акцентуатор?'),
+      );
+      expect(found, 'confirmation dialog rendered').toBeTruthy();
+      return found!;
+    });
+    const confirm = [...dialog.querySelectorAll('button')].find(
+      (button) => (button.textContent ?? '').trim() === 'Удалить',
+    );
+    expect(confirm, 'confirm button rendered').toBeTruthy();
+
+    await act(async () => {
+      confirm!.click();
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      expect(deleteAccentComponent).toHaveBeenCalledTimes(1);
+      expect(accentCard().textContent).toContain('Не установлен');
+      expect(accentCard().textContent).not.toContain('Установлен int8');
+    });
+  });
+
+  it('shows a localized error when the download fails', async () => {
+    installAccentComponent.mockRejectedValue({
+      type: 'internal',
+      code: 'bundle_checksum_failed',
+      params: [],
+    });
+    renderDialog();
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Не установлен');
+    });
+
+    const int8 = accentCard().querySelector<HTMLInputElement>('input[value="int8"]');
+    act(() => int8!.click());
+
+    await vi.waitFor(() => {
+      expect(accentCard().textContent).toContain('Файл модели повреждён; обновление отменено.');
+    });
+    expect(accentCard().textContent).toContain('Не удалось скачать акцентуатор');
   });
 });

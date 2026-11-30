@@ -30,6 +30,7 @@ vi.mock('@mantine/notifications', () => ({
 }));
 
 vi.mock('../lib/tauri', () => ({
+  ACCENT_COMPONENT_ID: 'ruaccent-nn',
   commands: {
     getConfig,
     getAvailableEngines,
@@ -48,6 +49,7 @@ vi.mock('../lib/tauri', () => ({
     installModelAsset: vi.fn().mockResolvedValue(undefined),
     deleteModelAsset: vi.fn().mockResolvedValue(0),
     skipModelUpdate: vi.fn().mockResolvedValue(undefined),
+    getAccentStatus: vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 }),
     clearCache: vi.fn(),
     getDictionaries: vi.fn().mockResolvedValue([]),
     saveDictionary: vi.fn().mockResolvedValue(undefined),

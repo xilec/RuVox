@@ -32,6 +32,7 @@ use crate::tts::engine::EngineKind;
 use crate::tts::model_lifecycle::{self, ModelAssetStatus, ModelState, ModelStatus};
 use crate::tts::piper::catalog;
 use crate::tts::piper::download::download_voice;
+use crate::tts::ruaccent::{self, ComponentStatus, Variant};
 use crate::tts::{
     AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine, TtsError,
     availability,
@@ -1229,6 +1230,33 @@ fn bundle_dir(state: &AppState, asset: &str) -> Option<PathBuf> {
     }
 }
 
+/// Directory of the optional RUAccent accentuation component.
+///
+/// The TeraTTS engine resolves it next to its own bundle
+/// (`<voices root>/ruaccent-nn`), so the commands derive it from the same
+/// bundle directory the engine reads instead of re-resolving the voices root.
+fn accent_root(state: &AppState) -> Option<PathBuf> {
+    state
+        .teratts_bundle_dir
+        .parent()
+        .map(|voices| voices.join(ruaccent::COMPONENT))
+}
+
+/// Rebuild the active TeraTTSv2 engine after the accentuation component
+/// changed on disk: the engine loads the component once, at construction, and
+/// would otherwise keep the previous accentuation mode until a restart.
+///
+/// A reload failure is not a command failure: the component itself is already
+/// on disk and the next engine rebuild picks it up.
+async fn reload_neural_accent(state: &AppState) {
+    if let Err(error) = state.engine_switcher.reload_teratts().await {
+        tracing::warn!(
+            %error,
+            "accent component changed but the TeraTTS engine was not reloaded"
+        );
+    }
+}
+
 fn pinned_manifest_url(asset: &str) -> Option<String> {
     match asset {
         model_lifecycle::SILERO_NATIVE => Some(format!(
@@ -1487,6 +1515,66 @@ pub async fn delete_model_asset(state: State<'_, AppState>, asset: String) -> Cm
     model_lifecycle::remove_dir(&dir)
         .await
         .map_err(CommandError::from)
+}
+
+/// Installed state of the optional RUAccent accentuation component.
+///
+/// Cheap filesystem stats only, so it is safe to call on every model-inventory
+/// and Settings open. `variant` is the variant the engine would load; a
+/// non-zero `bytes` with `installed: false` means a leftover the delete action
+/// should clean up.
+#[tauri::command]
+pub async fn get_accent_status(state: State<'_, AppState>) -> CmdResult<ComponentStatus> {
+    let root = accent_root(&state)
+        .ok_or_else(|| CommandError::internal("accent.path_unavailable", vec![]))?;
+    Ok(ruaccent::status(&root))
+}
+
+/// Download and install one accentuation variant (`int8` or `fp32`).
+///
+/// Progress and the final outcome go through the shared `bundle_download_*`
+/// events with `engine: "ruaccent-nn"`. Only one variant stays installed:
+/// switching downloads the new one first and replaces the previous only after
+/// every file verified.
+#[tauri::command]
+pub async fn install_accent_component(
+    state: State<'_, AppState>,
+    variant: String,
+) -> CmdResult<()> {
+    let variant = Variant::parse(&variant).map_err(|detail| {
+        CommandError::internal("accent.unknown_variant", vec![]).with_message(detail)
+    })?;
+    let root = accent_root(&state)
+        .ok_or_else(|| CommandError::internal("accent.path_unavailable", vec![]))?;
+    let guard = state
+        .bundle_download_lock
+        .try_lock()
+        .map_err(|_| CommandError::internal("bundle.download_in_progress", vec![]))?;
+    let emitter = Arc::clone(&state.emitter);
+    ruaccent::download(&root, variant, ruaccent::RELEASE_BASE_URL, &emitter)
+        .await
+        .map_err(bundle_install_error)?;
+    drop(guard);
+    reload_neural_accent(&state).await;
+    Ok(())
+}
+
+/// Delete the optional accentuation component (both variants and the
+/// `installed.json` record) and return the reclaimed bytes. TeraTTSv2 falls
+/// back to the dictionary; the engine is rebuilt so the fallback applies
+/// without a restart.
+#[tauri::command]
+pub async fn delete_accent_component(state: State<'_, AppState>) -> CmdResult<u64> {
+    let root = accent_root(&state)
+        .ok_or_else(|| CommandError::internal("accent.path_unavailable", vec![]))?;
+    let guard = state
+        .bundle_download_lock
+        .try_lock()
+        .map_err(|_| CommandError::internal("bundle.download_in_progress", vec![]))?;
+    let freed = ruaccent::delete(&root).await.map_err(CommandError::from)?;
+    drop(guard);
+    reload_neural_accent(&state).await;
+    Ok(freed)
 }
 
 /// Defer a specific channel version: automatic checks stop advertising it,

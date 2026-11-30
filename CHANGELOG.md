@@ -50,6 +50,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   hyphen, and such an entry is matched as a whole word: `UTF-8` → «у тэф
   восемь» wins over entries for its parts and over the built-in reading, while
   part entries keep working when no whole-word entry exists (#279).
+- **Optional neural accentuation for TeraTTSv2** — a new «Акцентуатор» card in
+  the model inventory downloads the RUAccent component (int8 ~150 MB, the
+  recommended default, or fp32 ~500 MB) into `voices/ruaccent-nn/`, shows the
+  installed variant and frees it again on delete; without it the dictionary
+  keeps placing stress.
 
 ### Changed
 - **Compact queue cards** — `pending`/`processing` entries drop the duplicate

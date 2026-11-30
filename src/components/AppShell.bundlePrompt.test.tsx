@@ -186,6 +186,7 @@ describe('first-run bundle prompt', () => {
     commands.getConfig = vi.fn().mockResolvedValue(CONFIG);
     commands.getEntries = vi.fn().mockResolvedValue([]);
     commands.getAvailableEngines = vi.fn().mockResolvedValue(availability());
+    commands.getAccentStatus = vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 });
     commands.updateConfig = mocks.updateConfig.mockResolvedValue(undefined);
     commands.downloadTerattsBundle = mocks.downloadTerattsBundle.mockResolvedValue(undefined);
     commands.downloadSileroNativeBundle = mocks.downloadSileroNativeBundle.mockResolvedValue(

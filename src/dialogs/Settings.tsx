@@ -48,6 +48,7 @@ import {
   sectionForField,
   sectionHasMatches,
   SETTINGS_SECTIONS,
+  type AccentMode,
   type SettingsFormValues,
   type SettingsRowId,
   type SettingsSectionId,
@@ -308,6 +309,10 @@ export function SettingsModal({
   /** Voice ids shipped by the installed TeraTTS bundle; ids are the model's
    *  own names, so the id is also the label. */
   const [terattsVoices, setTerattsVoices] = useState<readonly string[]>([]);
+  /** Accentuation mode shown next to the engine selector: the optional
+   *  neural component when installed, the dictionary otherwise. Null until
+   *  the first probe lands. */
+  const [accentMode, setAccentMode] = useState<AccentMode | null>(null);
   const refreshAvailability = useCallback(() => {
     commands
       .getAvailableEngines()
@@ -317,6 +322,10 @@ export function SettingsModal({
       })
       .catch(() => {});
     commands.getTerattsVoices().then(setTerattsVoices).catch(() => {});
+    commands
+      .getAccentStatus()
+      .then((status) => setAccentMode(status.installed ? 'neural' : 'dictionary'))
+      .catch(() => setAccentMode(null));
   }, []);
   // Whether the user touched the sample-rate selector in this dialog
   // session. The config default is 24000 (the native engine's own default);
@@ -831,6 +840,7 @@ export function SettingsModal({
                     form={form}
                     availability={availability}
                     availabilityProbed={availabilityProbed}
+                    accentMode={accentMode}
                     coercedAlert={coercedAlert}
                     engineOptions={engineOptions}
                     piperVoiceOptions={piperVoiceOptions}

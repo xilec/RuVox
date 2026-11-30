@@ -330,6 +330,36 @@ export const en: Record<MessageKey, string> = {
   'settings.models.delete_title': 'Delete model?',
   'settings.models.delete_message': 'Delete "{0}" from disk?',
   'settings.models.cancel': 'Cancel',
+  'settings.models.accent.title': 'Accent component',
+  'settings.models.accent.description':
+    'Neural stress placement for TeraTTSv2: it reads the context — "за́мок" vs "замо́к", "го́да" vs "года́" — and restores "ё". Without the component the dictionary is used: one stress per word.',
+  'settings.models.accent.recommended':
+    'int8 is the recommended variant: about 150 MB and barely behind fp32 (~500 MB).',
+  'settings.models.accent.none': 'Do not download',
+  'settings.models.accent.int8': 'int8 (~150 MB)',
+  'settings.models.accent.fp32': 'fp32 (~500 MB)',
+  'settings.models.accent.installed': 'Installed {0} · {1}',
+  'settings.models.accent.leftover': 'Occupies {0}; delete it to free the space.',
+  'settings.models.accent.not_installed': 'Not installed — the dictionary places the stress.',
+  'settings.models.accent.failed.title': 'Failed to download the accent component',
+  'settings.models.accent.installed.title': 'Accent component installed',
+  'settings.models.accent.installed.message':
+    'TeraTTSv2 now places stress from the context.',
+  'settings.models.accent.delete_title': 'Delete the accent component?',
+  'settings.models.accent.delete_message':
+    'Delete the neural stress models from disk? TeraTTSv2 will use the dictionary again.',
+  'settings.models.accent.deleted.title': 'Accent component deleted',
+  'settings.models.accent.deleted.message':
+    'Reclaimed {0}. The dictionary places the stress again.',
+  'settings.models.accent.delete_failed.title': 'Failed to delete the accent component',
+  'settings.accent.label': 'Accentuation',
+  'settings.accent.neural': 'neural network',
+  'settings.accent.dictionary': 'dictionary',
+  'settings.accent.probing': 'checking…',
+  'settings.accent.description':
+    'For TeraTTSv2: the neural network places stress from the context, the dictionary knows one stress per word. The component is downloaded in "Models and voices".',
+  'errors.accent.unknown_variant': 'Unknown accent component variant.',
+  'errors.accent.path_unavailable': 'Could not resolve the accent component directory.',
   'settings.piper_voice.label': 'Piper voice',
   'settings.piper_voice.description':
     'Missing voices download from "Models and voices", or automatically on synthesis.',
