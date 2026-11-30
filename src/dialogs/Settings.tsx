@@ -325,7 +325,9 @@ export function SettingsModal({
     commands
       .getAccentStatus()
       .then((status) => setAccentMode(status.installed ? 'neural' : 'dictionary'))
-      .catch(() => setAccentMode(null));
+      // A failed probe means the engine keeps the dictionary, so show that
+      // mode instead of leaving the row on «проверяю…» forever.
+      .catch(() => setAccentMode('dictionary'));
   }, []);
   // Whether the user touched the sample-rate selector in this dialog
   // session. The config default is 24000 (the native engine's own default);
