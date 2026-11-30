@@ -159,7 +159,14 @@ impl StorageService {
         Ok(())
     }
 
+    /// Message shown on entries whose synthesis died with the process.
+    const INTERRUPTED_MESSAGE: &str = "Синтез прерван при закрытии приложения";
+
     /// Returns true when the entry was modified (status fixed).
+    /// A queued or running entry with no usable recording has no runner after
+    /// a restart: the synthesis task lived only in the process that died. It
+    /// becomes `error` with an explicit message instead of promising work in
+    /// «В очереди» forever; the user can regenerate it.
     fn validate_entry_status(&self, entry: &mut TextEntry) -> bool {
         if let Some(ref audio_filename) = entry.audio_path.clone() {
             let audio_path = self.audio_dir.join(audio_filename);
@@ -175,6 +182,11 @@ impl StorageService {
                 entry.duration_sec = None;
                 entry.audio_generated_at = None;
                 entry.generation = None;
+                if matches!(entry.status, EntryStatus::Pending | EntryStatus::Processing) {
+                    entry.status = EntryStatus::Error;
+                    entry.error_message = Some(Self::INTERRUPTED_MESSAGE.to_string());
+                    return true;
+                }
                 if entry.status == EntryStatus::Ready {
                     entry.status = EntryStatus::Pending;
                     return true;
@@ -182,9 +194,11 @@ impl StorageService {
             }
         } else {
             match entry.status {
-                // Was synthesising when the process died — reset.
-                EntryStatus::Processing => {
-                    entry.status = EntryStatus::Pending;
+                // No synthesis task survives a restart; do not leave the card
+                // waiting for a runner that no longer exists.
+                EntryStatus::Pending | EntryStatus::Processing => {
+                    entry.status = EntryStatus::Error;
+                    entry.error_message = Some(Self::INTERRUPTED_MESSAGE.to_string());
                     return true;
                 }
                 // Ready but no audio_path — inconsistent state, reset.
@@ -881,6 +895,45 @@ mod tests {
         assert_eq!(all[0].status, EntryStatus::Pending);
     }
 
+    /// Entries left without a runner by a restart become `error` with an
+    /// explicit message. Both lifecycle states that can appear in a persisted
+    /// history are covered, and the message survives the immediate re-save.
+    #[test]
+    fn interrupted_entries_become_errors_on_load() {
+        for (index, status) in ["pending", "processing"].into_iter().enumerate() {
+            let dir = TempDir::new().unwrap();
+            let cache = dir.path().to_path_buf();
+            fs::create_dir_all(cache.join("audio")).unwrap();
+            let id = format!("00000000-0000-0000-0000-{:012}", index + 1);
+            let history = format!(
+                r#"{{
+                    "version": 1,
+                    "entries": [
+                        {{
+                            "id": "{id}",
+                            "original_text": "interrupted",
+                            "status": "{status}",
+                            "created_at": "2025-01-01T00:00:00.000000"
+                        }}
+                    ]
+                }}"#
+            );
+            fs::write(cache.join("history.json"), history).unwrap();
+
+            let svc = StorageService::with_cache_dir(cache.clone()).unwrap();
+            let entries = svc.get_all_entries();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].status, EntryStatus::Error, "from {status}");
+            assert_eq!(
+                entries[0].error_message.as_deref(),
+                Some(StorageService::INTERRUPTED_MESSAGE)
+            );
+            // The fix is persisted, so a second restart sees the same state.
+            let raw = fs::read_to_string(cache.join("history.json")).unwrap();
+            assert!(raw.contains(StorageService::INTERRUPTED_MESSAGE));
+        }
+    }
+
     #[test]
     fn validate_statuses_resets_missing_audio() {
         let dir = TempDir::new().unwrap();
@@ -1384,9 +1437,10 @@ mod tests {
     }
 
     /// An entry stuck in `processing` (the process died mid-synthesis) must
-    /// be reset to `pending` on load, and the corrected history re-persisted.
+    /// become `error` on load with an explicit message: no runner survives
+    /// the restart, and the corrected history is re-persisted.
     #[test]
-    fn interrupted_synthesis_resets_to_pending() {
+    fn interrupted_synthesis_becomes_error() {
         let dir = TempDir::new().unwrap();
         let cache = dir.path().to_path_buf();
         write_history(
@@ -1401,12 +1455,17 @@ mod tests {
 
         let svc = StorageService::with_cache_dir(cache.clone()).unwrap();
         let id: Uuid = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-        assert_eq!(svc.get_entry(&id).unwrap().status, EntryStatus::Pending);
+        let entry = svc.get_entry(&id).unwrap();
+        assert_eq!(entry.status, EntryStatus::Error);
+        assert_eq!(
+            entry.error_message.as_deref(),
+            Some(StorageService::INTERRUPTED_MESSAGE)
+        );
 
         // The fix must be persisted back to disk.
         let raw = fs::read_to_string(cache.join("history.json")).unwrap();
         let persisted: HistoryFile = serde_json::from_str(&raw).unwrap();
-        assert_eq!(persisted.entries[0].status, EntryStatus::Pending);
+        assert_eq!(persisted.entries[0].status, EntryStatus::Error);
     }
 
     /// A history file with a newer schema version is loaded anyway (the
@@ -1429,7 +1488,7 @@ mod tests {
         let all = svc.get_all_entries();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].original_text, "from the future");
-        assert_eq!(all[0].status, EntryStatus::Pending);
+        assert_eq!(all[0].status, EntryStatus::Error);
     }
 
     /// Cyrillic text must be written verbatim: UTF-8, no `\uXXXX` escapes,
