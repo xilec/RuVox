@@ -122,9 +122,10 @@ when the stored value is `null` — as a single line with an ellipsis when it
 does not fit, and the full title in the native tooltip; the 60-character
 preview of `original_text` SHALL NOT be used as the card identity anymore. The
 card SHALL show a color-coded status badge with a Russian label only for
-terminal statuses (`Готово` / `Играет` / `Ошибка` / `Отменено`), and the
-duration formatted as `M:SS` once `duration_sec` is available. A `pending` or
-`processing` card SHALL omit the badge: its stage line already states the
+`Готово` / `Играет` / `Отменено`, and the duration formatted as `M:SS` once
+`duration_sec` is available. A `pending` or `processing` card SHALL omit the
+badge: its stage line already states the status. An `error` card SHALL omit
+the badge: its red treatment and localized failure text already state the
 status. The list SHALL update live from `entry_updated` and `entry_removed`
 events without a full reload. When the queue is empty the system SHALL show
 the hint "Скопируйте текст и нажмите Add".
@@ -183,12 +184,19 @@ restart.
 - WHEN their cards are rendered
 - THEN neither card shows a status badge, and the stage line carries the status
 
+#### Scenario: Error card omits the status badge
+
+- GIVEN an entry whose synthesis failed and whose card shows the failure text
+- WHEN its card is rendered
+- THEN the card is red, shows the localized failure reason and no status badge
+
 #### Scenario: Terminal status removes the progress line
 
 - GIVEN a card showing the elapsed time for a `processing` entry
 - WHEN `entry_updated` reports `ready`, `error` or `cancelled` for that entry
-- THEN the progress line and the elapsed-time text disappear, a status badge
-  appears and the one-second interval stops
+- THEN the progress line and the elapsed-time text disappear and the
+  one-second interval stops; `Готово` and `Отменено` cards gain a badge, an
+  `error` card does not
 
 #### Scenario: Restart restarts the elapsed time
 

@@ -179,10 +179,18 @@ describe('QueueList synthesis progress', () => {
     },
   );
 
+  it('omits the status badge on an error card', async () => {
+    await renderWithEntries([
+      makeEntry('error', { error_message: 'модель не загружена' }),
+    ]);
+
+    expect(statusBadge()).toBeNull();
+    expect(row().textContent).toContain('Ошибка синтеза: модель не загружена');
+  });
+
   it.each([
     ['ready', 'Готово'],
     ['playing', 'Играет'],
-    ['error', 'Ошибка'],
     ['cancelled', 'Отменено'],
   ] as const)('keeps the status badge on a %s card', async (status, label) => {
     await renderWithEntries([makeEntry(status)]);
