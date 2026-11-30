@@ -181,7 +181,7 @@ pub static IT_TERMS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| {
     m.insert("ten", "тен");
     m.insert("test", "тест");
     m.insert("web", "веб");
-    m.insert("world", "ворлд");
+    m.insert("world", "уорлд");
     // Same guard, for the one pruned semantic word that is vowel-poor enough
     // for the all-caps rule to spell it: "STRING" must not become "эс ти ар
     // ай эн джи". The reading is the transliteration, not a translation.
@@ -325,6 +325,85 @@ pub static ENGLISH_WORDS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(
     // Everyday homographs of the rules
     m.insert("office", "офис");
     m.insert("session", "сэшон");
+    // Places, infrastructure and prose words whose rule reading is wrong.
+    // Collected while reviewing the "Africa" article narration (see the
+    // project memory); the rules read Cairo as "кэйро" and bucket as "букет".
+    m.insert("access", "эксэс");
+    m.insert("accra", "аккра");
+    m.insert("alexandria", "александрия");
+    m.insert("algiers", "алжир");
+    m.insert("article", "артикл");
+    m.insert("authority", "оторити");
+    m.insert("bank", "бэнк");
+    m.insert("basemaps", "бейсмапс");
+    m.insert("bucket", "бакет");
+    m.insert("bulawayo", "булавайо");
+    m.insert("cairo", "каир");
+    m.insert("casablanca", "касабланка");
+    m.insert("chinese", "чайниз");
+    m.insert("college", "колледж");
+    m.insert("commission", "комишн");
+    m.insert("corporation", "корпорейшн");
+    m.insert("dam", "дэм");
+    m.insert("dams", "дэмз");
+    m.insert("djibouti", "джибути");
+    m.insert("early", "ёрли");
+    m.insert("earth", "ёрс");
+    m.insert("economy", "икономи");
+    m.insert("electric", "электрик");
+    m.insert("electricity", "электрисити");
+    m.insert("electrification", "электрификейшн");
+    m.insert("elizabeth", "элизабет");
+    m.insert("encyclopaedia", "инсайклопедия");
+    m.insert("engineering", "энджиниэринг");
+    m.insert("escom", "эском");
+    m.insert("eskom", "эском");
+    m.insert("exchange", "иксчейндж");
+    m.insert("falls", "фолз");
+    m.insert("gombe", "гомбе");
+    m.insert("government", "гавернмент");
+    m.insert("graaff", "грааф");
+    m.insert("historical", "хисторикл");
+    m.insert("johannesburg", "йоханнесбург");
+    m.insert("kabete", "кабете");
+    m.insert("kainji", "каинджи");
+    m.insert("kenya", "кения");
+    m.insert("kenyan", "кенийский");
+    m.insert("khartoum", "хартум");
+    m.insert("kikuyu", "кикую");
+    m.insert("learning", "лёрнинг");
+    m.insert("lighting", "лайтинг");
+    m.insert("loanda", "луанда");
+    m.insert("machine", "машин");
+    m.insert("mombasa", "момбаса");
+    m.insert("multiple", "малтипл");
+    m.insert("nairobi", "найроби");
+    m.insert("natural", "нэчерал");
+    m.insert("niger", "нигер");
+    m.insert("nigeria", "нигерия");
+    m.insert("nigerian", "нигерийский");
+    m.insert("officer", "офисер");
+    m.insert("oran", "оран");
+    m.insert("population", "попьюлейшн");
+    m.insert("populations", "попьюлейшнс");
+    m.insert("power", "пауэр");
+    m.insert("pretoria", "претория");
+    m.insert("science", "сайенс");
+    m.insert("scientific", "сайентифик");
+    m.insert("segregation", "сегрегейшн");
+    m.insert("society", "сосайети");
+    m.insert("station", "стэйшн");
+    m.insert("supply", "саплай");
+    m.insert("sustainable", "састейнэбл");
+    m.insert("tanganyika", "танганьика");
+    m.insert("tangier", "тангер");
+    m.insert("telephone", "телефон");
+    m.insert("town", "таун");
+    m.insert("transportation", "транспортейшн");
+    m.insert("unicef", "юнисеф");
+    m.insert("water", "уотер");
+    m.insert("works", "уоркс");
+    m.insert("years", "йирс");
     m
 });
 
@@ -535,6 +614,19 @@ fn transliterate_word(word: &str) -> String {
         if rest.starts_with("ph") {
             out.push('ф');
             i += 2;
+            continue;
+        }
+        if rest.starts_with("eigh") {
+            // `eigh` is /eɪ/: "eight", "weigh". Checked before `igh` so the
+            // silent `gh` does not turn the leading `e` into a vowel of its own.
+            out.push_str("эй");
+            i += 4;
+            continue;
+        }
+        if rest.starts_with("igh") {
+            // Silent `gh` after a long `i`: "light" is /laɪt/, not "лигт".
+            out.push_str("ай");
+            i += 3;
             continue;
         }
         if rest.starts_with("wh") {
@@ -969,6 +1061,20 @@ mod tests {
     #[test_case("view" => "вью"; "view")]
     #[test_case("force" => "форс"; "force")]
     #[test_case("forge" => "фордж"; "forge")]
+    #[test_case("bucket" => "бакет"; "bucket")]
+    #[test_case("cairo" => "каир"; "cairo")]
+    #[test_case("nairobi" => "найроби"; "nairobi")]
+    #[test_case("science" => "сайенс"; "science")]
+    #[test_case("light" => "лайт"; "light")]
+    #[test_case("high" => "хай"; "high")]
+    #[test_case("eight" => "эйт"; "eight")]
+    #[test_case("eighty" => "эйти"; "eighty")]
+    #[test_case("lighting" => "лайтинг"; "lighting")]
+    #[test_case("nigeria" => "нигерия"; "nigeria")]
+    #[test_case("historical" => "хисторикл"; "historical")]
+    #[test_case("nigerian" => "нигерийский"; "nigerian")]
+    #[test_case("kenyan" => "кенийский"; "kenyan")]
+    #[test_case("world" => "уорлд"; "world")]
     fn everyday_english_words(word: &str) -> String {
         normalizer().normalize(word, false)
     }

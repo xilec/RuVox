@@ -610,7 +610,7 @@ mod tests {
 
     // ── TestCodeBlockFullMode (3 cases) ────────────────────────────────
 
-    #[test_case("def hello():\n    print('world')", Some("python") => "деф хеллоу открывающая скобка закрывающая скобка двоеточие принт открывающая скобка ворлд закрывающая скобка"; "python_def_hello")]
+    #[test_case("def hello():\n    print('world')", Some("python") => "деф хеллоу открывающая скобка закрывающая скобка двоеточие принт открывающая скобка уорлд закрывающая скобка"; "python_def_hello")]
     #[test_case("const x = 42;", Some("javascript") => "конст икс равно сорок два точка с запятой"; "js_const_x")]
     #[test_case("getUserData(userId)", None => "гет юзер дата открывающая скобка юзер ай ди закрывающая скобка"; "function_call")]
     fn full_mode(code: &str, language: Option<&str>) -> String {
@@ -701,7 +701,7 @@ mod tests {
         let mut tracked = TrackedText::new(text);
         let h = CodeBlockHandler::with_mode(CodeBlockMode::Full);
         h.process(&mut tracked, &no_dict(), false, Reading::Narrate);
-        let reading = "принт открывающая скобка ворлд закрывающая скобка";
+        let reading = "принт открывающая скобка уорлд закрывающая скобка";
         assert_eq!(tracked.text(), format!("{reading}\n{reading}"));
     }
 
