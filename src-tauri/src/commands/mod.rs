@@ -34,8 +34,8 @@ use crate::tts::piper::catalog;
 use crate::tts::piper::download::download_voice;
 use crate::tts::ruaccent::{self, ComponentStatus, Variant};
 use crate::tts::{
-    AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine, TtsError,
-    availability,
+    AudioOutcome, AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine,
+    TtsError, availability,
 };
 use tts_contract::{Stress, TextProfile};
 
@@ -452,19 +452,23 @@ const PREVIEW_MAX_WAV_BYTES: usize = 8 * 1024 * 1024;
 /// path (see [`PreviewWav`]), so nothing legitimate lives this long.
 pub(crate) const PREVIEW_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-/// Owns one preview WAV and deletes it when it goes out of scope, i.e. on
-/// every exit path of [`preview_pronunciation`]: a successful read, an engine
-/// error, a read failure, an aborted task. `tokio::fs` is unusable from
-/// `Drop`, so the removal is a best-effort blocking call on a small
-/// cache-disk file.
-struct PreviewWav(PathBuf);
+/// Owns every file a preview synthesis can leave behind and deletes them
+/// when it goes out of scope, i.e. on every exit path of
+/// [`preview_pronunciation`]: a successful read, an engine error, a read
+/// failure, an aborted task. TeraTTS encodes while it synthesizes, so its
+/// Opus part is staged next to the WAV and must be dropped with it.
+/// `tokio::fs` is unusable from `Drop`, so removal is a best-effort blocking
+/// call on a couple of small cache-disk files.
+struct PreviewWav(Vec<PathBuf>);
 
 impl Drop for PreviewWav {
     fn drop(&mut self) {
-        match std::fs::remove_file(&self.0) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => warn!("failed to remove preview wav {}: {e}", self.0.display()),
+        for path in &self.0 {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => warn!("failed to remove preview file {}: {e}", path.display()),
+            }
         }
     }
 }
@@ -617,9 +621,12 @@ pub async fn preview_pronunciation(
         CommandError::internal("preview.dir_create_failed", vec![]).with_message(e.to_string())
     })?;
     let out_path = preview_dir.join(format!("{}.wav", uuid::Uuid::new_v4()));
-    // Deletes the WAV on every exit path below: an engine error, a read
-    // failure, an early return.
-    let _wav = PreviewWav(out_path.clone());
+    // Deletes the WAV and any engine-staged Opus part on every exit path
+    // below: an engine error, a read failure, an early return.
+    let _preview_files = PreviewWav(vec![
+        out_path.clone(),
+        crate::audio::opus_part_path_for(&out_path),
+    ]);
 
     // Final check right before the engine call. Holding `preview_lock`
     // already makes the first check final (the queue sets the marker only

@@ -57,6 +57,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
+- **TeraTTSv2 encodes while it synthesizes** — the engine feeds a single
+  Opus encoder through a bounded queue instead of buffering the whole
+  recording and encoding it afterwards, so encoding no longer adds a second
+  full-length wait after synthesis; the recording is still published
+  atomically, word timestamps are unchanged, and an encode failure keeps the
+  staged WAV as before.
 - **Compact queue cards** — `pending`/`processing` entries drop the duplicate
   badge; failed cards keep the compact failure block with a generic message.
 - **English constructs are spelled in English on the native route** — a number

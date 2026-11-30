@@ -29,6 +29,7 @@ pub use supervisor::TtsSupervisor;
 pub use switcher::{EngineDirs, EngineSwitcher};
 pub use teratts::TeraTtsEngine;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -218,11 +219,27 @@ pub struct WordTimestamp {
     pub original_pos: (usize, usize),
 }
 
+/// What the engine left at the staged WAV path, and how the command must
+/// publish it. Engines that write only a WAV use the default (`NeedsEncode`);
+/// an engine that encoded the audio while synthesizing reports `Encoded` with
+/// the path of its complete `.opus.part`, or `WavFallback` when its encode
+/// failed and the staged WAV is the recording.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioOutcome {
+    #[default]
+    NeedsEncode,
+    Encoded(PathBuf),
+    WavFallback,
+}
+
 /// Structured output of a successful synthesize call.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct SynthesizeOutput {
     pub timestamps: Vec<WordTimestamp>,
     pub duration_sec: f64,
+    #[serde(default)]
+    pub audio: AudioOutcome,
 }
 
 // ---------------------------------------------------------------------------

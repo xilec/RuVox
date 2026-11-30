@@ -291,6 +291,7 @@ impl TtsEngine for SileroNativeEngine {
         Ok(SynthesizeOutput {
             timestamps,
             duration_sec: result.duration_sec as f64,
+            ..Default::default()
         })
     }
 

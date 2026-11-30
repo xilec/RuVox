@@ -409,6 +409,7 @@ impl TtsEngine for PiperEngine {
         Ok(SynthesizeOutput {
             timestamps,
             duration_sec,
+            ..Default::default()
         })
     }
 
