@@ -79,6 +79,7 @@ export const ru = {
   'queue.synthesis.cancel': 'Отменить',
   'queue.synthesis.cancel_aria': 'Отменить синтез: {0}',
   'queue.error.synthesis_failed': 'Ошибка синтеза: {0}',
+  'queue.error.unspecified': 'Ошибка синтеза',
   'queue.error.retry': 'Повторить',
   'queue.error.show_full': 'Показать полностью',
   'queue.error.collapse': 'Свернуть',

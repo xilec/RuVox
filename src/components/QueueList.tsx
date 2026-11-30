@@ -25,12 +25,12 @@ import { STATUS_KEY, statusBadgeColor } from '../lib/entryStatus';
 import { IconPlay, IconLocate } from './icons';
 import classes from './QueueList.module.css';
 
-/** Which failure treatment a card needs, if any: a hard `error`, or a
- * playable entry whose last regeneration failed (old audio kept) — the
- * backend stores both in `error_message`. */
+/** Which failure treatment a card needs, if any: a hard `error` (even when
+ * the stored reason is missing), or a playable entry whose last regeneration
+ * failed (old audio kept) — the backend stores both in `error_message`. */
 function failureTone(entry: TextEntry): 'error' | 'warning' | null {
-  if (entry.error_message === null) return null;
   if (entry.status === 'error') return 'error';
+  if (entry.error_message === null) return null;
   if (entry.status === 'ready' || entry.status === 'playing') return 'warning';
   return null;
 }
@@ -278,13 +278,12 @@ function QueueItem({
   // the shared derived fallback, one line with an ellipsis, full text in the
   // native tooltip. The old 60-character preview of `original_text` is gone.
   const titleLabel = entryDisplayTitle(entry);
-  // Reason-less errors have no failure block, so their badge stays the only
-  // status cue; other failures are named by the red block instead.
+  // Only these statuses carry a badge on the card: active entries have the
+  // stage line and failures have the red failure block with its reason.
   const showStatusBadge =
     entry.status === 'ready' ||
     entry.status === 'playing' ||
-    entry.status === 'cancelled' ||
-    (entry.status === 'error' && entry.error_message === null);
+    entry.status === 'cancelled';
   const canPlay = entry.status === 'ready' || entry.status === 'playing';
   const tone = failureTone(entry);
   const itemClass = [
@@ -331,14 +330,18 @@ function QueueItem({
             cancelBusy={cancelBusy}
             onCancelSynthesis={onCancelSynthesis}
           />
-          {entry.error_message !== null && tone !== null && (
+          {tone !== null && (
             <FailureNote
               tone={tone}
-              errorMessage={entry.error_message}
+              errorMessage={entry.error_message ?? ''}
               message={
                 tone === 'error'
-                  ? tt('queue.error.synthesis_failed', [entry.error_message])
-                  : tt('queue.error.regeneration_failed', [entry.error_message])
+                  ? entry.error_message === null
+                    ? tt('queue.error.unspecified')
+                    : tt('queue.error.synthesis_failed', [entry.error_message])
+                  : tt('queue.error.regeneration_failed', [
+                      entry.error_message ?? '',
+                    ])
               }
               hint={
                 tone === 'warning'

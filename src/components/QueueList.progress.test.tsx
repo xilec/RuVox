@@ -188,12 +188,15 @@ describe('QueueList synthesis progress', () => {
     expect(row().textContent).toContain('Ошибка синтеза: модель не загружена');
   });
 
-  it('keeps the badge on an error card without a stored reason', async () => {
+  it('shows a generic failure message on an error card without a stored reason', async () => {
     await renderWithEntries([makeEntry('error')]);
 
-    expect(statusBadge()?.textContent).toBe('Ошибка');
+    expect(statusBadge()).toBeNull();
+    expect(row().textContent).toContain('Ошибка синтеза');
     expect(row().textContent).not.toContain('Ошибка синтеза:');
+    expect(row().textContent).toContain('Повторить');
   });
+
 
   it.each([
     ['ready', 'Готово'],

@@ -72,6 +72,7 @@ export const en: Record<MessageKey, string> = {
   'queue.notify.regenerate_failed': 'Failed to start regeneration: {0}',
   'queue.notify.cancelled.title': 'Synthesis cancelled',
   'queue.error.synthesis_failed': 'Synthesis failed: {0}',
+  'queue.error.unspecified': 'Synthesis failed',
   'queue.error.retry': 'Retry',
   'queue.error.show_full': 'Show full message',
   'queue.error.collapse': 'Collapse',
