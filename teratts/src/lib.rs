@@ -8,7 +8,7 @@
 //!
 //! Behavior is specified in `openspec/specs/teratts-engine/`.
 
-pub mod accent;
+pub(crate) mod accent;
 pub mod bundle;
 pub mod chunk;
 pub mod engine;

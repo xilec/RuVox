@@ -902,8 +902,13 @@ fn load_json_gz<T: DeserializeOwned>(path: &Path) -> Result<T> {
 
 /// Open one ONNX graph.
 fn open_session(path: &Path) -> Result<Session> {
+    // The accent pass is sequential and runs on the synthesis path, so one
+    // intra-op thread per session avoids oversubscribing the core budget the
+    // synthesis lanes already manage (`default_threads`).
     Session::builder()
         .map_err(|e| synthesis_error(format!("session builder: {e}")))?
+        .with_intra_threads(1)
+        .map_err(|e| synthesis_error(format!("with_intra_threads(1): {e}")))?
         .commit_from_file(path)
         .map_err(|e| synthesis_error(format!("cannot open {}: {e}", path.display())))
 }
