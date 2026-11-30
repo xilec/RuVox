@@ -167,6 +167,12 @@ full neural mode resolves (`замок`) SHALL remain unresolved; this limitatio
 SHALL be documented. English segments SHALL bypass accentuation entirely: the
 English frontend SHALL NOT add or remove stress marks.
 
+Because RUAccent stores one accent per word form, the dictionary cannot
+distinguish the genitive of a year («го́да», «1914 года», «с прошлого года»)
+from the colloquial plural («года́»). The adapter SHALL correct this one form
+after the dictionary step: the word «года» SHALL be accentuated as «г+ода»,
+preserving the source casing, regardless of the dictionary entry.
+
 #### Scenario: A dictionary word receives stress
 
 - GIVEN the word "молоко" present in `accents.json.gz`
@@ -196,6 +202,12 @@ English frontend SHALL NOT add or remove stress marks.
 - GIVEN an English segment "Kubernetes cluster"
 - WHEN the adapter prepares it
 - THEN the text is unchanged and contains no `+` marks
+
+#### Scenario: The year genitive «года» is stressed on the o
+
+- GIVEN `accents.json.gz` carries «года» → «год+а» (the colloquial plural)
+- WHEN the adapter accentuates the word "года"
+- THEN the output is «г+ода», not the dictionary's «год+а»
 
 ### Requirement: Unsupported-codepoint gate
 

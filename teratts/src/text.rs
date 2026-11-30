@@ -73,6 +73,15 @@ impl Accentizer {
             None => word.to_string(),
         };
         let normalized_lower = normalized.to_lowercase();
+        // RUAccent stores one accent per word form, and its «года» entry is
+        // the colloquial plural («года́»). Prose almost always uses the
+        // genitive of a year («го́да»), so the whole form is corrected here.
+        if normalized_lower == "года" {
+            return match word.chars().next() {
+                Some(first) if first.is_uppercase() => "Г+ода".to_string(),
+                _ => "г+ода".to_string(),
+            };
+        }
         let Some(accented) = self.accents.get(&normalized_lower) else {
             return normalized;
         };
@@ -275,7 +284,12 @@ mod tests {
     fn accentizer(dir: &Path) -> Accentizer {
         write_dict(
             &dir.join("accents.json.gz"),
-            &[("молоко", "молок+о"), ("привет", "прив+ет"), ("о", "+о")],
+            &[
+                ("молоко", "молок+о"),
+                ("привет", "прив+ет"),
+                ("о", "+о"),
+                ("года", "год+а"),
+            ],
         );
         write_dict(
             &dir.join("yo_words.json.gz"),
@@ -354,6 +368,13 @@ mod tests {
         let prepared =
             prepare("молоко", &accentizer(tmp.path()), &indexer(), Language::Ru).unwrap();
         assert_eq!(prepared.text, "<ru>молок+о</ru>");
+    }
+
+    #[test]
+    fn year_genitive_is_stressed_on_the_o() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prepared = prepare("года", &accentizer(tmp.path()), &indexer(), Language::Ru).unwrap();
+        assert_eq!(prepared.text, "<ru>г+ода</ru>");
     }
 
     #[test]
