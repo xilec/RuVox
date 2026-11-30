@@ -888,9 +888,9 @@ mod tests {
         percent_decode(input, plus_as_space)
     }
 
-    #[test_case("https://example.com/hello%20world" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш хеллоу ворлд"; "encoded_space_in_path")]
+    #[test_case("https://example.com/hello%20world" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш хеллоу уорлд"; "encoded_space_in_path")]
     #[test_case("https://example.com/%D1%84%D0%B0%D0%B9%D0%BB" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш файл"; "encoded_cyrillic_name")]
-    #[test_case("https://example.com/search?q=hello+world" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш сирч вопросительный знак к равно хеллоу ворлд"; "plus_in_query_is_space")]
+    #[test_case("https://example.com/search?q=hello+world" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш сирч вопросительный знак к равно хеллоу уорлд"; "plus_in_query_is_space")]
     #[test_case("https://example.com/a+b" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш а плюс б"; "plus_in_path_is_word")]
     #[test_case("https://example.com/100%25done%2" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш сто процент дан процент два"; "encoded_percent_and_truncated")]
     #[test_case("https://example.com/x%2Fy" => "эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком слэш кс слэш и"; "decoded_slash_is_not_path_separator")]

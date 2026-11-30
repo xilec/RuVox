@@ -53,6 +53,13 @@ static AS_WORD: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(||
         ("head", "хээд"),
         ("view", "вью"),
         ("turn", "тёрн"),
+        ("dam", "дэм"),
+        ("bank", "бэнк"),
+        ("dams", "дэмз"),
+        ("falls", "фолз"),
+        ("oran", "оран"),
+        ("town", "таун"),
+        ("works", "уоркс"),
     ]
     .into_iter()
     .collect()

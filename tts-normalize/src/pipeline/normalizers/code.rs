@@ -407,7 +407,7 @@ impl CodeIdentifierNormalizer {
         code_words.insert("json", "джейсон");
         // Common words
         code_words.insert("hello", "хеллоу");
-        code_words.insert("world", "ворлд");
+        code_words.insert("world", "уорлд");
         code_words.insert("plus", "плас");
         code_words.insert("foo", "фу");
         code_words.insert("bar", "бар");
@@ -764,7 +764,7 @@ mod tests {
     // --- CamelCase / PascalCase (normalize_camel_case) ---
 
     #[test_case("getUserData" => "гет юзер дата"; "get_user_data")]
-    #[test_case("helloWorld" => "хеллоу ворлд"; "hello_world")]
+    #[test_case("helloWorld" => "хеллоу уорлд"; "hello_world")]
     #[test_case("imageUrl" => "имидж ю ар эл"; "image_url")]
     #[test_case("nodeId" => "нод ай ди"; "node_id")]
     #[test_case("myVariable" => "май вэриабл"; "my_variable")]
