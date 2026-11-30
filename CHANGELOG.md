@@ -7,6 +7,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Added
+- **Stage and remaining time on the queue card** — a processing card now names
+  the stage that is running («Синтез…» while the engine produces audio,
+  «Сохранение…» while the Opus encode runs) and, once the backend has measured
+  the stage, appends «осталось ~N мин»; the elapsed time stays, and the estimate
+  is absent until the first measurement. Progress events are throttled to about
+  one per second, so a long synthesis or encode reads as progress instead of a
+  hang (#402).
 - **Document-relative images in imported Markdown and HTML** — file imports keep a per-entry folder with a text snapshot and images referenced by relative paths: hardlinks by default (with per-resource copy fallback), absolute source paths, or independent copies; the viewer renders those images as data URIs without rewriting the entry text, and entry parameters report the mode and any fallback count.
 
 - **User guide** — a Russian end-to-end guide to the interface, linked from

@@ -1,6 +1,7 @@
 use super::synthesis::*;
 use super::*;
 use crate::storage::test_util::make_service;
+use crate::tts::progress::ProgressSink;
 
 #[tokio::test]
 async fn run_normalization_returns_normalized_text_and_mapping() {
@@ -50,10 +51,16 @@ async fn finalize_audio_files_falls_back_to_wav_when_opus_encode_fails() {
         ..Default::default()
     };
 
-    let (ts_filename, audio_filename) =
-        finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
-            .await
-            .unwrap();
+    let (ts_filename, audio_filename) = finalize_audio_files(
+        &storage,
+        &id,
+        &output,
+        staged_path.clone(),
+        &wav_filename,
+        &ProgressSink::silent(),
+    )
+    .await
+    .unwrap();
     assert!(ts_filename.is_some());
     assert_eq!(audio_filename, wav_filename);
     // ...until the complete staged WAV replaces it, which is what
@@ -88,10 +95,16 @@ async fn finalize_audio_files_publishes_engine_encoded_opus() {
         duration_sec: 1.0,
         audio: AudioOutcome::Encoded(part_path.clone()),
     };
-    let (_, audio_filename) =
-        finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
-            .await
-            .unwrap();
+    let (_, audio_filename) = finalize_audio_files(
+        &storage,
+        &id,
+        &output,
+        staged_path.clone(),
+        &wav_filename,
+        &ProgressSink::silent(),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(audio_filename, format!("{id}.opus"));
     assert_eq!(std::fs::read(&opus_path).unwrap(), b"complete opus stream");
@@ -116,10 +129,16 @@ async fn finalize_audio_files_publishes_engine_wav_fallback() {
         duration_sec: 1.0,
         audio: AudioOutcome::WavFallback,
     };
-    let (_, audio_filename) =
-        finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
-            .await
-            .unwrap();
+    let (_, audio_filename) = finalize_audio_files(
+        &storage,
+        &id,
+        &output,
+        staged_path.clone(),
+        &wav_filename,
+        &ProgressSink::silent(),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(audio_filename, wav_filename);
     assert_eq!(
@@ -149,9 +168,16 @@ async fn finalize_audio_files_rejects_a_missing_encoded_part() {
         duration_sec: 1.0,
         audio: AudioOutcome::Encoded(missing_part),
     };
-    let error = finalize_audio_files(&storage, &id, &output, staged_path.clone(), &wav_filename)
-        .await
-        .unwrap_err();
+    let error = finalize_audio_files(
+        &storage,
+        &id,
+        &output,
+        staged_path.clone(),
+        &wav_filename,
+        &ProgressSink::silent(),
+    )
+    .await
+    .unwrap_err();
 
     assert!(matches!(error, SynthesisError::StoreFailed(_)), "{error:?}");
     assert_eq!(std::fs::read(&opus_path).unwrap(), b"previous opus");

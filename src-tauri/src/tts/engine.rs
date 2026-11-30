@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError};
+use super::{CharMappingEntry, ModelInfo, ProgressSink, SynthesizeOutput, TtsError};
 use crate::pipeline::Span;
 
 use crate::tts::profiles;
@@ -80,6 +80,10 @@ pub trait TtsEngine: Send + Sync {
     /// engines that never receive `Native` spans (all Russian-only profiles)
     /// need no override. `voice` is used for every language segment: a
     /// TeraTTS voice reads both Russian and English, so only the tag changes.
+    ///
+    /// `progress` receives the run's stage progress: an engine that knows its
+    /// chunk plan reports each finished chunk, the others ignore it and the
+    /// queue card stays on the stage name without an estimate.
     #[allow(clippy::too_many_arguments)]
     async fn synthesize_spans(
         &self,
@@ -89,8 +93,10 @@ pub trait TtsEngine: Send + Sync {
         sample_rate: u32,
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
     ) -> Result<SynthesizeOutput, TtsError> {
         let _ = spans;
+        let _ = progress;
         self.synthesize(text, voice, sample_rate, out_wav, char_mapping)
             .await
     }

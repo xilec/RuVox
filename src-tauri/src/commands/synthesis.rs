@@ -3,6 +3,8 @@
 
 use super::*;
 
+use crate::tts::progress::{ProgressSink, SynthesisStage};
+
 /// Everything [`spawn_synthesis`] needs, snapshotted in one shot so call
 /// sites stay one line. Built from the managed state via
 /// [`SynthesisDeps::from_state`] in commands; the tray handler (which runs
@@ -218,6 +220,7 @@ pub(super) async fn synthesize_audio(
     normalized: String,
     spans: Vec<Span>,
     mapping: &CharMapping,
+    progress: ProgressSink,
 ) -> Result<SynthOutcome, SynthesisError> {
     // Engines write their WAV under a staging name: the entry's published
     // recording must stay untouched until the new audio is complete. The
@@ -273,6 +276,7 @@ pub(super) async fn synthesize_audio(
                 config.sample_rate,
                 out_wav.clone(),
                 tts_char_mapping.clone(),
+                progress.clone(),
             )
             .await;
         synthesize_entered.lock().remove(entry_id);
@@ -301,6 +305,7 @@ pub(super) async fn synthesize_audio(
                         config.sample_rate,
                         out_wav,
                         tts_char_mapping,
+                        progress,
                     )
                     .await;
                 synthesize_entered.lock().remove(entry_id);
@@ -411,6 +416,7 @@ pub(super) async fn finalize_audio_files(
     output: &SynthesizeOutput,
     staged_wav_path: PathBuf,
     wav_filename: &str,
+    progress: &ProgressSink,
 ) -> Result<(Option<String>, String), SynthesisError> {
     let audio_dir = storage.data_dir().join("audio");
     let opus_path = audio_dir.join(format!("{entry_id}.opus"));
@@ -420,8 +426,13 @@ pub(super) async fn finalize_audio_files(
         AudioOutcome::NeedsEncode => {
             let staged_for_publish = staged_wav_path.clone();
             let opus_for_publish = opus_path.clone();
+            let progress = progress.clone();
             let publish = tokio::task::spawn_blocking(move || {
-                crate::audio::encode_wav_to_opus_atomic(&staged_for_publish, &opus_for_publish)
+                crate::audio::encode_wav_to_opus_atomic_with_progress(
+                    &staged_for_publish,
+                    &opus_for_publish,
+                    &mut |done, total| progress.report(SynthesisStage::Saving, done, total),
+                )
             })
             .await;
             match publish {
@@ -722,6 +733,10 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                 )
                 .await?;
                 mark_processing(&storage, &app, &entry_id, &normalized);
+                // One sink for the whole run: the engine reports chunks into it
+                // and the Opus encode reports frames, so the queue card sees the
+                // stage change and one estimate per stage.
+                let progress = ProgressSink::new(entry_id, Arc::clone(&emitter));
                 let normalized_for_snapshot = normalized.clone();
                 let outcome = synthesize_audio(
                     tts.as_ref(),
@@ -734,6 +749,7 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     normalized,
                     spans,
                     &mapping,
+                    progress.clone(),
                 )
                 .await?;
                 // Read the header before finalize_audio_files publishes the
@@ -745,6 +761,7 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     &outcome.output,
                     outcome.out_wav_path,
                     &outcome.wav_filename,
+                    &progress,
                 )
                 .await?;
                 let generation = build_generation_snapshot(

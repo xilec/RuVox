@@ -81,6 +81,8 @@ fn stream_matches_buffered_samples() {
     let mut parts = 0usize;
     let mut pauses = 0usize;
     let mut text_starts: Vec<usize> = Vec::new();
+    let mut chunk_indexes: Vec<usize> = Vec::new();
+    let mut chunk_total = 0usize;
     let summary = engine
         .synthesize_stream(&segments, &voice, &policy, &cancelled, 0, &mut |part| {
             parts += 1;
@@ -90,7 +92,11 @@ fn stream_matches_buffered_samples() {
                 "each part starts where the emitted audio ended"
             );
             match part.text_start {
-                Some(text_start) => text_starts.push(text_start),
+                Some(text_start) => {
+                    text_starts.push(text_start);
+                    chunk_indexes.push(part.chunk_index.expect("a chunk part carries its index"));
+                    chunk_total = part.chunk_total;
+                }
                 None => pauses += 1,
             }
             streamed.extend_from_slice(part.samples);
@@ -105,6 +111,16 @@ fn stream_matches_buffered_samples() {
     assert!(
         text_starts.windows(2).all(|pair| pair[0] < pair[1]),
         "chunk offsets advance through the text: {text_starts:?}"
+    );
+    assert_eq!(
+        chunk_indexes,
+        (0..chunk_total).collect::<Vec<_>>(),
+        "chunk parts report consecutive plan indexes and one plan size"
+    );
+    assert!(
+        chunk_total >= text_starts.len(),
+        "the plan size covers every emitted chunk: {chunk_total} < {}",
+        text_starts.len()
     );
     assert_eq!(summary.parts, parts, "summary counts emitted parts");
     assert_eq!(summary.samples, streamed.len(), "summary counts samples");

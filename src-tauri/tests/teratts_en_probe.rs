@@ -104,6 +104,7 @@ async fn teratts_mixed_app() {
             44_100,
             out.join("mixed-app.wav").display().to_string(),
             None,
+            ruvox_tauri_lib::tts::ProgressSink::silent(),
         )
         .await
         .expect("mixed synthesis");

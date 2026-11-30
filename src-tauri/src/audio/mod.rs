@@ -322,6 +322,19 @@ impl StreamingResampler {
 /// nearest native rate first. The resampled (native) rate is what gets
 /// recorded in `OpusHead`, so a 22050 Hz clip ends up as a 24 kHz Opus stream.
 pub fn encode_wav_to_opus(wav_path: &Path, opus_path: &Path) -> Result<()> {
+    encode_wav_to_opus_with_progress(wav_path, opus_path, &mut |_, _| {})
+}
+
+/// [`encode_wav_to_opus`] that reports how far it got: `on_progress` receives
+/// `(encoded_frames, total_frames)` once the WAV header is read, after every
+/// ~1 s block, and once more when the whole input has been fed. The opening
+/// `(0, total)` report lets a caller switch the UI to the encode stage before
+/// the first block finishes; the estimate then appears with the second report.
+pub fn encode_wav_to_opus_with_progress(
+    wav_path: &Path,
+    opus_path: &Path,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<()> {
     let mut reader = hound::WavReader::open(wav_path)?;
     let spec = reader.spec();
 
@@ -332,16 +345,22 @@ pub fn encode_wav_to_opus(wav_path: &Path, opus_path: &Path) -> Result<()> {
         )));
     }
     let shape = accepted_sample_shape(spec)?;
+    let total_frames = u64::from(reader.len());
     let mut encoder = OpusStreamEncoder::new(opus_path, spec.sample_rate)?;
+    on_progress(0, total_frames);
 
     // ~1 s blocks keep per-call overhead negligible without buffering the
     // whole recording; the encoder may emit many 20 ms packets per block.
     let block_len = frame_samples(encoder.sample_rate()).saturating_mul(50);
     let mut block = Vec::with_capacity(block_len);
+    let mut done_frames = 0u64;
     let mut feed = |samples: &mut Vec<f32>| -> Result<()> {
         if samples.len() >= block_len {
+            let pushed = samples.len() as u64;
             encoder.push(samples)?;
             samples.clear();
+            done_frames += pushed;
+            on_progress(done_frames, total_frames);
         }
         Ok(())
     };
@@ -360,8 +379,11 @@ pub fn encode_wav_to_opus(wav_path: &Path, opus_path: &Path) -> Result<()> {
         }
     }
     if !block.is_empty() {
+        let pushed = block.len() as u64;
         encoder.push(&block)?;
+        done_frames += pushed;
     }
+    on_progress(done_frames, total_frames);
     encoder.finish()
 }
 
@@ -409,11 +431,22 @@ pub fn opus_part_path_for(staged_wav: &Path) -> std::path::PathBuf {
 /// `opus_path` untouched instead of a truncated file the entry may reference.
 /// The `.part` file is removed on failure.
 pub fn encode_wav_to_opus_atomic(wav_path: &Path, opus_path: &Path) -> Result<()> {
+    encode_wav_to_opus_atomic_with_progress(wav_path, opus_path, &mut |_, _| {})
+}
+
+/// [`encode_wav_to_opus_atomic`] with the progress reporting of
+/// [`encode_wav_to_opus_with_progress`].
+pub fn encode_wav_to_opus_atomic_with_progress(
+    wav_path: &Path,
+    opus_path: &Path,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<()> {
     let part_path = opus_part_path(opus_path);
-    let encoded = encode_wav_to_opus(wav_path, &part_path).and_then(|()| {
-        fs::rename(&part_path, opus_path)?;
-        Ok(())
-    });
+    let encoded =
+        encode_wav_to_opus_with_progress(wav_path, &part_path, on_progress).and_then(|()| {
+            fs::rename(&part_path, opus_path)?;
+            Ok(())
+        });
     if encoded.is_err() {
         let _ = fs::remove_file(&part_path);
     }
@@ -1022,6 +1055,46 @@ mod tests {
         assert!(
             !dir.path().join("clip.opus.part").exists(),
             "the part file is renamed away"
+        );
+    }
+
+    /// The progress callback sees the encode advance in whole ~1 s blocks
+    /// against the frame count from the WAV header, and a final report once the
+    /// input is exhausted — that is what the queue card turns into a stage and
+    /// a remaining-time estimate for a long recording.
+    #[test]
+    fn encode_progress_reports_each_block_and_finishes_at_the_total() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let wav_path = dir.path().join("long.wav");
+        let opus_path = dir.path().join("long.opus");
+        let rate = 24_000u32;
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(&wav_path, spec).expect("create wav");
+        for _ in 0..rate * 2 {
+            writer.write_sample(0.0f32).expect("write sample");
+        }
+        writer.finalize().expect("finalize wav");
+
+        let mut reports = Vec::new();
+        encode_wav_to_opus_with_progress(&wav_path, &opus_path, &mut |done, total| {
+            reports.push((done, total));
+        })
+        .expect("encode");
+
+        assert_eq!(
+            reports,
+            vec![
+                (0, 48_000),
+                (24_000, 48_000),
+                (48_000, 48_000),
+                (48_000, 48_000)
+            ],
+            "the opening report, two block reports and the final one, all against the header count"
         );
     }
 

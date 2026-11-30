@@ -12,7 +12,11 @@ import {
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import { commands, events } from '../lib/tauri';
-import type { TextEntry, EntryId } from '../lib/tauri';
+import type {
+  TextEntry,
+  EntryId,
+  SynthesisProgressPayload,
+} from '../lib/tauri';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { useTauriEvents } from '../lib/useTauriEvents';
@@ -154,11 +158,35 @@ const ELAPSED_TICK_MS = 1000;
 
 interface SynthesisProgressLineProps {
   entry: TextEntry;
+  /** Latest `synthesis_progress` for this entry, or `null` before the backend
+   * reports one. */
+  progress: SynthesisProgressPayload | null;
   /** Card preview, used by the cancel button's accessible label so the
    * action names the entry. */
   entryLabel: string;
   cancelBusy: boolean;
   onCancelSynthesis: (id: string) => void;
+}
+
+/**
+ * Stage text plus the optional estimate, e.g. «Синтез… 0:42» or
+ * «Сохранение… 1:07 · осталось ~12 мин». The estimate is whole minutes and
+ * never below one, so a sub-minute remainder still reads as «~1 мин»; without
+ * a measurement the backend sends `eta_sec: null` and the stage stands alone.
+ */
+function stageLine(
+  tt: ReturnType<typeof useT>,
+  elapsedSec: number,
+  progress: SynthesisProgressPayload | null,
+): string {
+  const stage =
+    progress?.stage === 'saving'
+      ? tt('queue.synthesis.stage.saving')
+      : tt('queue.synthesis.stage.synthesizing');
+  const line = `${stage} ${formatDuration(elapsedSec)}`;
+  if (progress?.eta_sec == null) return line;
+  const minutes = Math.max(1, Math.round(progress.eta_sec / 60));
+  return `${line} · ${tt('queue.synthesis.eta', [minutes])}`;
 }
 
 /**
@@ -174,6 +202,7 @@ interface SynthesisProgressLineProps {
  */
 function SynthesisProgressLine({
   entry,
+  progress,
   entryLabel,
   cancelBusy,
   onCancelSynthesis,
@@ -214,8 +243,12 @@ function SynthesisProgressLine({
           <div className={classes.synthesisTrack} aria-hidden="true">
             <div className={classes.synthesisBar} />
           </div>
-          <Text className={classes.synthesisStage} data-synthesis-elapsed>
-            {tt('queue.synthesis.progress', [formatDuration(elapsedSec)])}
+          <Text
+            className={classes.synthesisStage}
+            data-synthesis-elapsed
+            data-synthesis-stage={progress?.stage ?? 'synthesizing'}
+          >
+            {stageLine(tt, elapsedSec, progress)}
           </Text>
         </>
       ) : (
@@ -243,6 +276,7 @@ function SynthesisProgressLine({
 
 interface QueueItemProps {
   entry: TextEntry;
+  progress: SynthesisProgressPayload | null;
   isSelected: boolean;
   isPlaying: boolean;
   onSelect: (entry: TextEntry) => void;
@@ -262,6 +296,7 @@ interface QueueItemProps {
 
 function QueueItem({
   entry,
+  progress,
   isSelected,
   isPlaying,
   retryBusy,
@@ -326,6 +361,7 @@ function QueueItem({
           </Text>
           <SynthesisProgressLine
             entry={entry}
+            progress={progress}
             entryLabel={titleLabel}
             cancelBusy={cancelBusy}
             onCancelSynthesis={onCancelSynthesis}
@@ -404,6 +440,12 @@ interface QueueListProps {
 export function QueueList({ onRegenerate }: QueueListProps) {
   const tt = useT();
   const [entries, setEntries] = useState<TextEntry[]>([]);
+  // Latest stage/estimate per in-flight entry, from `synthesis_progress`.
+  // Dropped as soon as the entry leaves `processing`, so a stale estimate can
+  // never reappear on the next run of the same entry.
+  const [synthesisProgress, setSynthesisProgress] = useState<
+    ReadonlyMap<EntryId, SynthesisProgressPayload>
+  >(() => new Map());
   const [playingId, setPlayingId] = useState<EntryId | null>(null);
   const [playingVisible, setPlayingVisible] = useState(true);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -522,6 +564,18 @@ export function QueueList({ onRegenerate }: QueueListProps) {
           }
           return {};
         });
+
+        // A run that left `processing` has no live estimate: drop the last
+        // payload so the next run of the same entry starts from the stage name
+        // instead of inheriting a stale minute count.
+        if (payload.entry.status !== 'processing') {
+          setSynthesisProgress((prev) => {
+            if (!prev.has(payload.entry.id)) return prev;
+            const next = new Map(prev);
+            next.delete(payload.entry.id);
+            return next;
+          });
+        }
       }),
     () =>
       events.entryRemoved((payload) => {
@@ -530,6 +584,18 @@ export function QueueList({ onRegenerate }: QueueListProps) {
           state.selectedId === payload.id
             ? { selectedId: null, selectedEntry: null }
             : {},
+        );
+        setSynthesisProgress((prev) => {
+          if (!prev.has(payload.id)) return prev;
+          const next = new Map(prev);
+          next.delete(payload.id);
+          return next;
+        });
+      }),
+    () =>
+      events.synthesisProgress((payload) => {
+        setSynthesisProgress((prev) =>
+          new Map(prev).set(payload.entry_id, payload),
         );
       }),
     // Highlight the currently-playing entry.  Paused playback keeps the
@@ -709,6 +775,7 @@ export function QueueList({ onRegenerate }: QueueListProps) {
                 retryBusy={retryingIds.has(entry.id)}
                 cancelBusy={cancellingIds.has(entry.id)}
                 onCancelSynthesis={handleCancelSynthesis}
+                progress={synthesisProgress.get(entry.id) ?? null}
               />
             ))}
           </Stack>

@@ -21,6 +21,7 @@ vi.mock('../lib/tauri', () => ({
   events: {
     entryUpdated: vi.fn().mockResolvedValue(() => {}),
     entryRemoved: vi.fn().mockResolvedValue(() => {}),
+    synthesisProgress: vi.fn().mockResolvedValue(() => {}),
     playbackStarted: vi.fn().mockResolvedValue(() => {}),
     playbackStopped: vi.fn().mockResolvedValue(() => {}),
     playbackFinished: vi.fn().mockResolvedValue(() => {}),

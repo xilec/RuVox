@@ -92,6 +92,52 @@ async fn add_ready_entry(t: &TestApp) -> String {
     id
 }
 
+/// A run reports its stages to the queue card: the saving stage arrives as soon
+/// as the Opus encode starts, with no estimate yet, and the completing report
+/// carries `done == total` and a zero estimate, so a long encode is
+/// distinguishable from synthesis and has a visible finish line.
+#[tokio::test(flavor = "multi_thread")]
+async fn synthesis_reports_the_saving_stage_and_its_completion() {
+    let t = build_test_app();
+
+    let id = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "текст для озвучки".to_string(),
+        false,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    wait_entry_status(&t, &entry_uuid(&id), EntryStatus::Ready).await;
+
+    let log = t.engine_events.lock().unwrap();
+    let saving: Vec<_> = log
+        .iter()
+        .filter(|(name, payload)| {
+            name == "synthesis_progress"
+                && payload["entry_id"] == id.as_str()
+                && payload["stage"] == "saving"
+        })
+        .map(|(_, payload)| payload)
+        .collect();
+    assert!(!saving.is_empty(), "the encode stage must be reported");
+    assert!(
+        saving[0]["eta_sec"].is_null(),
+        "the first report of a stage has no measurement yet: {:?}",
+        saving[0]
+    );
+    let last = saving.last().expect("at least one saving report");
+    assert_eq!(
+        last["done"], last["total"],
+        "the final report completes the stage"
+    );
+    assert_eq!(last["eta_sec"], 0, "nothing remains at completion");
+}
+
 // ── delete_entry ─────────────────────────────────────────────────────
 
 /// Deleting the currently-playing entry stops playback before removing

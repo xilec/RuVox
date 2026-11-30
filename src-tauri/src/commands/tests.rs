@@ -1,6 +1,7 @@
 use super::synthesis::*;
 use super::*;
 use crate::storage::test_util::make_service;
+use crate::tts::progress::ProgressSink;
 use std::path::Path;
 use test_case::test_case;
 
@@ -765,6 +766,7 @@ async fn synthesize_audio_on_piper_fallback_uses_piper_voice() {
         "текст".to_string(),
         Vec::new(),
         &empty_mapping(),
+        ProgressSink::silent(),
     )
     .await
     .unwrap();
@@ -798,6 +800,7 @@ async fn synthesize_audio_on_silero_native_uses_speaker_even_with_piper_config()
         "текст".to_string(),
         Vec::new(),
         &empty_mapping(),
+        ProgressSink::silent(),
     )
     .await
     .unwrap();
@@ -838,6 +841,7 @@ async fn synthesize_audio_on_teratts_uses_teratts_voice() {
         "текст".to_string(),
         Vec::new(),
         &empty_mapping(),
+        ProgressSink::silent(),
     )
     .await
     .unwrap();
@@ -877,6 +881,7 @@ async fn synthesize_audio_on_piper_fallback_auto_downloads_missing_voice() {
         "текст".to_string(),
         Vec::new(),
         &empty_mapping(),
+        ProgressSink::silent(),
     )
     .await
     .unwrap();
@@ -920,6 +925,7 @@ async fn synthesize_audio_on_piper_fallback_surfaces_failed_voice_download() {
         "текст".to_string(),
         Vec::new(),
         &empty_mapping(),
+        ProgressSink::silent(),
     )
     .await
     .unwrap_err();
@@ -1346,6 +1352,7 @@ async fn synthesize_audio_marks_and_locks_the_engine_around_the_tts_call() {
             "текст".to_string(),
             Vec::new(),
             &empty_mapping(),
+            ProgressSink::silent(),
         )
         .await
     });
@@ -1405,6 +1412,7 @@ async fn synthesize_audio_waits_for_a_preview_and_then_completes() {
             "текст".to_string(),
             Vec::new(),
             &empty_mapping(),
+            ProgressSink::silent(),
         )
         .await
     });
