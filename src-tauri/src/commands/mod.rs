@@ -23,8 +23,8 @@ use crate::pipeline::tracked_text::CharMapping;
 use crate::pipeline::{Span, TTSPipeline};
 use crate::state::AppState;
 use crate::storage::schema::{
-    DisplayMode, EntryId, EntrySource, EntryStatus, GenerationParams, ImportAssetMode, ModelParams,
-    TextEntry, TextFormat, UIConfig, UIConfigPatch, WordTimestamp,
+    DisplayMode, EntryId, EntrySource, EntryStatus, GenerationParams, GenerationTimings,
+    ImportAssetMode, ModelParams, TextEntry, TextFormat, UIConfig, UIConfigPatch, WordTimestamp,
 };
 use crate::storage::service::{StorageError, StorageService};
 use crate::storage::title::TITLE_MAX_CHARS;

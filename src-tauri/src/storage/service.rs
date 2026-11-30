@@ -1065,6 +1065,7 @@ mod tests {
             normalized_text_sha256: None,
             audio_codec: Some("Ogg Opus".to_string()),
             audio_bytes: Some(1000),
+            timings: None,
         })
         .unwrap();
         let history_json = format!(
@@ -1396,6 +1397,7 @@ mod tests {
             normalized_text_sha256: None,
             audio_codec: Some("Ogg Opus".to_string()),
             audio_bytes: Some(1000),
+            timings: None,
         }
     }
 

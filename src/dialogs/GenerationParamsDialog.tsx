@@ -5,7 +5,7 @@ import type {
   ModelParams,
   TextEntry,
 } from '../lib/tauri';
-import { formatDuration, formatMb } from '../lib/format';
+import { formatDuration, formatMb, formatSeconds } from '../lib/format';
 import { useT } from '../lib/i18n';
 import type { MessageKey } from '../i18n/ru';
 import { useLocaleStore } from '../stores/locale';
@@ -76,6 +76,19 @@ function displayAudio(g: GenerationParams, tt: T): string {
   return parts.filter((p) => p != null).join(', ') || ABSENT;
 }
 
+/**
+ * Stage cost for the params dialog: `"0,8 с"` under a minute, `"1:36"` above it.
+ * The unit lives in the i18n template so both languages keep their separator.
+ */
+function displayTiming(ms: number, tt: T, locale: string): string {
+  // Decide on the same rounded tenth the formatter prints, so a 59 960 ms pass
+  // reads "1:00" instead of a "60 с" that looks like a minute without one.
+  const tenths = Math.round(ms / 100);
+  return tenths < 600
+    ? tt('generation.timing.seconds', [formatSeconds(tenths / 10, locale)])
+    : formatDuration(tenths / 10);
+}
+
 function displaySource(source: NonNullable<TextEntry['source']>, tt: T): string {
   switch (source) {
     case 'clipboard':
@@ -107,6 +120,19 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
       ? [[tt('generation.asset_fallback'), String(entry.asset_fallback_count)]]
       : [];
 
+  // Measured stage costs. Engines that encode while they synthesize report no
+  // separate save time, and then the total equals the synthesis number, so the
+  // total row is only worth showing when there is something to add up.
+  const timingRows: Array<[string, string]> = [];
+  if (g?.timings) {
+    const { synthesis_ms: synthesisMs, saving_ms: savingMs, total_ms: totalMs } = g.timings;
+    timingRows.push([tt('generation.timing.synthesis'), displayTiming(synthesisMs, tt, locale)]);
+    if (savingMs != null) {
+      timingRows.push([tt('generation.timing.saving'), displayTiming(savingMs, tt, locale)]);
+      timingRows.push([tt('generation.timing.total'), displayTiming(totalMs, tt, locale)]);
+    }
+  }
+
   const rows: Array<[label: string, value: string]> = [
     [tt('generation.source'), entry.source ? displaySource(entry.source, tt) : ABSENT],
     [tt('generation.engine'), g ? displayEngine(g.engine, tt) : ABSENT],
@@ -131,6 +157,7 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
       g?.normalized_text_sha256 ? shortSha(g.normalized_text_sha256) : ABSENT,
     ],
     [tt('generation.audio'), g ? displayAudio(g, tt) : ABSENT],
+    ...timingRows,
     [tt('generation.duration'), entry.duration_sec != null ? formatDuration(entry.duration_sec) : ABSENT],
     [
       tt('generation.generated_at'),

@@ -92,6 +92,20 @@ export interface GenerationParams {
   normalized_text_sha256: string | null;
   audio_codec: string | null;
   audio_bytes: number | null;
+  /** Omitted on snapshots written before the measurement existed. */
+  timings?: GenerationTimings;
+}
+
+/** Measured cost of one generation, in milliseconds. */
+/**
+ * Measured cost of one generation, in milliseconds. Reached through
+ * `GenerationParams.timings`, so it is not exported on its own.
+ */
+interface GenerationTimings {
+  synthesis_ms: number;
+  /** Omitted when the engine encoded while it synthesized (no separate save). */
+  saving_ms?: number;
+  total_ms: number;
 }
 
 export interface WordTimestamp {

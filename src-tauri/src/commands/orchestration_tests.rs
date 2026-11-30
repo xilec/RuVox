@@ -159,6 +159,39 @@ async fn synthesis_reports_the_saving_stage_and_its_completion() {
     );
 }
 
+// ── generation timings ───────────────────────────────────────────────
+
+/// The snapshot persisted with a finished recording carries the measured stage
+/// costs, so the parameters dialog can show what the listener waited for. The
+/// staged-WAV engine reports a separate save stage, so both numbers and the
+/// total must be present and ordered.
+#[tokio::test(flavor = "multi_thread")]
+async fn generation_snapshot_records_measured_stage_timings() {
+    let t = build_test_app();
+    let id = add_ready_entry(&t).await;
+
+    let entry = t
+        .state()
+        .storage
+        .get_entry(&entry_uuid(&id))
+        .expect("entry exists");
+    let timings = entry
+        .generation
+        .and_then(|g| g.timings)
+        .expect("a finished generation records its timings");
+
+    assert!(
+        timings.saving_ms.is_some(),
+        "this engine reports a separate save stage, so the save cost exists"
+    );
+    let saving = timings.saving_ms.expect("checked above");
+    assert_eq!(
+        timings.total_ms,
+        timings.synthesis_ms + saving,
+        "the total is the two stages, nothing else"
+    );
+}
+
 // ── delete_entry ─────────────────────────────────────────────────────
 
 /// Deleting the currently-playing entry stops playback before removing

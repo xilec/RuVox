@@ -3,6 +3,52 @@ use super::*;
 use crate::storage::test_util::make_service;
 use crate::tts::progress::ProgressSink;
 
+/// The save measurement exists only when the command encoded the staged WAV.
+/// An engine that encoded during synthesis, and a deliberate engine fallback,
+/// both leave it absent instead of reporting a zero-length pass.
+#[test]
+fn stage_timings_records_a_save_only_for_a_command_side_encode() {
+    let timed = GenerationTimings {
+        synthesis_ms: 1200,
+        saving_ms: None,
+        total_ms: 1200,
+    };
+    let output = |audio| SynthesizeOutput {
+        timestamps: Vec::new(),
+        duration_sec: 1.0,
+        audio,
+    };
+
+    let engine_encoded = stage_timings(
+        std::time::Duration::from_millis(1200),
+        std::time::Duration::from_millis(700),
+        &output(AudioOutcome::Encoded(std::path::PathBuf::from("part.opus"))),
+    );
+    assert_eq!(engine_encoded, timed, "no separate save pass ran");
+
+    let wav_fallback = stage_timings(
+        std::time::Duration::from_millis(1200),
+        std::time::Duration::from_millis(700),
+        &output(AudioOutcome::WavFallback),
+    );
+    assert_eq!(wav_fallback, timed, "a fallback encodes nothing");
+
+    let command_encoded = stage_timings(
+        std::time::Duration::from_millis(1200),
+        std::time::Duration::from_millis(700),
+        &output(AudioOutcome::NeedsEncode),
+    );
+    assert_eq!(
+        command_encoded,
+        GenerationTimings {
+            synthesis_ms: 1200,
+            saving_ms: Some(700),
+            total_ms: 1900,
+        },
+        "the save pass is measured and added to the total"
+    );
+}
+
 #[tokio::test]
 async fn run_normalization_returns_normalized_text_and_mapping() {
     let pipeline = Arc::new(Mutex::new(TTSPipeline::new()));
@@ -244,6 +290,7 @@ fn fake_generation() -> GenerationParams {
         normalized_text_sha256: None,
         audio_codec: Some("Ogg Opus".to_string()),
         audio_bytes: None,
+        timings: None,
     }
 }
 
