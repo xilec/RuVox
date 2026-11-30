@@ -156,6 +156,23 @@ export interface ModelStatus {
   checked_at: string | null;
 }
 
+/** Optional RUAccent neural accentuation component (TeraTTSv2 only). */
+export type AccentVariant = 'int8' | 'fp32';
+
+/** Engine id shared with the Rust side (`tts::ruaccent::COMPONENT`): the
+ * component directory name and the `engine` field of its bundle-download
+ * events, so the UI can tell the accent download apart from an engine one. */
+export const ACCENT_COMPONENT_ID = 'ruaccent-nn';
+
+export interface AccentStatus {
+  /** A fully installed variant the engine can load. */
+  installed: boolean;
+  /** Installed variant; null when the dictionary mode is active. */
+  variant: AccentVariant | null;
+  /** Bytes on disk. Non-zero with installed=false is a removable leftover. */
+  bytes: number;
+}
+
 export interface AvailableEngines {
   piper: EngineAvailability;
   silero: EngineAvailability;
@@ -479,6 +496,20 @@ export const commands = {
 
   skipModelUpdate: (asset: ModelAssetId, version: string): Promise<void> =>
     tauriInvoke('skip_model_update', { asset, version }),
+
+  /** Installed state of the optional RUAccent accentuation component. */
+  getAccentStatus: (): Promise<AccentStatus> => tauriInvoke('get_accent_status'),
+
+  /** Download and install one accentuation variant. Progress and the final
+   *  outcome arrive through the `bundle_download_*` events with
+   *  `engine: ACCENT_COMPONENT_ID`; switching variants replaces the previous
+   *  one only after the new files verified. */
+  installAccentComponent: (variant: AccentVariant): Promise<void> =>
+    tauriInvoke('install_accent_component', { variant }),
+
+  /** Delete both variants and the installed.json record; returns the
+   *  reclaimed bytes. */
+  deleteAccentComponent: (): Promise<number> => tauriInvoke('delete_accent_component'),
 
   getTimestamps: (id: EntryId): Promise<WordTimestamp[]> =>
     tauriInvoke('get_timestamps', { id }),

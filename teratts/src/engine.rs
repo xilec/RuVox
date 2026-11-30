@@ -5,14 +5,15 @@
 //! file writing; this type owns everything that is model-specific.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 use tts_contract::Chunk as ChunkPolicy;
 
+use crate::accent::{NeuralAccentizer, Variant};
 use crate::bundle::{Bundle, Manifest, Voice};
 use crate::chunk;
 use crate::error::{Error, Result};
@@ -89,9 +90,65 @@ pub struct Engine {
     bundle: Bundle,
     indexer: Indexer,
     accentizer: Accentizer,
+    /// Optional neural RUAccent pipeline, loaded lazily on the first Russian
+    /// segment; `disabled` latches the dictionary mode when it is broken.
+    neural: Mutex<NeuralState>,
     sessions: SessionPool,
     styles: Mutex<HashMap<String, Arc<Styles>>>,
     options: SynthOptions,
+}
+
+/// Lazily loaded neural accentuation.
+///
+/// The component is optional and heavy (four ONNX sessions, hundreds of
+/// megabytes), so it is loaded on the first Russian segment rather than at
+/// engine construction. A missing or broken component disables the neural
+/// path for the engine's lifetime: synthesis keeps using the dictionary.
+struct NeuralState {
+    /// Detected component variant and directory; `None` when not installed.
+    source: Option<(Variant, PathBuf)>,
+    accentizer: Option<NeuralAccentizer>,
+    disabled: bool,
+}
+
+impl NeuralState {
+    fn new(bundle_dir: &Path) -> Self {
+        let source = bundle_dir
+            .parent()
+            .map(|voices| voices.join("ruaccent-nn"))
+            .and_then(|root| detect_variant(&root));
+        Self {
+            disabled: source.is_none(),
+            source,
+            accentizer: None,
+        }
+    }
+
+    /// The accentizer, loading the component on first use.
+    fn accentizer(&mut self) -> Option<&mut NeuralAccentizer> {
+        if self.disabled {
+            return None;
+        }
+        if self.accentizer.is_none() {
+            let (variant, dir) = self.source.clone()?;
+            match NeuralAccentizer::load(&dir, variant) {
+                Ok(accentizer) => {
+                    info!(
+                        variant = ?variant,
+                        dir = %dir.display(),
+                        "neural accentuation loaded"
+                    );
+                    self.accentizer = Some(accentizer);
+                }
+                Err(error) => {
+                    warn!(%error, "neural accentuation disabled; using the dictionary");
+                    self.disabled = true;
+                    return None;
+                }
+            }
+        }
+        self.accentizer.as_mut()
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -122,7 +179,14 @@ pub fn lane_split(total_threads: usize) -> (usize, usize) {
 /// One chunk of work for the lane pool: everything a lane needs to synthesize
 /// it, plus where it belongs in the assembled utterance.
 struct PlannedChunk {
+    /// Synthesis text; with neural accentuation it carries `+` marks.
     text: String,
+    /// The same chunk without the inserted `+` marks. The timestamp frontend
+    /// aligns words against this and the original utterance offsets.
+    source_text: String,
+    /// Whether the dictionary must still accent this chunk (`false` when the
+    /// neural pass already marked the whole segment).
+    accentuate: bool,
     /// Absolute codepoint offset in the normalized utterance.
     text_start: usize,
     language: Language,
@@ -195,6 +259,7 @@ impl Engine {
         let indexer = Indexer::load(&bundle.file("unicode_indexer.json"))?;
         let accentizer = Accentizer::load(&bundle.dir().join("ruaccent/dictionary"))?;
         let sessions = SessionPool::open(&bundle, lanes, threads)?;
+        let neural = Mutex::new(NeuralState::new(bundle.dir()));
         info!(
             elapsed_ms = started.elapsed().as_secs_f64() * 1e3,
             lanes = sessions.lanes().len(),
@@ -207,6 +272,7 @@ impl Engine {
             indexer,
             accentizer,
             sessions,
+            neural,
             styles: Mutex::new(HashMap::new()),
             options: SynthOptions::default(),
         })
@@ -395,8 +461,25 @@ impl Engine {
             if segment.language == Language::Ru && segment.text.trim().chars().count() <= 2 {
                 options.duration_scale *= SHORT_RU_SEGMENT_SCALE;
             }
-            let estimate = |part: &str| self.estimate(part, &styles, segment.language);
-            let chunks = chunk::split(segment.text, policy, estimate)?;
+            // The neural pass accents the whole segment before chunking so the
+            // homograph models see the sentence, not just the chunk. Its marks
+            // are `+` inserted before vowels, but the input may already carry
+            // its own `+` (manual stress) and combining acutes the pass drops,
+            // so chunk offsets go through an explicit alignment instead of
+            // counting marks.
+            let accented = if segment.language == Language::Ru {
+                self.accentuate(segment.text)
+            } else {
+                None
+            };
+            let neural_accented = accented.is_some();
+            let source: &str = accented.as_deref().unwrap_or(segment.text);
+            let origin = accented
+                .as_deref()
+                .map(|accented| origin_map(segment.text, accented));
+            let estimate =
+                |part: &str| self.estimate(part, &styles, segment.language, !neural_accented);
+            let chunks = chunk::split(source, policy, estimate)?;
             let last_segment = index + 1 == segments.len();
             let chunk_count = chunks.len();
             for (position, chunk) in chunks.iter().enumerate() {
@@ -413,7 +496,15 @@ impl Engine {
                 };
                 plan.push(PlannedChunk {
                     text: chunk.text.clone(),
-                    text_start: segment.text_start + chunk.start,
+                    source_text: strip_marks(&chunk.text),
+                    text_start: segment.text_start
+                        + match (origin.as_ref(), accented.as_deref()) {
+                            (Some(map), Some(accented)) => {
+                                original_byte_offset(segment.text, accented, map, chunk.start)
+                            }
+                            _ => chunk.start,
+                        },
+                    accentuate: !neural_accented,
                     language: segment.language,
                     options,
                     paragraph_break_after: chunk.paragraph_break_after,
@@ -422,6 +513,35 @@ impl Engine {
             }
         }
         Ok((styles, plan))
+    }
+
+    /// Accent one segment with the neural pipeline, sentence by sentence.
+    ///
+    /// Returns `None` when the component is absent or a sentence fails; the
+    /// caller then leaves the text unmarked and [`text::prepare`] falls back to
+    /// the dictionary inside each chunk.
+    fn accentuate(&self, text: &str) -> Option<String> {
+        let mut state = lock(&self.neural);
+        let mut failed = None;
+        let mut out = String::with_capacity(text.len());
+        {
+            let accentizer = state.accentizer()?;
+            for (start, end) in sentence_spans(text) {
+                match accentizer.accentize(&text[start..end]) {
+                    Ok(accented) => out.push_str(&accented),
+                    Err(error) => {
+                        failed = Some(error);
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(error) = failed {
+            warn!(%error, "neural accentuation failed; falling back to the dictionary");
+            state.disabled = true;
+            return None;
+        }
+        Some(out)
     }
 
     /// Run the plan across the lane pool, delivering chunks in text order.
@@ -531,8 +651,15 @@ impl Engine {
         Ok(styles)
     }
 
-    fn estimate(&self, part: &str, styles: &Styles, language: Language) -> Result<f64> {
-        let prepared = text::prepare(part, &self.accentizer, &self.indexer, language)?;
+    fn estimate(
+        &self,
+        part: &str,
+        styles: &Styles,
+        language: Language,
+        accentuate: bool,
+    ) -> Result<f64> {
+        let prepared =
+            text::prepare_with(part, &self.accentizer, &self.indexer, language, accentuate)?;
         let duration_text = prepared.text.replace('+', "");
         let encoded = self.indexer.encode(&duration_text);
         let raw = synth::predict_raw(self.sessions.lane(0), encoded.ids, encoded.mask, &styles.dp)?;
@@ -551,7 +678,13 @@ impl Engine {
         if cancelled.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let prepared = text::prepare(&chunk.text, &self.accentizer, &self.indexer, chunk.language)?;
+        let prepared = text::prepare_with(
+            &chunk.text,
+            &self.accentizer,
+            &self.indexer,
+            chunk.language,
+            chunk.accentuate,
+        )?;
         let ids = self.indexer.encode(&prepared.text);
         let duration_text = prepared.text.replace('+', "");
         let duration_ids = self.indexer.encode(&duration_text);
@@ -597,7 +730,7 @@ impl Engine {
             synth::predict_raw(lane, encoded.ids, encoded.mask, &styles.dp)
         };
         timestamps::chunk_timestamps(
-            &chunk.text,
+            &chunk.source_text,
             inner,
             &prepared.dropped,
             timestamps::ChunkTiming {
@@ -648,9 +781,214 @@ fn emit_pause(
     })
 }
 
+/// Variant recorded by the downloader, falling back to a directory probe.
+fn detect_variant(root: &Path) -> Option<(Variant, PathBuf)> {
+    let recorded = match std::fs::read_to_string(root.join("installed.json")) {
+        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(value) => value
+                .get("variant")
+                .and_then(|variant| variant.as_str())
+                .map(str::to_string),
+            Err(error) => {
+                warn!(%error, "installed.json is unreadable; probing the variants");
+                None
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            warn!(%error, "installed.json is unreadable; probing the variants");
+            None
+        }
+    };
+    // The recorded variant wins, but a directory that is not complete must
+    // not hide the other one: a partial re-download leaves the old variant
+    // loadable while the record already points at the new one.
+    let candidates = match recorded.as_deref() {
+        Some("int8") => vec![("int8", Variant::Int8), ("fp32", Variant::Fp32)],
+        Some("fp32") => vec![("fp32", Variant::Fp32), ("int8", Variant::Int8)],
+        _ => vec![("int8", Variant::Int8), ("fp32", Variant::Fp32)],
+    };
+    candidates.into_iter().find_map(|(name, variant)| {
+        let dir = root.join(name);
+        dir.join("nn_omograph/tokenizer.json")
+            .is_file()
+            .then_some((variant, dir))
+    })
+}
+
+/// Byte spans of sentences, each ending after its trailing whitespace.
+fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((index, character)) = chars.next() {
+        if matches!(character, '.' | '!' | '?' | '…') {
+            let mut end = index + character.len_utf8();
+            while let Some(&(next, following)) = chars.peek() {
+                if following.is_whitespace() {
+                    end = next + following.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            spans.push((start, end));
+            start = end;
+        }
+    }
+    if start < text.len() {
+        spans.push((start, text.len()));
+    }
+    if spans.is_empty() {
+        spans.push((0, text.len()));
+    }
+    spans
+}
+
+/// Remove every `+` mark from *text*: the ones the neural pass inserted and
+/// the manual-stress marks the input carried.
+fn strip_marks(text: &str) -> String {
+    text.replace('+', "")
+}
+
+/// Map each accented character to its character index in `original`.
+///
+/// Inserted `+` marks map to `None`. The pipeline only drops input combining
+/// stress marks and rewrites е → ё, so a greedy alignment is exact; input `+`
+/// marks survive and are aligned like any other character.
+fn origin_map(original: &str, accented: &str) -> Vec<Option<usize>> {
+    let original_chars: Vec<char> = original.chars().collect();
+    let mut map = Vec::with_capacity(accented.chars().count());
+    let mut next = 0;
+    for character in accented.chars() {
+        if original_chars
+            .get(next)
+            .is_some_and(|original| same_letter(*original, character))
+        {
+            map.push(Some(next));
+            next += 1;
+            continue;
+        }
+        if character == '+' {
+            map.push(None);
+            continue;
+        }
+        // A dropped input mark (a combining stress) sits between the aligned
+        // characters: skip it and try the following original character.
+        let mut probe = next;
+        while probe < original_chars.len() && !same_letter(original_chars[probe], character) {
+            probe += 1;
+        }
+        if probe < original_chars.len() {
+            map.push(Some(probe));
+            next = probe + 1;
+        } else {
+            map.push(None);
+        }
+    }
+    map
+}
+
+/// Compare two characters across the pipeline's е → ё substitution.
+fn same_letter(original: char, accented: char) -> bool {
+    original == accented || matches!((original, accented), ('е', 'ё') | ('ё', 'е'))
+}
+
+/// Byte offset in `original` of a byte offset in `accented`, using the map
+/// from [`origin_map`].
+fn original_byte_offset(
+    original: &str,
+    accented: &str,
+    map: &[Option<usize>],
+    offset: usize,
+) -> usize {
+    let boundary = accented[..offset].chars().count();
+    let mut index = boundary;
+    loop {
+        match map.get(index) {
+            Some(Some(original_char)) => {
+                return original
+                    .char_indices()
+                    .nth(*original_char)
+                    .map_or(original.len(), |(byte, _)| byte);
+            }
+            Some(None) => index += 1,
+            None => return original.len(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inserted_marks_do_not_shift_the_source_offsets() {
+        let original = "До 1914 года это был поселок.";
+        let accented = "До 1914 г+ода +это был пос+ёлок.";
+        let map = origin_map(original, accented);
+        assert_eq!(strip_marks(accented), "До 1914 года это был посёлок.");
+        let word = accented.find("+это").expect("the marked word is there");
+        assert_eq!(
+            original_byte_offset(original, accented, &map, word),
+            original.find("это").expect("the word is there"),
+            "the inserted mark does not move the word start"
+        );
+    }
+
+    #[test]
+    fn manual_marks_survive_the_alignment() {
+        let original = "До г+ода это";
+        let accented = "До г+ода +это";
+        let map = origin_map(original, accented);
+        assert_eq!(
+            map,
+            vec![
+                Some(0),
+                Some(1),
+                Some(2),
+                Some(3),
+                Some(4),
+                Some(5),
+                Some(6),
+                Some(7),
+                Some(8),
+                None,
+                Some(9),
+                Some(10),
+                Some(11),
+            ]
+        );
+        let word = accented.find("+это").expect("the marked word is there");
+        assert_eq!(
+            original_byte_offset(original, accented, &map, word),
+            original.find("это").expect("the word is there")
+        );
+    }
+
+    #[test]
+    fn dropped_input_marks_do_not_shift_the_source_offsets() {
+        let original = "го\u{301}да";
+        let accented = "г+ода";
+        let map = origin_map(original, accented);
+        assert_eq!(map, vec![Some(0), None, Some(1), Some(3), Some(4)]);
+        assert_eq!(
+            original_byte_offset(original, accented, &map, accented.len()),
+            original.len(),
+            "the end of the accented text maps to the end of the source"
+        );
+    }
+
+    #[test]
+    fn sentences_cover_the_text_without_gaps() {
+        let text = "Привет. Мир! Ещё?";
+        let spans = sentence_spans(text);
+        assert_eq!(spans, vec![(0, 14), (14, 22), (22, text.len())]);
+        assert_eq!(
+            spans.iter().map(|(s, e)| &text[*s..*e]).collect::<String>(),
+            text
+        );
+    }
 
     /// What the streaming callbacks received, so the pause accounting is
     /// checked without a model bundle.
@@ -750,6 +1088,8 @@ mod tests {
     fn planned(pause_after: PauseAfter) -> PlannedChunk {
         PlannedChunk {
             text: String::new(),
+            source_text: String::new(),
+            accentuate: true,
             text_start: 0,
             language: Language::Ru,
             options: SynthOptions::default(),

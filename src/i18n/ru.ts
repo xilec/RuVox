@@ -12,6 +12,7 @@ export const ru = {
   'common.delete': 'Удалить',
   'common.save': 'Сохранить',
   'common.error': 'Ошибка',
+  'common.retry': 'Повторить',
   'common.mb': 'МБ',
   'common.gb': 'ГБ',
   'common.kb': 'КБ',
@@ -332,6 +333,39 @@ export const ru = {
   'settings.models.delete_title': 'Удалить модель?',
   'settings.models.delete_message': 'Удалить «{0}» с диска?',
   'settings.models.cancel': 'Отмена',
+  'settings.models.accent.title': 'Акцентуатор',
+  'settings.models.accent.description':
+    'Нейросетевая расстановка ударений для TeraTTSv2: понимает контекст — «за́мок» и «замо́к», «го́да» и «года́» — и восстанавливает «ё». Без компонента работает словарь: одно ударение на слово.',
+  'settings.models.accent.recommended':
+    'int8 — рекомендуемый вариант: около 150 МБ и почти не уступает fp32 (~500 МБ).',
+  'settings.models.accent.probe_failed':
+    'Не удалось проверить состояние акцентуатора.',
+  'settings.models.accent.none': 'Не скачивать',
+  'settings.models.accent.int8': 'int8 (~150 МБ)',
+  'settings.models.accent.fp32': 'fp32 (~500 МБ)',
+  'settings.models.accent.installed': 'Установлен {0} · {1}',
+  'settings.models.accent.leftover': 'Занимает {0}; удалите, чтобы освободить место.',
+  'settings.models.accent.not_installed': 'Не установлен — ударения расставляет словарь.',
+  'settings.models.accent.failed.title': 'Не удалось скачать акцентуатор',
+  'settings.models.accent.installed.title': 'Акцентуатор установлен',
+  'settings.models.accent.installed.message':
+    'TeraTTSv2 теперь ставит ударения по контексту.',
+  'settings.models.accent.delete_title': 'Удалить акцентуатор?',
+  'settings.models.accent.delete_message':
+    'Удалить нейросетевые модели ударений с диска? TeraTTSv2 вернётся к словарю.',
+  'settings.models.accent.deleted.title': 'Акцентуатор удалён',
+  'settings.models.accent.deleted.message':
+    'Освобождено {0}. Ударения снова расставляет словарь.',
+  'settings.models.accent.delete_failed.title': 'Не удалось удалить акцентуатор',
+  'settings.accent.label': 'Акцентуация',
+  'settings.accent.neural': 'нейросеть',
+  'settings.accent.dictionary': 'словарь',
+  'settings.accent.unknown': 'не удалось проверить',
+  'settings.accent.probing': 'проверяю…',
+  'settings.accent.description':
+    'Для TeraTTSv2: нейросеть ставит ударения по контексту, словарь знает одно ударение на слово. Компонент скачивается в «Модели и голоса».',
+  'errors.accent.unknown_variant': 'Неизвестный вариант акцентуатора.',
+  'errors.accent.path_unavailable': 'Не удалось определить папку для акцентуатора.',
   'settings.piper_voice.label': 'Голос Piper',
   'settings.piper_voice.description':
     'Недостающие голоса скачиваются в «Модели и голоса»; при синтезе — автоматически.',

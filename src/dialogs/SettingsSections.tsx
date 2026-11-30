@@ -23,6 +23,7 @@ import type { MessageKey } from '../i18n/ru';
 import type { AvailabilityMap } from '../lib/engineSelection';
 import { useT } from '../lib/i18n';
 import type {
+  AccentMode,
   SettingsFormValues,
   SettingsRowId,
   SettingsSectionId,
@@ -46,6 +47,8 @@ export interface SettingsSectionsProps {
   form: UseFormReturnType<SettingsFormValues>;
   availability: AvailabilityMap;
   availabilityProbed: boolean;
+  /** Accentuation mode of the optional neural component; null while probing. */
+  accentMode: AccentMode | null;
   coercedAlert: boolean;
   engineOptions: SelectOption[];
   piperVoiceOptions: SelectOption[];
@@ -166,6 +169,26 @@ export function SettingsSections(props: SettingsSectionsProps) {
                 ])}
               </Text>
             )}
+          </SettingsRow>
+
+          <SettingsRow field="accent" query={query}>
+            <Stack gap={4}>
+              <Text size="sm" fw={500}>
+                {label('settings.accent.label')}
+              </Text>
+              <Text size="sm" data-accent-mode fw={500}>
+                {props.accentMode === null
+                  ? tt('settings.accent.probing')
+                  : props.accentMode === 'neural'
+                    ? tt('settings.accent.neural')
+                    : props.accentMode === 'dictionary'
+                      ? tt('settings.accent.dictionary')
+                      : tt('settings.accent.unknown')}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {tt('settings.accent.description')}
+              </Text>
+            </Stack>
           </SettingsRow>
 
           <SettingsRow field="voice" query={query}>

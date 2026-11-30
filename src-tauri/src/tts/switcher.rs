@@ -167,6 +167,30 @@ impl EngineSwitcher {
         Ok(())
     }
 
+    /// Rebuild the TeraTTSv2 engine when it is the active one.
+    ///
+    /// The engine loads the optional RUAccent accentuation component once, at
+    /// construction, so installing or deleting that component must rebuild it
+    /// — otherwise the running process keeps the old accentuation mode until
+    /// the next app start. A no-op for the other engines. The model itself
+    /// stays lazy in the sense that the loader runs in the background; the
+    /// warmup is spawned exactly like a config switch, so the UI gets the
+    /// usual `model_loading`/`model_loaded` pair instead of an unexplained
+    /// stall on the next playback.
+    pub async fn reload_teratts(&self) -> Result<(), TtsError> {
+        if self.kind() != EngineKind::TeraTts {
+            return Ok(());
+        }
+        let engine = self.build_teratts()?;
+        {
+            let mut slot = self.inner.write().await;
+            slot.engine = engine.clone();
+            slot.piper_voice = None;
+        }
+        engine.spawn_initial_warmup().await;
+        Ok(())
+    }
+
     fn build_piper(&self, voice: String) -> Arc<PiperEngine> {
         Arc::new(PiperEngine::new(
             self.piper_voices_dir.clone(),
@@ -455,6 +479,16 @@ mod tests {
         // Same kind + same voice → no rebuild attempted.
         sw.apply_config("piper", "ruslan").await.unwrap();
         assert_eq!(sw.kind(), EngineKind::Piper);
+    }
+
+    /// Reloading the TeraTTSv2 engine after an accent-component change leaves
+    /// the active engine untouched when it is a different one.
+    #[tokio::test]
+    async fn reload_teratts_is_a_noop_for_other_engines() {
+        let (sw, _voices_tmp, _ttsd_tmp, _bundle_tmp) = fake_switcher();
+        sw.reload_teratts().await.unwrap();
+        assert_eq!(sw.kind(), EngineKind::Piper);
+        assert_eq!(sw.active_piper_voice().await.as_deref(), Some("ruslan"));
     }
 
     #[tokio::test]

@@ -185,14 +185,28 @@ pub fn prepare(
     indexer: &Indexer,
     language: Language,
 ) -> Result<PreparedText> {
+    prepare_with(text, accentizer, indexer, language, true)
+}
+
+/// Like [`prepare`], with control over the dictionary accentuation pass.
+///
+/// The neural pipeline marks the whole segment before chunking, so its chunks
+/// must not be re-accented by the dictionary; `accentuate: false` skips it.
+pub fn prepare_with(
+    text: &str,
+    accentizer: &Accentizer,
+    indexer: &Indexer,
+    language: Language,
+    accentuate: bool,
+) -> Result<PreparedText> {
     validate_no_markup(text)?;
     let text = text.trim();
     if text.is_empty() {
         return Err(Error::InvalidText("empty text".into()));
     }
     let body = match language {
-        Language::Ru => accentizer.accentuate(text),
-        Language::En => text.to_string(),
+        Language::Ru if accentuate => accentizer.accentuate(text),
+        _ => text.to_string(),
     };
     let tag = language.tag();
     let wrapped = format!("<{tag}>{body}</{tag}>");

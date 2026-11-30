@@ -220,6 +220,7 @@ describe('viewer dictionary quick-add', () => {
     for (const key of Object.keys(commands)) delete commands[key];
     commands.getConfig = vi.fn().mockResolvedValue(CONFIG);
     commands.getAvailableEngines = vi.fn().mockResolvedValue(ENGINES);
+    commands.getAccentStatus = vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 });
     commands.getEntries = vi.fn().mockResolvedValue([]);
     commands.getDictionaries = vi
       .fn()

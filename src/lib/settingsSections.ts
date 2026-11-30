@@ -54,8 +54,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionSpec[] = [
   { id: 'dictionary', titleKey: 'settings.section.dictionary' },
   { id: 'about', titleKey: 'settings.section.about' },
 ];
+/** Accentuation mode the engine will use: the optional neural component or
+ *  the built-in dictionary. Null while the probe has not answered yet;
+ *  `unknown` when the probe itself failed. */
+export type AccentMode = 'neural' | 'dictionary' | 'unknown';
 
 export type SettingsRowId =
+  | 'accent'
   | 'models'
   | 'engine'
   | 'voice'
@@ -106,6 +111,22 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     section: 'engine',
     labelKeys: ['settings.engine.label'],
     synonyms: ['tts', 'speech', 'синтез', 'движок', 'engine'],
+  },
+  {
+    id: 'accent',
+    section: 'engine',
+    labelKeys: ['settings.accent.label'],
+    synonyms: [
+      'accent',
+      'ударение',
+      'ударения',
+      'stress',
+      'нейросеть',
+      'словарь',
+      'neural',
+      'dictionary',
+      'ruaccent',
+    ],
   },
   {
     id: 'voice',

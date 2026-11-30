@@ -48,6 +48,7 @@ import {
   sectionForField,
   sectionHasMatches,
   SETTINGS_SECTIONS,
+  type AccentMode,
   type SettingsFormValues,
   type SettingsRowId,
   type SettingsSectionId,
@@ -308,6 +309,19 @@ export function SettingsModal({
   /** Voice ids shipped by the installed TeraTTS bundle; ids are the model's
    *  own names, so the id is also the label. */
   const [terattsVoices, setTerattsVoices] = useState<readonly string[]>([]);
+  /** Accentuation mode shown next to the engine selector: the optional
+   *  neural component when installed, the dictionary otherwise. Null until
+   *  the first probe lands. */
+  const [accentMode, setAccentMode] = useState<AccentMode | null>(null);
+  const probeAccent = useCallback(() => {
+    commands
+      .getAccentStatus()
+      .then((status) => setAccentMode(status.installed ? 'neural' : 'dictionary'))
+      // A failed probe is not the same as the dictionary mode: a transient
+      // IPC error must not claim the component is missing, and the row must
+      // not stay on «проверяю…» forever.
+      .catch(() => setAccentMode('unknown'));
+  }, []);
   const refreshAvailability = useCallback(() => {
     commands
       .getAvailableEngines()
@@ -317,7 +331,8 @@ export function SettingsModal({
       })
       .catch(() => {});
     commands.getTerattsVoices().then(setTerattsVoices).catch(() => {});
-  }, []);
+    probeAccent();
+  }, [probeAccent]);
   // Whether the user touched the sample-rate selector in this dialog
   // session. The config default is 24000 (the native engine's own default);
   // picking «Silero (нативный)» follows it only while the user made no
@@ -360,6 +375,7 @@ export function SettingsModal({
   useEffect(() => {
     if (!opened) return;
     sampleRateTouchedRef.current = false;
+    probeAccent();
     Promise.all([commands.getConfig(), commands.getAvailableEngines()])
       .then(([config, probed]) => {
         setAvailability(probed);
@@ -831,6 +847,7 @@ export function SettingsModal({
                     form={form}
                     availability={availability}
                     availabilityProbed={availabilityProbed}
+                    accentMode={accentMode}
                     coercedAlert={coercedAlert}
                     engineOptions={engineOptions}
                     piperVoiceOptions={piperVoiceOptions}

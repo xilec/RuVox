@@ -15,6 +15,7 @@ pub mod engine;
 pub mod model_lifecycle;
 pub mod piper;
 pub mod profiles;
+pub mod ruaccent;
 pub mod silero_native;
 pub mod supervisor;
 pub mod switcher;
