@@ -52,7 +52,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   part entries keep working when no whole-word entry exists (#279).
 - **Optional neural accentuation for TeraTTSv2** — a new «Акцентуатор» card in
   the model inventory downloads the RUAccent component (int8 ~150 MB, the
-  recommended default, or fp32 ~500 MB) into `voices/ruaccent-nn/`, shows the
+  recommended variant, or fp32 ~500 MB) into `voices/ruaccent-nn/`, shows the
   installed variant and frees it again on delete; without it the dictionary
   keeps placing stress.
 
