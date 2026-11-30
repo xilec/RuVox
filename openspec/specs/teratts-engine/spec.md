@@ -471,6 +471,12 @@ the timestamps. An engine loaded with `n` lanes and `t` intra-op threads per
 lane SHALL therefore produce the same WAV bytes and timestamps as an engine
 loaded with one lane and the same `t` threads.
 
+The streaming path SHALL return the same word timestamps as the buffered path
+when the caller asks for them: the same `run_plan` closure computes them, and
+the streamed words SHALL use one ordered timeline in whole-utterance codepoint
+coordinates, offset by each chunk's audio start and `text_start`. A caller that
+does not ask for timestamps SHALL NOT pay for the duration predictor.
+
 #### Scenario: The default pool splits the thread budget
 
 - GIVEN a thread budget of 12 intra-op threads
@@ -492,6 +498,14 @@ loaded with one lane and the same `t` threads.
   paths
 - THEN both emit the same samples in the same order, with the same pause parts
   and part offsets
+
+#### Scenario: Streamed timestamps match the buffered ones
+
+- GIVEN an engine loaded with the default pool and a text with several chunks
+- WHEN the text is synthesized through the buffered path and through the
+  streaming path with a timestamp collector
+- THEN both produce the same word list: same words, same start/end times and
+  the same codepoint ranges
 
 #### Scenario: Timestamps keep one ordered timeline across lanes
 
