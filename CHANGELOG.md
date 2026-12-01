@@ -178,6 +178,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **A `+` in the text no longer fails the whole narration** — TeraTTS read a
+  literal plus as its stress mark, so a plus between words (a diff notation, an
+  expression, a version range) made the prepared text one word longer than the
+  source and the run died with «word count changed during preparation». The
+  pipeline now reads a surviving plus as «плюс» (keeping a dictionary stress
+  mark), and a timestamp-alignment mismatch costs that sentence its highlights
+  instead of the recording.
 - **Interrupted entries no longer wait forever** — an entry left `pending` or
   `processing` when the app exited mid-synthesis becomes `error` on the next launch with
   «Синтез прерван при закрытии приложения»; the message is persisted and the

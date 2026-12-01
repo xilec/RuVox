@@ -796,7 +796,7 @@ impl TTSPipeline {
         let mut mapping = tracked.build_mapping();
         // The single gate for the markup invariant: whatever a phase produced,
         // no `<`/`>` may leave the pipeline outside a native code block.
-        self.read_leftover_markup(&mut mapping);
+        self.read_leftover_symbols(&mut mapping);
         // The narrating phases are done, so the blocks the engine reads are
         // put back into the text; their mapping keeps the source block range.
         for block in native_code {
@@ -850,51 +850,82 @@ impl TTSPipeline {
         }
     }
 
-    /// Read a `<`/`>` that survived every phase, so it cannot reach an engine.
+    /// Read the symbols that would break an engine and survived every phase.
     ///
-    /// TeraTTS reads the delimiters only as its own tag syntax and rejects the
-    /// segment; the alphabet-gated engines drop the character and lose what it
-    /// stood for. The prose phase reads the brackets it can still see, but a
-    /// later phase — inline code, code narration, a dictionary reading — writes
-    /// into an already-replaced region, and `TrackedText` refuses to edit those
-    /// (that is what keeps a phase from re-processing another's output), so its
-    /// brackets would silently survive. Reading them once on the finished
-    /// narration text closes that hole for every producer, present and future,
-    /// and keeps the invariant in one place instead of trusting each normalizer.
+    /// `<`/`>`: TeraTTS reads the delimiters only as its own tag syntax and
+    /// rejects the segment; the alphabet-gated engines drop the character and
+    /// lose what it stood for. The prose phase reads the brackets it can still
+    /// see, but a later phase — inline code, code narration, a dictionary
+    /// reading — writes into an already-replaced region, and `TrackedText`
+    /// refuses to edit those (that is what keeps a phase from re-processing
+    /// another's output), so its brackets would silently survive. Reading them
+    /// once on the finished narration text closes that hole for every producer,
+    /// present and future, and keeps the invariant in one place instead of
+    /// trusting each normalizer.
+    ///
+    /// `+`: TeraTTS uses the plus as the stress marker its frontend inserts
+    /// before a stressed vowel, so a lone plus reaches the model as a mark
+    /// pointing at nothing. Worse, the engine strips every plus when it aligns
+    /// its timestamps, so a standalone one makes the prepared text one word
+    /// longer than the source and the whole synthesis fails with "word count
+    /// changed during preparation". Every surviving plus is a spoken operator
+    /// (one reading per sign), except the explicit stress mark a dictionary
+    /// entry writes inside a word right before a Russian vowel.
     ///
     /// Native code blocks are still placeholders here: their text is restored
     /// afterwards and its delimiters belong to the adapter (the TeraTTS
     /// neutralizer blanks them inside the code-block span).
-    fn read_leftover_markup(&self, mapping: &mut CharMapping) {
-        if !mapping.transformed.contains('<') && !mapping.transformed.contains('>') {
+    fn read_leftover_symbols(&self, mapping: &mut CharMapping) {
+        let transformed = &mapping.transformed;
+        if !transformed.contains('<') && !transformed.contains('>') && !transformed.contains('+') {
             return;
         }
 
-        let mut text = String::with_capacity(mapping.transformed.len() + 32);
+        let chars: Vec<char> = transformed.chars().collect();
+        let mut text = String::with_capacity(transformed.len() + 32);
         let mut char_map = Vec::with_capacity(mapping.char_map.len() + 32);
-        let mut chars = mapping.transformed.chars().enumerate().peekable();
-        let mut previous: Option<char> = None;
-        while let Some((index, character)) = chars.next() {
-            if !matches!(character, '<' | '>') {
-                text.push(character);
-                char_map.push(mapping.char_map[index]);
-                previous = Some(character);
-                continue;
-            }
-            // Every codepoint of the reading maps to the bracket it replaces,
+        let mut index = 0;
+        while index < chars.len() {
+            let character = chars[index];
+            // Every codepoint of a reading maps to the symbol it replaces,
             // exactly like the prose phase's replacement.
             let range = mapping.char_map[index];
-            let mut buffer = [0u8; 4];
-            let symbol = character.encode_utf8(&mut buffer);
+            if character == '+' && self.is_stress_mark(&chars, index) {
+                text.push(character);
+                char_map.push(range);
+                index += 1;
+                continue;
+            }
+            // A run of pluses is one token, so "++" reads twice but never with a
+            // stray space between two separate visits.
+            let end = if character == '+' {
+                let mut end = index + 1;
+                while end < chars.len() && chars[end] == '+' {
+                    end += 1;
+                }
+                end
+            } else {
+                index + 1
+            };
+            let readable = matches!(character, '<' | '>' | '+');
+            if !readable {
+                for symbol_character in &chars[index..end] {
+                    text.push(*symbol_character);
+                    char_map.push(range);
+                }
+                index = end;
+                continue;
+            }
+            let reading = self.symbol_reading(character, end - index);
             // This runs after the whitespace post-processing, so the padding is
             // added only where a neighbour does not already provide one.
-            let pad_before = !previous.is_some_and(char::is_whitespace);
-            let pad_after = !chars.peek().is_some_and(|(_, next)| next.is_whitespace());
+            let pad_before = !text.chars().next_back().is_some_and(char::is_whitespace);
+            let pad_after = !chars.get(end).copied().is_some_and(char::is_whitespace);
             if pad_before {
                 text.push(' ');
                 char_map.push(range);
             }
-            for reading_character in self.symbol_normalizer.normalize(symbol).chars() {
+            for reading_character in reading.chars() {
                 text.push(reading_character);
                 char_map.push(range);
             }
@@ -902,11 +933,46 @@ impl TTSPipeline {
                 text.push(' ');
                 char_map.push(range);
             }
-            previous = text.chars().next_back();
+            index = end;
         }
 
         mapping.transformed = text;
         mapping.char_map = char_map;
+    }
+
+    /// Whether the `+` at `index` is the explicit stress mark of a dictionary
+    /// reading (`М+осква`), the one mark TeraTTS understands.
+    ///
+    /// The shape alone cannot decide it: an expression (`а+а`) looks exactly
+    /// like a mark, and reading a dictionary mark as "плюс" instead would
+    /// mangle a pronunciation the user typed. So the token around the mark is
+    /// looked up in the dictionary's stressed readings: only a mark that came
+    /// from an entry is kept.
+    fn is_stress_mark(&self, chars: &[char], index: usize) -> bool {
+        let is_word_char = |c: char| c.is_alphabetic() || c == '+';
+        let mut start = index;
+        while start > 0 && is_word_char(chars[start - 1]) {
+            start -= 1;
+        }
+        let mut end = index + 1;
+        while end < chars.len() && is_word_char(chars[end]) {
+            end += 1;
+        }
+        let word: String = chars[start..end].iter().filter(|c| **c != '+').collect();
+        self.user_dictionary.carries_stress_mark(&word)
+    }
+
+    /// The spoken form of one symbol the operator phase left behind.
+    fn symbol_reading(&self, symbol: char, count: usize) -> String {
+        let run = symbol.to_string().repeat(count);
+        let known = self.symbol_normalizer.normalize(&run);
+        if known != run.as_str() {
+            return known.to_string();
+        }
+        // A run longer than the table's longest entry reads once per sign.
+        let single = symbol.to_string();
+        let unit = self.symbol_normalizer.normalize(&single);
+        vec![unit; count].join(" ")
     }
 
     // ── Private processing helpers ─────────────────────────────────────────────
