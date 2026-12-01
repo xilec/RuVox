@@ -205,8 +205,9 @@ impl TeraTtsEngine {
 
             // One continuous Opus stream, encoded on its own thread while the
             // model synthesizes. A bounded channel keeps the queue at a few
-            // blocks; the encoder is faster than real time and cannot fall
-            // behind a synthesis that itself runs slower than real time.
+            // blocks: the shipped codec runs ~230x real time against a model
+            // at ~30x, so the producer never waits. In an unoptimized dev build
+            // the codec drops to ~4x and the encoder does become the limiter.
             let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(ENCODER_QUEUE_BLOCKS);
             let encoder_path = part_path.clone();
             let encoder = std::thread::spawn(move || {
