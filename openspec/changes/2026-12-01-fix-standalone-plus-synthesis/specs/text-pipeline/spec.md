@@ -21,9 +21,13 @@ phase that runs first, so only the remaining single brackets are read here.
 
 The same phase SHALL read a `+` that survived every earlier phase as "плюс",
 also surrounded by spaces, one reading per sign, so a run `++` reads "плюс
-плюс". A `+` that sits inside a word and immediately before a Russian vowel
-SHALL NOT be read: that is the explicit stress mark a dictionary entry writes
-(`М+осква`), a pronunciation hint the engine consumes rather than text. A `+`
+плюс". A `+` SHALL NOT be read when it is the explicit stress mark of a
+dictionary reading: the token the mark sits in, with its marks removed, is a
+word of some entry's spoken form that carries a mark (`М+осква`). That is a
+pronunciation hint the engine consumes rather than text, and its position
+already carries no sound of its own. The shape alone MUST NOT decide it — an
+expression such as `а+а` looks exactly like a mark — so the exception is
+resolved against the dictionary, not against the surrounding letters. A `+`
 that an earlier phase already narrated never reaches this phase — the
 identifier table spells `C++` as "си плюс плюс" and a numeric sign makes `+7`
 read "плюс семь".
@@ -103,10 +107,17 @@ alignment.
 
 #### Scenario: A dictionary stress mark survives
 
-- GIVEN the input "город М+осква стоит"
+- GIVEN a dictionary entry "moskva" → "М+осква" and the input "в moskva сегодня"
+- WHEN the pipeline processes it under an engine profile that renders the mark
+- THEN the output reads "в М+осква сегодня": the mark of a dictionary reading is
+  kept instead of being spoken as "плюс"
+
+#### Scenario: A mark-shaped plus without a dictionary entry is spoken
+
+- GIVEN no dictionary entry for the token, and the input "зам+ок и а+а"
 - WHEN the pipeline processes it
-- THEN the mark stays in the text, because a `+` inside a word right before a
-  Russian vowel is the dictionary's pronunciation hint
+- THEN both pluses are punctuation and read aloud ("зам плюс ок и а плюс а"): a
+  plus is a mark only when the dictionary says so
 
 #### Scenario: A run of pluses reads once per sign
 

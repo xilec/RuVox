@@ -650,15 +650,11 @@ fn a_lone_plus_between_code_spans_is_read_as_a_word() {
         "`resEdit` + `applyEdit` прогоняются по хэшам",
         &crate::profiles::TERATTS_PROFILE,
     );
-    assert!(
-        !out.text.contains('+'),
-        "a plus must not reach an engine: {}",
-        out.text
-    );
-    assert!(
-        out.text.contains("плюс"),
-        "the operator is spoken: {}",
-        out.text
+    assert_eq!(out.text, "рес едит плюс аппли едит прогоняются по хэшам");
+    assert_eq!(
+        out.mapping.char_map.len(),
+        out.text.chars().count(),
+        "every codepoint of the reading keeps its own position"
     );
 }
 
@@ -675,13 +671,22 @@ fn a_plus_inside_a_word_is_a_spoken_operator_too() {
 
 #[test]
 fn a_dictionary_stress_mark_survives() {
-    // The mark the dictionary writes sits inside a word and right before a
-    // Russian vowel: TeraTTS reads it as a pronunciation hint, so it must not be
-    // spoken as "плюс".
+    // TeraTTS reads a mark as a pronunciation hint, so the mark a dictionary
+    // reading carries must not be spoken as "плюс".
+    let mut p = TTSPipeline::new();
+    p.set_user_dictionary(dictionary_with_mark());
+    let out = p.process_for_engine("в moskva сегодня", &crate::profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "в М+осква сегодня");
+}
+
+#[test]
+fn a_mark_shaped_plus_without_a_dictionary_entry_is_spoken() {
+    // "а+а" has the shape of a stress mark but belongs to no reading, so it is
+    // an expression and reads aloud; only an entry's own mark is kept.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("город М+осква стоит", &crate::profiles::TERATTS_PROFILE);
-    assert_eq!(out.text, "город М+осква стоит");
+    let out = p.process_for_engine("зам+ок и а+а", &crate::profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "зам плюс ок и а плюс а");
 }
 
 #[test]

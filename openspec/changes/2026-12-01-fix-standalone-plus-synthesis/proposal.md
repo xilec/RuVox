@@ -19,8 +19,9 @@ last step because one word had no counterpart.
 
 - `text-pipeline` "Operators and special symbols": the leftover-symbol phase
   reads a `+` that survived every earlier phase as «плюс» (one reading per sign,
-  so `++` reads «плюс плюс»), keeping only the explicit dictionary stress mark —
-  a `+` inside a word and immediately before a Russian vowel (`М+осква`). The
+  so `++` reads «плюс плюс»), keeping only the explicit stress mark of a
+  dictionary reading (`М+осква`) — resolved by looking the token up in the
+  dictionary, because an expression (`а+а`) has exactly the same shape. The
   invariant grows: a narration text reaches an engine without a stray `+`.
 - `teratts-engine` "Approximate word timestamps": a prepared token made only of
   `+` is dropped before the word counts are compared (it is a stress mark that

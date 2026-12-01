@@ -881,61 +881,46 @@ impl TTSPipeline {
             return;
         }
 
+        let chars: Vec<char> = transformed.chars().collect();
         let mut text = String::with_capacity(transformed.len() + 32);
         let mut char_map = Vec::with_capacity(mapping.char_map.len() + 32);
-        let mut chars = mapping.transformed.chars().enumerate().peekable();
-        let mut previous: Option<char> = None;
-        while let Some((index, character)) = chars.next() {
+        let mut index = 0;
+        while index < chars.len() {
+            let character = chars[index];
             // Every codepoint of a reading maps to the symbol it replaces,
             // exactly like the prose phase's replacement.
             let range = mapping.char_map[index];
-            let run = if character == '+' {
-                // Consume the whole run, so "++" is one reading and not two.
-                let mut run = String::from("+");
-                while let Some((_, next)) = chars.peek().copied() {
-                    if next != '+' {
-                        break;
-                    }
-                    chars.next();
-                    run.push('+');
-                }
-                run
-            } else {
-                character.to_string()
-            };
-            let readable = match character {
-                '<' | '>' => true,
-                // A `+` inside a word and right before a Russian vowel is the
-                // explicit stress mark the user dictionary writes (`М+осква`),
-                // the one mark TeraTTS understands: keep it. Every other `+` is
-                // punctuation and is read aloud.
-                '+' => {
-                    let stress_mark = previous.is_some_and(char::is_alphanumeric)
-                        && chars
-                            .peek()
-                            .is_some_and(|(_, next)| crate::dictionary::is_stressed_vowel(*next));
-                    !stress_mark
-                }
-                _ => false,
-            };
-            if !readable {
-                for symbol_character in run.chars() {
-                    text.push(symbol_character);
-                    char_map.push(range);
-                }
-                previous = Some(character);
+            if character == '+' && self.is_stress_mark(&chars, index) {
+                text.push(character);
+                char_map.push(range);
+                index += 1;
                 continue;
             }
-            let reading = if character == '+' {
-                let unit = self.symbol_normalizer.normalize("+");
-                vec![unit; run.chars().count()].join(" ")
+            // A run of pluses is one token, so "++" reads twice but never with a
+            // stray space between two separate visits.
+            let end = if character == '+' {
+                let mut end = index + 1;
+                while end < chars.len() && chars[end] == '+' {
+                    end += 1;
+                }
+                end
             } else {
-                self.symbol_normalizer.normalize(&run).to_string()
+                index + 1
             };
+            let readable = matches!(character, '<' | '>' | '+');
+            if !readable {
+                for symbol_character in &chars[index..end] {
+                    text.push(*symbol_character);
+                    char_map.push(range);
+                }
+                index = end;
+                continue;
+            }
+            let reading = self.symbol_reading(character, end - index);
             // This runs after the whitespace post-processing, so the padding is
             // added only where a neighbour does not already provide one.
-            let pad_before = !previous.is_some_and(char::is_whitespace);
-            let pad_after = !chars.peek().is_some_and(|(_, next)| next.is_whitespace());
+            let pad_before = !text.chars().next_back().is_some_and(char::is_whitespace);
+            let pad_after = !chars.get(end).copied().is_some_and(char::is_whitespace);
             if pad_before {
                 text.push(' ');
                 char_map.push(range);
@@ -948,11 +933,46 @@ impl TTSPipeline {
                 text.push(' ');
                 char_map.push(range);
             }
-            previous = text.chars().next_back();
+            index = end;
         }
 
         mapping.transformed = text;
         mapping.char_map = char_map;
+    }
+
+    /// Whether the `+` at `index` is the explicit stress mark of a dictionary
+    /// reading (`М+осква`), the one mark TeraTTS understands.
+    ///
+    /// The shape alone cannot decide it: an expression (`а+а`) looks exactly
+    /// like a mark, and reading a dictionary mark as "плюс" instead would
+    /// mangle a pronunciation the user typed. So the token around the mark is
+    /// looked up in the dictionary's stressed readings: only a mark that came
+    /// from an entry is kept.
+    fn is_stress_mark(&self, chars: &[char], index: usize) -> bool {
+        let is_word_char = |c: char| c.is_alphabetic() || c == '+';
+        let mut start = index;
+        while start > 0 && is_word_char(chars[start - 1]) {
+            start -= 1;
+        }
+        let mut end = index + 1;
+        while end < chars.len() && is_word_char(chars[end]) {
+            end += 1;
+        }
+        let word: String = chars[start..end].iter().filter(|c| **c != '+').collect();
+        self.user_dictionary.carries_stress_mark(&word)
+    }
+
+    /// The spoken form of one symbol the operator phase left behind.
+    fn symbol_reading(&self, symbol: char, count: usize) -> String {
+        let run = symbol.to_string().repeat(count);
+        let known = self.symbol_normalizer.normalize(&run);
+        if known != run.as_str() {
+            return known.to_string();
+        }
+        // A run longer than the table's longest entry reads once per sign.
+        let single = symbol.to_string();
+        let unit = self.symbol_normalizer.normalize(&single);
+        vec![unit; count].join(" ")
     }
 
     // ── Private processing helpers ─────────────────────────────────────────────

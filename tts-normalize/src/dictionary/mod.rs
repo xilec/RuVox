@@ -499,6 +499,22 @@ impl UserDictionary {
         self.entry_for(word_lower).is_some()
     }
 
+    /// True when *word* is a word of some entry's spoken form that carries an
+    /// explicit stress mark (`М+осква` → "Москва"). The pipeline reads every
+    /// other `+` aloud, so this is what keeps a dictionary mark from being
+    /// spoken as "плюс": the mark belongs to a known reading, while a plus that
+    /// reached the text any other way (an expression, a diff notation) is
+    /// punctuation. The comparison is on the mark-free text of a single word,
+    /// because a spoken form may hold several words.
+    pub fn carries_stress_mark(&self, word: &str) -> bool {
+        self.entries.values().any(|entry| {
+            entry.to.split_whitespace().any(|part| {
+                part.contains(STRESS_MARK)
+                    && part.chars().filter(|c| *c != STRESS_MARK).eq(word.chars())
+            })
+        })
+    }
+
     /// True when at least one key or inflected form is written in `script`.
     /// The pre-pass uses it to skip a candidate scan for a script the
     /// dictionary cannot match.
