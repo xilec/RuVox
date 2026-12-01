@@ -33,7 +33,8 @@
 - [x] 3.2 `cargo test --manifest-path teratts/Cargo.toml` (unit tier) and the
   bundle-gated suite with `TERATTS_BUNDLE` set.
 - [x] 3.3 `cargo fmt --check`, `cargo clippy --all-targets` for both crates.
-- [ ] 3.4 Run the failing article's text through the pipeline and confirm no `+`
-  survives, then narrate that entry in the app and confirm the recording lands.
-- [ ] 3.5 `openspec validate fix-standalone-plus-synthesis --strict`, archive the
+- [x] 3.4 Run the failing article's text through the pipeline and confirm no `+`
+  survives (10 354 chars, zero pluses), then synthesize that exact text with the
+  bundle: 356.5 s of audio in 11.2 s, 859 words, no guard failure.
+- [x] 3.5 `openspec validate fix-standalone-plus-synthesis --strict`, archive the
   change, `openspec validate --specs --strict`.

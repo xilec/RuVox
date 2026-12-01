@@ -867,10 +867,28 @@ readings come from the shared `SYMBOLS` table (the same one the inline-code and
 identifier normalizers use), so a single table entry owns the wording.
 Multi-character operators take priority: they are consumed by the operator
 phase that runs first, so only the remaining single brackets are read here.
+
+The same phase SHALL read a `+` that survived every earlier phase as "плюс",
+also surrounded by spaces, one reading per sign, so a run `++` reads "плюс
+плюс". A `+` SHALL NOT be read when it is the explicit stress mark of a
+dictionary reading: the token the mark sits in, with its marks removed, is a
+word of some entry's spoken form that carries a mark (`М+осква`). That is a
+pronunciation hint the engine consumes rather than text, and its position
+already carries no sound of its own. The shape alone MUST NOT decide it — an
+expression such as `а+а` looks exactly like a mark — so the exception is
+resolved against the dictionary, not against the surrounding letters. A `+`
+that an earlier phase already narrated never reaches this phase — the
+identifier table spells `C++` as "си плюс плюс" and a numeric sign makes `+7`
+read "плюс семь".
+
 Invariant: the text handed to an engine SHALL NOT contain a stray `<` or `>`
 outside a native code-block span (those spans are restored after every
 narrating phase, and the TeraTTS adapter neutralises their tag delimiters
-before wrapping).
+before wrapping), and SHALL NOT contain a `+` other than a dictionary stress
+mark. TeraTTS reads a `+` as the stress marker its frontend writes before a
+stressed vowel, and it strips every `+` from the source words when it aligns
+timestamps, so a stray one both misleads the model and breaks the word-count
+alignment.
 
 #### Scenario: Strict equality operator
 
@@ -921,6 +939,40 @@ before wrapping).
 - WHEN the pipeline processes it
 - THEN the bracket narration does not touch the restored code text, and only
   the adapter neutralises the delimiters before wrapping
+
+#### Scenario: A standalone plus is spoken
+
+- GIVEN the input "`resEdit` + `applyEdit` прогоняются по хэшам"
+- WHEN the pipeline processes it with the `teratts` profile
+- THEN the output contains no `+` and the operator reads "плюс", so no stray
+  stress mark reaches the engine
+
+#### Scenario: A plus inside a word is spoken too
+
+- GIVEN the input "если a+b больше"
+- WHEN the pipeline processes it
+- THEN the plus reads as a spoken operator ("если эй плюс би больше") instead
+  of staying as punctuation
+
+#### Scenario: A dictionary stress mark survives
+
+- GIVEN a dictionary entry "moskva" → "М+осква" and the input "в moskva сегодня"
+- WHEN the pipeline processes it under an engine profile that renders the mark
+- THEN the output reads "в М+осква сегодня": the mark of a dictionary reading is
+  kept instead of being spoken as "плюс"
+
+#### Scenario: A mark-shaped plus without a dictionary entry is spoken
+
+- GIVEN no dictionary entry for the token, and the input "зам+ок и а+а"
+- WHEN the pipeline processes it
+- THEN both pluses are punctuation and read aloud ("зам плюс ок и а плюс а"): a
+  plus is a mark only when the dictionary says so
+
+#### Scenario: A run of pluses reads once per sign
+
+- GIVEN the input "счёт ++ в конце"
+- WHEN the pipeline processes it
+- THEN the output reads "счёт плюс плюс в конце"
 
 ### Requirement: Code identifiers
 
