@@ -185,6 +185,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   pipeline now reads a surviving plus as «плюс» (keeping a dictionary stress
   mark), and a timestamp-alignment mismatch costs that sentence its highlights
   instead of the recording.
+- **An engine failure no longer blames the ttsd sidecar** — the queue card showed
+  «ttsd error [synthesis_failed]: Ошибка синтеза TeraTTS: …», naming a component
+  the run never touched. An in-process engine (TeraTTS, Silero Native, Piper)
+  now stores its own sentence alone; the Python sidecar's failures keep their
+  label and code.
 - **Interrupted entries no longer wait forever** — an entry left `pending` or
   `processing` when the app exited mid-synthesis becomes `error` on the next launch with
   «Синтез прерван при закрытии приложения»; the message is persisted and the
