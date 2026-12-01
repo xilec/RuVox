@@ -7,6 +7,8 @@
 //! may lag an ASR reference by 0.2–0.4 s — acceptable for a reading aid, and
 //! documented in the capability spec.
 
+use tracing::warn;
+
 use crate::error::{Error, Result};
 
 /// One highlighted word.
@@ -81,7 +83,11 @@ pub struct ChunkTiming {
 /// Tokens made only of dropped characters (a standalone em dash, a number when
 /// the caller bypassed the pipeline) disappear from the prepared text, so they
 /// are filtered out of the source list before the counts are compared; keeping
-/// them would reject the whole chunk for a cosmetic difference.
+/// them would reject the whole chunk for a cosmetic difference. A prepared
+/// token made only of `+` (a stress mark standing on its own) is filtered for
+/// the same reason. A remaining mismatch costs this chunk its timestamps — the
+/// words simply get no highlight — instead of failing the whole synthesis: the
+/// timeline is a reading aid, and the audio is already produced by then.
 pub fn chunk_timestamps(
     original: &str,
     prepared_inner: &str,
@@ -99,16 +105,28 @@ pub fn chunk_timestamps(
         .into_iter()
         .filter(|(word, _, _)| !word.chars().all(|character| dropped.contains(&character)))
         .collect();
-    let prepared = words(prepared_inner);
+    // A token made only of `+` is a stress mark without a vowel: the frontend
+    // writes `+` before a stressed vowel, so a mark standing on its own (a
+    // literal plus in the text) carries no speech. The source words are stripped
+    // of every `+`, so such a mark has no counterpart there and is dropped here
+    // too, keeping the two lists aligned.
+    let prepared: Vec<_> = words(prepared_inner)
+        .into_iter()
+        .filter(|(word, _, _)| !word.chars().all(|character| character == '+'))
+        .collect();
     if source.is_empty() {
         return Ok(Vec::new());
     }
     if source.len() != prepared.len() {
-        return Err(Error::Synthesis(format!(
-            "word count changed during preparation: {} -> {}",
-            source.len(),
-            prepared.len()
-        )));
+        // Word timestamps are a reading aid, so one chunk without highlights is
+        // far better than failing a synthesis that may have already run for
+        // minutes. The mismatch is a bug worth a log line, not a lost recording.
+        warn!(
+            source_words = source.len(),
+            prepared_words = prepared.len(),
+            "word count changed during preparation; skipping word timestamps for this chunk"
+        );
+        return Ok(Vec::new());
     }
 
     let prepared_chars: Vec<char> = prepared_inner.chars().collect();
@@ -263,22 +281,45 @@ mod tests {
         assert!((silence - 0.1).abs() < 1e-6);
     }
 
+    /// A standalone plus is a stress mark the engine cannot anchor to a word:
+    /// it is absent from the source list (every `+` is stripped there), so it
+    /// must not shift the alignment or fail the chunk.
     #[test]
-    fn a_word_count_mismatch_is_an_error() {
-        assert!(
-            chunk_timestamps(
-                "два слова",
-                "одно",
-                &[],
-                ChunkTiming {
-                    chunk_start: 0,
-                    audio_start: 0.0,
-                    audio_end: 1.0,
-                    leading_silence: 0.0
-                },
-                fake_predict
-            )
-            .is_err()
-        );
+    fn a_stray_stress_mark_is_dropped_instead_of_failing_the_chunk() {
+        let words = chunk_timestamps(
+            "рес едит  аппли едит",
+            "рес ед+ит + аппли ед+ит",
+            &[],
+            ChunkTiming {
+                chunk_start: 0,
+                audio_start: 0.0,
+                audio_end: 2.0,
+                leading_silence: 0.0,
+            },
+            fake_predict,
+        )
+        .unwrap();
+        let words: Vec<&str> = words.iter().map(|word| word.word.as_str()).collect();
+        assert_eq!(words, vec!["рес", "едит", "аппли", "едит"]);
+    }
+
+    /// A mismatch no filter can explain costs the chunk its highlights, not the
+    /// whole recording.
+    #[test]
+    fn a_word_count_mismatch_skips_the_timestamps() {
+        let words = chunk_timestamps(
+            "два слова",
+            "одно",
+            &[],
+            ChunkTiming {
+                chunk_start: 0,
+                audio_start: 0.0,
+                audio_end: 1.0,
+                leading_silence: 0.0,
+            },
+            fake_predict,
+        )
+        .unwrap();
+        assert!(words.is_empty(), "{words:?}");
     }
 }

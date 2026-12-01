@@ -104,7 +104,7 @@ const STRESSED_VOWELS: [char; 20] = [
     'Я',
 ];
 
-fn is_stressed_vowel(c: char) -> bool {
+pub(crate) fn is_stressed_vowel(c: char) -> bool {
     STRESSED_VOWELS.contains(&c)
 }
 

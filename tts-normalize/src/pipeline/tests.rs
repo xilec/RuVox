@@ -639,6 +639,60 @@ fn everyday_english_words_read_from_the_curated_table() {
 }
 
 #[test]
+fn a_lone_plus_between_code_spans_is_read_as_a_word() {
+    // A literal plus is the stress marker in TeraTTS's own frontend: left alone
+    // it reached the model as a mark pointing at nothing and made the engine's
+    // timestamp alignment see one word more than the source, failing the whole
+    // synthesis ("word count changed during preparation: 20 -> 21").
+    let mut p = TTSPipeline::new();
+    p.set_english_reading(EnglishReading::Narrated);
+    let out = p.process_for_engine(
+        "`resEdit` + `applyEdit` прогоняются по хэшам",
+        &crate::profiles::TERATTS_PROFILE,
+    );
+    assert!(
+        !out.text.contains('+'),
+        "a plus must not reach an engine: {}",
+        out.text
+    );
+    assert!(
+        out.text.contains("плюс"),
+        "the operator is spoken: {}",
+        out.text
+    );
+}
+
+#[test]
+fn a_plus_inside_a_word_is_a_spoken_operator_too() {
+    // "a+b" is an expression the reader expects to hear, and a plus that ends up
+    // glued after normalization (a version range "1.2.7+/1.3.x" becomes
+    // "семь+слэш") is the same punctuation, not a stress mark.
+    let mut p = TTSPipeline::new();
+    p.set_english_reading(EnglishReading::Narrated);
+    let out = p.process_for_engine("если a+b больше", &crate::profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "если эй плюс би больше");
+}
+
+#[test]
+fn a_dictionary_stress_mark_survives() {
+    // The mark the dictionary writes sits inside a word and right before a
+    // Russian vowel: TeraTTS reads it as a pronunciation hint, so it must not be
+    // spoken as "плюс".
+    let mut p = TTSPipeline::new();
+    p.set_english_reading(EnglishReading::Narrated);
+    let out = p.process_for_engine("город М+осква стоит", &crate::profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "город М+осква стоит");
+}
+
+#[test]
+fn a_run_of_pluses_reads_once_per_sign() {
+    let mut p = TTSPipeline::new();
+    p.set_english_reading(EnglishReading::Narrated);
+    let out = p.process_for_engine("счёт ++ в конце", &crate::profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "счёт плюс плюс в конце");
+}
+
+#[test]
 fn backticked_words_read_like_prose() {
     // Inline code used to bypass the English word tables and transliterate
     // letter by letter: `view` sounded «виев», `force` — «форке» and `forge` —

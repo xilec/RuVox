@@ -89,6 +89,40 @@ fn synthesizes_raw_text_with_tokens_dropped_by_the_alphabet() {
     assert!(!out.timestamps.is_empty());
 }
 
+/// A literal `+` in the text is the stress mark the frontend writes before a
+/// vowel. Standing on its own it belongs to no word, and since the timestamp
+/// alignment strips every `+` from a source word it must not be counted as one
+/// either (regression: "word count changed during preparation: 20 -> 21"
+/// failed the whole narration of an article).
+#[test]
+fn a_standalone_plus_does_not_break_the_timestamps() {
+    let Some(dir) = bundle() else {
+        eprintln!("skipping: TERATTS_BUNDLE is not set");
+        return;
+    };
+    let engine = Engine::load(&dir).expect("load bundle");
+    let cancelled = AtomicBool::new(false);
+    let out = engine
+        .synthesize(
+            "рес едит + аппли едит прогоняются",
+            "ru_m5",
+            &policy(),
+            &cancelled,
+        )
+        .expect("synthesize");
+
+    assert!(out.duration_sec > 0.5, "duration {}", out.duration_sec);
+    let words: Vec<&str> = out
+        .timestamps
+        .iter()
+        .map(|word| word.word.as_str())
+        .collect();
+    assert!(
+        words.contains(&"прогоняются") && !words.contains(&"+"),
+        "{words:?}"
+    );
+}
+
 #[test]
 fn synthesizes_mixed_language_segments() {
     let Some(dir) = bundle() else {
