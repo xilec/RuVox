@@ -3,6 +3,49 @@ use super::*;
 use crate::storage::test_util::make_service;
 use crate::tts::progress::ProgressSink;
 
+/// An in-process engine's failure names the engine itself, so the sidecar's
+/// transport label must not be attached: the entry card used to blame "ttsd"
+/// for a TeraTTS failure.
+#[test]
+fn an_in_process_engine_failure_keeps_its_own_message() {
+    let error = TtsError::Ttsd {
+        code: "synthesis_failed".to_string(),
+        message: "Ошибка синтеза TeraTTS: word count changed during preparation".to_string(),
+    };
+    assert_eq!(
+        engine_failure_reason(&error, EngineKind::TeraTts),
+        "Ошибка синтеза TeraTTS: word count changed during preparation"
+    );
+    assert_eq!(
+        engine_failure_reason(&error, EngineKind::SileroNative),
+        "Ошибка синтеза TeraTTS: word count changed during preparation",
+        "any in-process engine is described by its own message"
+    );
+}
+
+/// The sidecar's payload is written for the wire, so its label stays: without it
+/// the message would lose the code that tells a missing voice from a crash.
+#[test]
+fn the_sidecar_failure_keeps_its_transport_label() {
+    let error = TtsError::Ttsd {
+        code: "voice_not_installed".to_string(),
+        message: "voice xenia missing".to_string(),
+    };
+    assert_eq!(
+        engine_failure_reason(&error, EngineKind::Silero),
+        "ttsd error [voice_not_installed]: voice xenia missing"
+    );
+}
+
+/// A transport failure has no engine message at all, so it is stored whole.
+#[test]
+fn a_transport_failure_is_stored_whole() {
+    assert_eq!(
+        engine_failure_reason(&TtsError::Timeout, EngineKind::TeraTts),
+        "ttsd request timed out"
+    );
+}
+
 /// The save measurement exists only when the command encoded the staged WAV.
 /// An engine that encoded during synthesis, and a deliberate engine fallback,
 /// both leave it absent instead of reporting a zero-length pass.

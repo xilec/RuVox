@@ -383,6 +383,14 @@ from the failure it replaces. A failed regeneration SHALL store the failure
 reason while keeping the previous recording playable (see the Entry status
 lifecycle requirement).
 
+The reason SHALL be the text the failing component reported about itself. An
+in-process engine builds a user-facing sentence that names it ("Ошибка синтеза
+TeraTTS: …"), so no transport label SHALL be attached to it: the
+`ttsd error [code]:` prefix belongs to the Python sidecar's wire payload and
+would name a component the run never touched. A failure of the sidecar itself
+SHALL keep that label and code, since its payload carries them and the code
+distinguishes a missing voice from a crash.
+
 #### Scenario: failure reason survives a restart
 
 - GIVEN an entry whose synthesis failed with the engine message
@@ -403,6 +411,22 @@ lifecycle requirement).
 - GIVEN an entry whose failed regeneration is retried
 - WHEN the fresh synthesis reaches `ready`
 - THEN `error_message` is `null`
+
+#### Scenario: an in-process engine's failure carries no sidecar label
+
+- GIVEN an in-process engine fails with "Ошибка синтеза TeraTTS: word count
+  changed during preparation"
+- WHEN the failure is stored in the entry
+- THEN `error_message` is exactly "Ошибка синтеза TeraTTS: word count changed
+  during preparation", without a `ttsd error [synthesis_failed]:` prefix
+
+#### Scenario: a sidecar failure keeps its label and code
+
+- GIVEN the `ttsd` sidecar fails with code `voice_not_installed` and message
+  "voice xenia missing"
+- WHEN the failure is stored in the entry
+- THEN `error_message` is "ttsd error [voice_not_installed]: voice xenia
+  missing", so the code survives for the UI
 
 ### Requirement: Inline synthesis cancel
 

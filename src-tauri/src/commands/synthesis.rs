@@ -93,6 +93,21 @@ impl SynthesisError {
     }
 }
 
+/// The reason stored in `error_message` when an engine run fails: the message
+/// the engine reported, without a transport label it never used.
+///
+/// The in-process engines build a user-facing sentence of their own («Ошибка
+/// синтеза TeraTTS: …»), while `TtsError::Ttsd` renders as "ttsd error [code]:
+/// …", a label that belongs to the Python sidecar. Attaching it to TeraTTS's
+/// message blamed the wrong component in the entry card. The sidecar's own
+/// payload is written for the wire and is not a sentence, so it keeps the label.
+pub(super) fn engine_failure_reason(error: &TtsError, kind: EngineKind) -> String {
+    match error {
+        TtsError::Ttsd { message, .. } if kind != EngineKind::Silero => message.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// Shared core for [`run_normalization`] and [`preview_normalization`]: runs
 /// the CPU-bound pipeline on a blocking thread. Also returns the code block
 /// narration mode captured in the same critical section that produced the
@@ -316,9 +331,14 @@ pub(super) async fn synthesize_audio(
                 synthesize_entered.lock().remove(entry_id);
                 retry
             };
-            retry.map_err(|e| SynthesisError::TtsFailed(e.to_string()))?
+            retry.map_err(|e| SynthesisError::TtsFailed(engine_failure_reason(&e, tts.kind())))?
         }
-        Err(e) => return Err(SynthesisError::TtsFailed(e.to_string())),
+        Err(e) => {
+            return Err(SynthesisError::TtsFailed(engine_failure_reason(
+                &e,
+                tts.kind(),
+            )));
+        }
     };
 
     Ok(SynthOutcome {
