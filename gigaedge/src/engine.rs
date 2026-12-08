@@ -185,9 +185,10 @@ impl Engine {
         let mut words = Vec::with_capacity(pending.len());
         for word in pending {
             let source = formatted.source_range(word.source);
-            let written = &text[source.begin..source.end()];
+            // A user-dictionary `+` is a stress hint, not part of the word.
+            let written = text[source.begin..source.end()].replace('+', "");
             words.push(WordTiming {
-                text: written.to_string(),
+                text: written,
                 source,
                 start_ms: (word.start * ms_per_frame + word.pause_ms as f64)
                     .round()

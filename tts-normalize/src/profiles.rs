@@ -131,12 +131,13 @@ pub static TERATTS_PROFILE: TextProfile = TextProfile {
 };
 
 /// GigaEdge: a Russian-only acoustic model whose upstream normalizer is
-/// replaced by the RuVox pipeline. The model reads at most 400 code points at
-/// speed 1, so the pipeline chunker keeps that hard ceiling while the engine
-/// still splits at its own 180-character sentence limit. Stress is
-/// [`Stress::Manual`]: the port honours an explicit `+` mark and its own
-/// dictionaries decide the rest. The pauses are the sentence and clause pauses
-/// of the acoustic frontend.
+/// replaced by the RuVox pipeline. The acoustic input is at most 400 in the
+/// model's training-length measure at speed 1, so the profile keeps that
+/// ceiling while the engine re-splits at its own 180-character sentence
+/// limit. Stress is [`Stress::Auto`]: the port predicts it from its own
+/// dictionaries and models, and an explicit `+` mark from the user dictionary
+/// overrides the prediction. The pauses are the sentence and clause pauses of
+/// the acoustic frontend; the engine inserts them itself.
 pub static GIGAEDGE_PROFILE: TextProfile = TextProfile {
     languages: &["ru"],
     reads_latin_natively: false,
@@ -146,13 +147,13 @@ pub static GIGAEDGE_PROFILE: TextProfile = TextProfile {
     },
     digits: Digits::Expanded,
     units: Units::Expanded,
-    stress: Stress::Manual,
+    stress: Stress::Auto,
     charset: Charset::ModelAlphabet,
     chunk: Chunk {
         limit: Limit::Chars(400),
         pauses: Pauses {
             paragraph_ms: 500,
-            segment_ms: 250,
+            segment_ms: 150,
         },
     },
     markup: Markup::None,
@@ -335,5 +336,15 @@ mod tests {
     fn piper_chunk_limit_is_the_measured_memory_bound() {
         assert_eq!(PIPER_PROFILE.chunk.char_limit(), Some(500));
         assert_eq!(PIPER_PROFILE.chunk.paragraph_pause_sec(), 0.45);
+    }
+
+    #[test]
+    fn gigaedge_profile_declares_its_model_limits() {
+        assert_eq!(GIGAEDGE_PROFILE.chunk.limit, Limit::Chars(400));
+        assert_eq!(GIGAEDGE_PROFILE.chunk.paragraph_pause_sec(), 0.5);
+        assert_eq!(GIGAEDGE_PROFILE.chunk.segment_pause_sec(), 0.15);
+        assert_eq!(GIGAEDGE_PROFILE.stress, Stress::Auto);
+        assert_eq!(GIGAEDGE_PROFILE.charset, Charset::ModelAlphabet);
+        assert_eq!(GIGAEDGE_PROFILE.markup, Markup::None);
     }
 }

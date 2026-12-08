@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -156,6 +156,9 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [download, setDownload] = useState<DownloadState | null>(null);
+  // The bundle this dialog started; events for other assets (an inline
+  // download in Settings) must not adopt this dialog's progress or toast.
+  const ownedBundleRef = useRef<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelAssetStatus | null>(null);
   const [accent, setAccent] = useState<AccentStatus | null>(null);
   const [accentBusy, setAccentBusy] = useState(false);
@@ -226,13 +229,22 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
     if (!opened) return;
     const unlisteners = [
       events.bundleDownloadStarted((p) => {
+        if (p.engine !== ownedBundleRef.current && p.engine !== ACCENT_COMPONENT_ID) return;
         setDownload({ asset: p.engine, file: 'manifest.json', percent: 0 });
       }),
       events.bundleDownloadProgress((p) => {
+        if (p.engine !== ownedBundleRef.current && p.engine !== ACCENT_COMPONENT_ID) return;
         setDownload({ asset: p.engine, file: p.file, percent: bundleDownloadPercent(p) });
       }),
       events.bundleDownloadFinished((p) => {
-        setDownload(null);
+        // The refresh happens for any bundle: it may have been installed from
+        // Settings while this dialog was open. Only a download this dialog
+        // started drives the progress bar and the toast.
+        const owned = p.engine === ownedBundleRef.current;
+        if (owned) {
+          ownedBundleRef.current = null;
+          setDownload(null);
+        }
         if (p.engine === ACCENT_COMPONENT_ID) {
           // The component is committed after this event, so the status reload
           // happens in the command promise instead of here. The card shows
@@ -242,13 +254,13 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
         }
         load(false);
         onAvailabilityChanged();
-        if (p.ok) {
+        if (p.ok && owned) {
           notifications.show({
             title: t('settings.models.installed.title'),
             message: t('settings.models.installed.message'),
             color: 'green',
           });
-        } else {
+        } else if (!p.ok && owned) {
           notifications.show({
             title: t('settings.models.failed.title'),
             message: p.message ?? t('bundle.unknown_error'),
@@ -282,6 +294,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   }, [opened, t, onAvailabilityChanged]);
 
   const install = (asset: ModelAssetStatus) => {
+    if (asset.kind === 'bundle') ownedBundleRef.current = asset.id;
     setDownload({ asset: asset.id, file: 'manifest.json', percent: 0 });
     const start =
       asset.kind === 'voice'

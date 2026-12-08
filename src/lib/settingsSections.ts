@@ -5,7 +5,7 @@
 
 import type { MessageKey } from '../i18n/ru';
 import { translate } from './i18n';
-import type { EngineKind, ImportAssetMode, ReadingWidth } from './tauri';
+import type { EngineKind, ImportAssetMode, ModelAssetId, ReadingWidth } from './tauri';
 
 /** Single source of truth for the form state shared by every section. */
 export interface SettingsFormValues {
@@ -279,10 +279,7 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
  * this catalogue so the section body stays a pure renderer; the same assets are
  * the `ModelAssetId` bundle entries of the models inventory.
  */
-export type BundleEngineKind = Extract<
-  EngineKind,
-  'silero_native' | 'teratts' | 'gigaedge'
->;
+export type BundleEngineKind = Exclude<ModelAssetId, `piper:${string}`>;
 
 export interface BundleEngineRow {
   readonly engine: BundleEngineKind;

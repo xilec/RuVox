@@ -59,11 +59,12 @@ export function displayVoice(
         ? tt('settings.speaker.random')
         : sileroSpeakerLabel(voice);
     case 'teratts':
+      // TeraTTS ids (`ru_m5`, ...) are already human-readable.
+      return voice;
     case 'gigaedge':
       return gigaEdgeVoiceLabel(voice, tt);
     default:
-      // TeraTTS ids (`ru_m5`, ...) are already human-readable; unknown engines
-      // keep the stored id rather than inventing a name.
+      // Unknown engines keep the stored id rather than inventing a name.
       return voice;
   }
 }

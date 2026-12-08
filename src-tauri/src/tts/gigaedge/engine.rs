@@ -21,11 +21,12 @@
 //! - WAV write failure → `TtsError::Ttsd { code: "synthesis_failed", … }`
 //!
 //! ## Cancellation
-//! The crate checks an `AtomicBool` before every sentence and every flow /
-//! decoder window. `kill_current` flips it; `synthesize` clears it before
-//! starting a new call. A cancelled call returns an error and writes no WAV,
-//! which the synthesis worker reports as the entry's cancellation, matching
-//! the other in-process engines.
+//! Every call captures a generation from an `AtomicU64`; the crate compares it
+//! before every sentence and every flow / decoder window. `kill_current` bumps
+//! the counter, so only the running call is cancelled and a later call cannot
+//! revive it. A cancelled call returns an error and writes no WAV, which the
+//! synthesis worker reports as the entry's cancellation, matching the other
+//! in-process engines.
 //!
 //! ## Word timestamps
 //! The crate derives timings from the model's duration output and reports them
@@ -37,7 +38,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use parking_lot::Mutex as BlockingMutex;
@@ -65,8 +66,11 @@ pub struct GigaEdgeEngine {
     /// callers on a cold engine each pay for their own load (the bundle is
     /// verified and the dictionaries are parsed on every load).
     load_lock: Arc<Mutex<()>>,
-    /// Set by `kill_current`, checked by the crate between sentences.
-    cancel: Arc<AtomicBool>,
+    /// Bumped by `kill_current` and by every new synthesis. A call captures
+    /// its own value and stops when the counter moves on, so cancelling one
+    /// request cannot un-cancel another and a later call cannot revive a
+    /// cancelled one.
+    generation: Arc<AtomicU64>,
     /// Frontend event emitter.
     emitter: Emitter,
 }
@@ -89,7 +93,7 @@ impl GigaEdgeEngine {
             bundle_dir,
             loaded: Arc::new(RwLock::new(None)),
             load_lock: Arc::new(Mutex::new(())),
-            cancel: Arc::new(AtomicBool::new(false)),
+            generation: Arc::new(AtomicU64::new(0)),
             emitter,
         }
     }
@@ -177,16 +181,18 @@ impl GigaEdgeEngine {
     ) -> Result<SynthesizeOutput, TtsError> {
         let engine = self.ensure_loaded().await?;
 
-        // A new call starts uncancelled; `kill_current` flips this flag and the
-        // crate stops before the next sentence or window.
-        self.cancel.store(false, Ordering::SeqCst);
-        let cancel = Arc::clone(&self.cancel);
+        // A new call starts a new generation; `kill_current` bumps the counter
+        // and the crate stops before the next sentence or window.
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = Arc::clone(&self.generation);
 
         progress.report(SynthesisStage::Synthesizing, 0, 1);
         let (timestamps, duration_sec, audio) = tokio::task::spawn_blocking(move || {
             let synthesis = {
                 let mut engine = engine.lock();
-                engine.synthesize(&text, &voice, &|| cancel.load(Ordering::SeqCst))
+                engine.synthesize(&text, &voice, &|| {
+                    current.load(Ordering::SeqCst) != generation
+                })
             }
             .map_err(map_error)?;
 
@@ -201,7 +207,10 @@ impl GigaEdgeEngine {
             // The engine returns the whole phrase at once; write the WAV and
             // only then encode. The WAV stays a valid recording even when the
             // encode fails (the command publishes it as the fallback).
-            write_wav(&staged_path, synthesis.sample_rate, &synthesis.samples)?;
+            if let Err(error) = write_wav(&staged_path, synthesis.sample_rate, &synthesis.samples) {
+                let _ = std::fs::remove_file(&staged_path);
+                return Err(error);
+            }
             let audio = encode_opus(&staged_path, synthesis.sample_rate, &synthesis.samples);
             progress.report(SynthesisStage::Synthesizing, 1, 1);
 
@@ -365,7 +374,11 @@ impl TtsEngine for GigaEdgeEngine {
     }
 
     async fn model_info(&self, _voice: &str) -> Option<ModelInfo> {
-        Self::bundle_model_info(&self.bundle_dir)
+        let bundle_dir = self.bundle_dir.clone();
+        tokio::task::spawn_blocking(move || Self::bundle_model_info(&bundle_dir))
+            .await
+            .ok()
+            .flatten()
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {
@@ -438,7 +451,7 @@ impl TtsEngine for GigaEdgeEngine {
     }
 
     async fn kill_current(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.generation.fetch_add(1, Ordering::SeqCst);
     }
 
     async fn shutdown(&self) -> Result<(), TtsError> {
@@ -568,5 +581,43 @@ mod tests {
 
         let mapped = map_timestamps(words, text, None);
         assert_eq!(mapped[0].original_pos, (0, 6));
+    }
+
+    #[test]
+    fn write_wav_round_trips_the_spec_and_clamps() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("out.wav");
+        write_wav(&path, 24_000, &[-2.0, 0.0, 0.5, 2.0]).expect("write");
+        let reader = hound::WavReader::open(&path).expect("open");
+        assert_eq!(reader.spec().channels, 1);
+        assert_eq!(reader.spec().sample_rate, 24_000);
+        assert_eq!(reader.spec().bits_per_sample, 16);
+        let samples: Vec<i16> = reader.into_samples::<i16>().map(|s| s.unwrap()).collect();
+        assert_eq!(samples, vec![-32767, 0, 16384, 32767]);
+    }
+
+    #[test]
+    fn a_failed_opus_encode_keeps_the_wav() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let wav = dir.path().join("out.wav");
+        std::fs::write(&wav, b"wav").expect("write");
+        // A directory where the part file belongs makes the encoder fail.
+        let part = crate::audio::opus_part_path_for(&wav);
+        std::fs::create_dir(&part).expect("part dir");
+        let outcome = encode_opus(&wav, 24_000, &[0.0; 480]);
+        assert!(matches!(outcome, crate::tts::AudioOutcome::WavFallback));
+        assert!(wav.exists(), "the WAV stays the fallback recording");
+    }
+
+    #[test]
+    fn char_index_floors_a_mid_character_byte() {
+        let offsets = char_offsets("ёж мир");
+        assert_eq!(offsets, vec![0, 2, 4, 5, 7, 9, 11]);
+        assert_eq!(char_index(&offsets, 0), 0);
+        // Offsets inside a multi-byte character floor to its start.
+        assert_eq!(char_index(&offsets, 1), 0);
+        assert_eq!(char_index(&offsets, 3), 1);
+        // The text length maps to the exclusive end index.
+        assert_eq!(char_index(&offsets, 11), 6);
     }
 }

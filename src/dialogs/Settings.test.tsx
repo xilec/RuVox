@@ -27,6 +27,16 @@ const {
   getAccentStatus: vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 }),
   /** Handlers the model inventory subscribes to, so a test can emit one. */
   eventHandlers: {
+    bundleDownloadStarted: null as null | ((payload: { engine: string }) => void),
+    bundleDownloadProgress: null as null | ((payload: {
+      engine: string;
+      file: string;
+      file_idx: number;
+      total_files: number;
+      downloaded_bytes: number;
+      total_bytes: number;
+      skipped?: boolean;
+    }) => void),
     bundleDownloadFinished: null as null | ((payload: { engine: string; ok: boolean }) => void),
   },
 }));
@@ -68,8 +78,22 @@ vi.mock('../lib/tauri', () => ({
     pickDictionaryExportPath: vi.fn().mockResolvedValue(null),
   },
   events: {
-    bundleDownloadStarted: () => Promise.resolve(() => {}),
-    bundleDownloadProgress: () => Promise.resolve(() => {}),
+    bundleDownloadStarted: (handler: (payload: { engine: string }) => void) => {
+      eventHandlers.bundleDownloadStarted = handler;
+      return Promise.resolve(() => {});
+    },
+    bundleDownloadProgress: (handler: (payload: {
+      engine: string;
+      file: string;
+      file_idx: number;
+      total_files: number;
+      downloaded_bytes: number;
+      total_bytes: number;
+      skipped?: boolean;
+    }) => void) => {
+      eventHandlers.bundleDownloadProgress = handler;
+      return Promise.resolve(() => {});
+    },
     bundleDownloadFinished: (handler: (payload: { engine: string; ok: boolean }) => void) => {
       eventHandlers.bundleDownloadFinished = handler;
       return Promise.resolve(() => {});
@@ -154,6 +178,8 @@ describe('SettingsModal code block narration', () => {
     getConfig.mockResolvedValue(makeConfig());
     getTerattsVoices.mockResolvedValue([]);
     getGigaEdgeVoices.mockResolvedValue([]);
+    eventHandlers.bundleDownloadStarted = null;
+    eventHandlers.bundleDownloadProgress = null;
     eventHandlers.bundleDownloadFinished = null;
     getAvailableEngines.mockResolvedValue({
       piper: { available: true, reason: null, reads_latin_natively: false },
@@ -512,6 +538,37 @@ describe('SettingsModal code block narration', () => {
     expect(await openGigaEdgeVoiceOptions()).toEqual(['Мужской', 'Женский']);
   });
 
+  it('keeps the GigaEdge voice when the engine switches to Piper', async () => {
+    getGigaEdgeVoices.mockResolvedValue(['voice_1', 'voice_2']);
+    getConfig.mockResolvedValue(
+      makeConfig({ engine: 'gigaedge', gigaedge_voice: 'voice_1' }),
+    );
+    getAvailableEngines.mockResolvedValue(gigaedgeAvailable());
+    await renderDialog();
+
+    const engineInput = document.querySelector<HTMLInputElement>(
+      'input[value="gigaedge"]',
+    );
+    expect(engineInput, 'GigaEdge engine selected').toBeTruthy();
+    await act(async () => {
+      engineInput!.click();
+      await Promise.resolve();
+    });
+    const piperOption = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent === 'Piper');
+    expect(piperOption, 'Piper option rendered').toBeTruthy();
+    await act(async () => {
+      piperOption!.click();
+      await Promise.resolve();
+    });
+
+    await clickSave();
+    expect(updateConfig.mock.calls[0][0].engine).toBe('piper');
+    // Switching away must not reset the engine-specific voice.
+    expect(updateConfig.mock.calls[0][0].gigaedge_voice).toBe('voice_1');
+  });
+
   it('offers the GigaEdge bundle download and follows its progress', async () => {
     getConfig.mockResolvedValue(makeConfig({ engine: 'piper' }));
     getAvailableEngines.mockResolvedValue({
@@ -537,6 +594,44 @@ describe('SettingsModal code block narration', () => {
     });
     expect(downloadGigaEdgeBundle).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-bundle-download="gigaedge"]')).toBeNull();
+    expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeTruthy();
+
+    // Progress is accepted only for this row; a foreign engine neither moves
+    // the bar nor produces the completion toast.
+    await act(async () => {
+      eventHandlers.bundleDownloadStarted!({ engine: 'teratts' });
+      eventHandlers.bundleDownloadProgress!({
+        engine: 'teratts',
+        file: 'models/decoder.onnx',
+        file_idx: 0,
+        total_files: 1,
+        downloaded_bytes: 1,
+        total_bytes: 2,
+      });
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[data-bundle-progress="gigaedge"]')?.textContent).not.toContain('50');
+
+    await act(async () => {
+      eventHandlers.bundleDownloadStarted!({ engine: 'gigaedge' });
+      eventHandlers.bundleDownloadProgress!({
+        engine: 'gigaedge',
+        file: 'models/decoder.onnx',
+        file_idx: 0,
+        total_files: 1,
+        downloaded_bytes: 42,
+        total_bytes: 100,
+      });
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[data-bundle-progress="gigaedge"]')?.textContent).toContain('42');
+
+    showNotification.mockClear();
+    await act(async () => {
+      eventHandlers.bundleDownloadFinished!({ engine: 'teratts', ok: true });
+      await Promise.resolve();
+    });
+    expect(showNotification).not.toHaveBeenCalled();
     expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeTruthy();
 
     await act(async () => {

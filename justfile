@@ -14,7 +14,7 @@ dev:
     pnpm tauri dev
 
 # Run all tests (Rust + TS + Python)
-test: test-rust test-silero-native test-contract test-normalize test-teratts test-ts test-python
+test: test-rust test-silero-native test-contract test-normalize test-teratts test-gigaedge test-ts test-python
 
 # Rust tests (incl. golden pipeline fixtures)
 test-rust:
@@ -35,6 +35,10 @@ test-silero-native:
 # TeraTTSv2 engine tests (bundle-gated tests skip without TERATTS_BUNDLE)
 test-teratts:
     cargo test --manifest-path teratts/Cargo.toml
+
+# GigaEdge engine tests (bundle-gated tests skip without GIGAEDGE_BUNDLE)
+test-gigaedge:
+    cargo test --manifest-path gigaedge/Cargo.toml
 
 # TypeScript typecheck + unit tests
 test-ts:

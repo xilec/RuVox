@@ -75,6 +75,11 @@ allow = ["GPL-3.0-only"]
 crate = "tts-normalize"
 allow = ["GPL-3.0-only"]
 
+# Same policy for the GigaEdge engine crate (path dependency).
+[[licenses.exceptions]]
+crate = "gigaedge"
+allow = ["GPL-3.0-only"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "warn"

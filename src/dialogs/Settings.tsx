@@ -28,7 +28,7 @@ import { canonicalReadingWidth, READING_SCALE_DEFAULT } from '../lib/reading';
 import { t, useT } from '../lib/i18n';
 import { setLocale, toLocale } from '../stores/locale';
 import { PIPER_VOICES } from '../lib/piperVoices';
-import { gigaEdgeVoiceLabel } from '../lib/gigaedgeVoices';
+import { DEFAULT_GIGAEDGE_VOICE, gigaEdgeVoiceLabel } from '../lib/gigaedgeVoices';
 import { bundleDownloadPercent } from '../lib/bundleDownload';
 import { SILERO_SPEAKERS } from '../lib/sileroVoices';
 import { IconSearch } from '../components/icons';
@@ -160,7 +160,7 @@ const SETTINGS_DEFAULTS: SettingsFormValues = {
   engine: 'teratts',
   piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
-  gigaedge_voice: 'voice_2',
+  gigaedge_voice: DEFAULT_GIGAEDGE_VOICE,
   speaker: 'aidar',
   sample_rate: 24000,
   notify_on_ready: true,
@@ -583,14 +583,14 @@ export function SettingsModal({
         refreshAvailability();
         if (p.ok) {
           notifications.show({
-            title: tt('settings.bundle.finished.title'),
-            message: tt(row.readyMessageKey),
+            title: t('settings.bundle.finished.title'),
+            message: t(row.readyMessageKey),
             color: 'green',
           });
         } else {
           notifications.show({
-            title: tt('settings.bundle.failed.title'),
-            message: p.message ?? tt('bundle.unknown_error'),
+            title: t('settings.bundle.failed.title'),
+            message: p.message ?? t('bundle.unknown_error'),
             color: 'red',
           });
         }
@@ -601,7 +601,7 @@ export function SettingsModal({
         u.then((fn) => fn()).catch(() => {});
       });
     };
-  }, [opened, tt, refreshAvailability]);
+  }, [opened, refreshAvailability]);
 
   const handleDownloadBundle = (row: BundleEngineRow) => {
     if (bundleDownloadRowRef.current) return;

@@ -178,12 +178,13 @@ proportional estimate at sentence granularity rather than failing synthesis.
 
 `GIGAEDGE_PROFILE`: `languages: ["ru"]`, `reads_latin_natively: false`,
 `identifier: Narrate`, `code_block: Narrate`, `Digits::Expanded`,
-`Units::Expanded`, `Stress::Manual`, `Charset::ModelAlphabet`, `Markup::None`,
-`Limit::Chars(400)`, pauses 500 ms paragraph / 250 ms segment (tuned in the
-manual pass).
+`Units::Expanded`, `Stress::Auto`, `Charset::ModelAlphabet`, `Markup::None`,
+`Limit::Chars(400)`, pauses 500 ms paragraph / 150 ms segment (the engine's
+own defaults).
 
-`Chars(400)` is the acoustic ceiling at speed 1; the engine still splits
-internally at 180 characters and inserts its sentence pauses. The profile
+`Chars(400)` is the acoustic ceiling in the model's training-length measure
+at speed 1, not a codepoint count; the engine still splits internally at 180
+characters and inserts its sentence and punctuation pauses. The profile
 declares `Charset::ModelAlphabet` so the adapter, not the pipeline, owns the
 final filter; the formatting pass drops or maps what the alphabet rejects and
 counts the loss in one warn.
@@ -293,5 +294,5 @@ and can be deleted from the inventory.
   it from the bundle if unused.
 - Default voice: `voice_2` matches the upstream graph config; decide after
   listening to both on the benchmark set.
-- Pause tuning: the engine's 500/150/20 ms defaults against the profile's
-  chunk pauses; adjust in the manual pass.
+- Pause tuning: the engine's 500/150/20 ms defaults; revisit in the manual
+  listening pass.

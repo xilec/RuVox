@@ -556,19 +556,20 @@ impl AcousticModel {
             ));
         }
         let decoder_step = num_frames - decoder_overlap;
-        let begin = if self.step == 0 {
-            0
-        } else {
-            num_frames + (self.step - 1) * decoder_step
-        };
-        let take = if self.step == 0 {
-            num_frames
-        } else {
-            decoder_step
-        };
+        let window = flow_window(
+            self.step,
+            self.frames,
+            num_frames,
+            flow_overlap,
+            decoder_overlap,
+        );
+        let StreamWindow {
+            take,
+            begin,
+            window,
+            valid,
+        } = window;
         if begin < self.frames {
-            let window = take + flow_overlap;
-            let valid = window.min(self.frames - begin);
             let mut x = vec![0.0f32; self.channels * window];
             for channel in 0..self.channels {
                 let from = channel * self.frames + begin;
@@ -664,7 +665,12 @@ impl AcousticModel {
         let ready = decoder_step.min(self.audio_frames_left);
         let mut chunk = Vec::with_capacity(ready * samples_per_frame);
         for sample in &wav[..ready * samples_per_frame] {
-            chunk.push((sample * self.gain).clamp(-1.0, 1.0));
+            let scaled = sample * self.gain;
+            chunk.push(if scaled.is_finite() {
+                scaled.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            });
         }
         self.audio_frames_left -= ready;
 
@@ -686,6 +692,44 @@ impl AcousticModel {
         self.decoder_frames_count = kept;
         self.step += 1;
         Ok(chunk)
+    }
+}
+
+/// One flow window of the streaming loop: how many frames the decoder takes
+/// from it, where the window starts in the spectral frames, its width and how
+/// many of its frames are real (the rest are zero padding at the tail).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StreamWindow {
+    take: usize,
+    begin: usize,
+    window: usize,
+    valid: usize,
+}
+
+fn flow_window(
+    step: usize,
+    frames: usize,
+    num_frames: usize,
+    flow_overlap: usize,
+    decoder_overlap: usize,
+) -> StreamWindow {
+    let decoder_step = num_frames - decoder_overlap;
+    let (take, begin) = if step == 0 {
+        (num_frames, 0)
+    } else {
+        (decoder_step, num_frames + (step - 1) * decoder_step)
+    };
+    let window = take + flow_overlap;
+    let valid = if begin < frames {
+        window.min(frames - begin)
+    } else {
+        0
+    };
+    StreamWindow {
+        take,
+        begin,
+        window,
+        valid,
     }
 }
 
@@ -813,4 +857,78 @@ fn take_i64(
         shape.iter().map(|&dim| dim as usize).collect(),
         data.to_vec(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StreamWindow, flow_window};
+
+    #[test]
+    fn the_streaming_windows_match_the_reference_configuration() {
+        // The shipped voice.json: 32 frames per decoder call, 23-frame flow
+        // overlap, 13-frame decoder overlap => 19 frames per further step.
+        let expected = [
+            StreamWindow {
+                take: 32,
+                begin: 0,
+                window: 55,
+                valid: 55,
+            },
+            StreamWindow {
+                take: 19,
+                begin: 32,
+                window: 42,
+                valid: 42,
+            },
+            StreamWindow {
+                take: 19,
+                begin: 51,
+                window: 42,
+                valid: 42,
+            },
+            StreamWindow {
+                take: 19,
+                begin: 70,
+                window: 42,
+                valid: 30,
+            },
+            StreamWindow {
+                take: 19,
+                begin: 89,
+                window: 42,
+                valid: 11,
+            },
+            StreamWindow {
+                take: 19,
+                begin: 108,
+                window: 42,
+                valid: 0,
+            },
+        ];
+        for (step, expected) in expected.into_iter().enumerate() {
+            assert_eq!(flow_window(step, 100, 32, 23, 13), expected, "step {step}");
+        }
+    }
+
+    #[test]
+    fn a_window_shorter_than_the_overlap_is_fully_valid() {
+        assert_eq!(
+            flow_window(0, 10, 32, 23, 13),
+            StreamWindow {
+                take: 32,
+                begin: 0,
+                window: 55,
+                valid: 10
+            }
+        );
+        assert_eq!(
+            flow_window(1, 10, 32, 23, 13),
+            StreamWindow {
+                take: 19,
+                begin: 32,
+                window: 42,
+                valid: 0
+            }
+        );
+    }
 }

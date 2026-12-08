@@ -150,3 +150,18 @@ fn source_ranges_survive_the_formatting() {
         assert_eq!(&text[word.source.begin..word.source.end()], word.text);
     }
 }
+
+#[test]
+fn a_user_stress_mark_is_not_part_of_the_word() {
+    let Some(dir) = bundle() else {
+        eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
+        return;
+    };
+    let mut engine = Engine::load(&dir).expect("load");
+    let synthesis = engine
+        .synthesize("з+амок стоит", "voice_2", &|| false)
+        .expect("synthesize");
+    let first = synthesis.words.first().expect("words");
+    assert_eq!(first.text, "замок");
+    assert!(!synthesis.words.iter().any(|word| word.text.contains('+')));
+}

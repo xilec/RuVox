@@ -238,8 +238,11 @@ interface GenerationParams {
 }
 
 interface ModelParams {
-  name: string;           // e.g. silero-native bundle "model_id" or Piper voice model file name
-  sha256: string | null;  // Checksum where cheaply available (silero-native bundle manifest)
+  name: string;                      // e.g. silero-native bundle "model_id" or Piper voice model file name
+  sha256: string | null;             // Checksum where cheaply available (silero-native bundle manifest)
+  bundle_version?: string | null;    // Bundle release version, when the engine reports one
+  model_id?: string | null;          // Manifest model id, when the engine reports one
+  upstream_revision?: string | null; // Upstream weights revision, when the engine reports one
 }
 ```
 

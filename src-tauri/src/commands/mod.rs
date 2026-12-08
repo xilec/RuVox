@@ -1488,27 +1488,7 @@ async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool
                 asset,
                 &manifest_url,
                 manifest_sha,
-                |bytes| {
-                    let manifest: gigaedge::bundle::Manifest =
-                        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-                    if manifest.format_version != gigaedge::bundle::FORMAT_VERSION {
-                        return Err(format!(
-                            "unsupported bundle format {} (expected {})",
-                            manifest.format_version,
-                            gigaedge::bundle::FORMAT_VERSION
-                        ));
-                    }
-                    Ok(manifest
-                        .files
-                        .into_iter()
-                        .map(|file| crate::tts::bundle_download::BundleFile {
-                            path: file.path,
-                            asset: file.asset,
-                            size: file.size,
-                            sha256: file.sha256,
-                        })
-                        .collect())
-                },
+                crate::tts::gigaedge::download::manifest_files,
                 version,
                 &emitter,
             )

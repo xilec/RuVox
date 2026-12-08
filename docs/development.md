@@ -59,6 +59,7 @@ nix develop -c pnpm tauri dev
 │       └── main.py         # Main stdin→stdout JSON loop
 ├── silero-native/          # Native Silero v5 engine (ONNX Runtime, no Python)
 ├── teratts/                # TeraTTSv2 engine (ONNX Runtime, 44.1 kHz) + bundle exporter
+├── gigaedge/               # GigaEdge TTS engine (ONNX Runtime, 24 kHz) + bundle exporter
 ├── tts-contract/           # Shared text contract: profile types + chunker (data only)
 ├── tts-normalize/          # Normalization pipeline, user dictionary, per-engine profiles
 ├── Cargo.toml              # Cargo workspace root: app + engine/text crates, one lockfile
@@ -85,6 +86,7 @@ nix develop -c cargo test --manifest-path src-tauri/Cargo.toml                  
 nix develop -c cargo test --manifest-path tts-contract/Cargo.toml               # shared contract crate
 nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml              # normalization pipeline + dictionary
 nix develop -c cargo test --manifest-path teratts/Cargo.toml                   # TeraTTSv2 engine (bundle-gated tests skip without TERATTS_BUNDLE)
+nix develop -c cargo test --manifest-path gigaedge/Cargo.toml                  # GigaEdge engine (bundle-gated tests skip without GIGAEDGE_BUNDLE)
 nix develop -c cargo test --manifest-path src-tauri/Cargo.toml --test golden    # golden tests only
 nix develop -c pnpm typecheck                                                   # TypeScript strict
 nix develop -c bash -c "cd ttsd && uv run python -m pytest"                     # Python subprocess

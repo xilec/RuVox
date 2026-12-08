@@ -511,23 +511,38 @@ impl Stresser {
 
     fn parse(&self, text: &str) -> Vec<StressItem> {
         // A '+' is a stress only before a vowel: any other one is dropped
-        // before the words are found.
-        let text = if text.contains('+') {
-            let mut without_stray_marks = String::with_capacity(text.len());
-            let mut chars = text.chars().peekable();
-            while let Some(ch) = chars.next() {
-                if ch != '+' || chars.peek().is_some_and(|next| is_vowel(*next)) {
-                    without_stray_marks.push(ch);
-                }
+        // before the words are found. The original range of every surviving
+        // character is kept, so a dropped mark never shifts the reported
+        // source ranges of the words after it.
+        let mut cleaned = String::with_capacity(text.len());
+        let mut originals: Vec<(usize, usize)> = Vec::new();
+        let mut chars = text.char_indices().peekable();
+        while let Some((begin, ch)) = chars.next() {
+            let end = begin + ch.len_utf8();
+            if ch == '+' && !chars.peek().is_some_and(|(_, next)| is_vowel(*next)) {
+                continue;
             }
-            without_stray_marks
-        } else {
-            text.to_string()
-        };
+            cleaned.push(ch);
+            originals.push((begin, end));
+        }
+        let text = cleaned.as_str();
         let symbols: Vec<(char, usize)> = text
             .char_indices()
             .map(|(begin, value)| (value, begin))
             .collect();
+        // The input range of a range in the cleaned text; every range is
+        // character-aligned, so the first and the last character decide it.
+        let original_range = |range: TextRange| -> TextRange {
+            let first = symbols.partition_point(|(_, begin)| *begin < range.begin);
+            let last = symbols
+                .partition_point(|(_, begin)| *begin < range.end())
+                .saturating_sub(1);
+            let Some((start, _)) = originals.get(first) else {
+                return TextRange::new(text.len(), 0);
+            };
+            let end = originals.get(last).map(|(_, end)| *end).unwrap_or(*start);
+            TextRange::new(*start, end.saturating_sub(*start))
+        };
         let count = symbols.len();
         let begin_of = |index: usize| -> usize {
             if index < count {
@@ -548,7 +563,7 @@ impl Stresser {
                 let symbol = &text[begin_of(i)..begin_of(i + 1)];
                 items.push(StressItem::separator(
                     symbol,
-                    TextRange::new(begin_of(i), symbol.len()),
+                    original_range(TextRange::new(begin_of(i), symbol.len())),
                 ));
                 i += 1;
                 continue;
@@ -576,7 +591,8 @@ impl Stresser {
                     let stressed_parts = split(stressed, '-');
                     for (index, part) in stressed_parts.iter().enumerate() {
                         if index > 0 {
-                            let hyphen = TextRange::new(part_ranges[index].begin - 1, 1);
+                            let hyphen =
+                                original_range(TextRange::new(part_ranges[index].begin - 1, 1));
                             items.push(StressItem::separator("-", hyphen));
                         }
                         let Some(written) = written_parts.get(index) else {
@@ -585,7 +601,7 @@ impl Stresser {
                         let mut item = StressItem::word(
                             without_marks(written),
                             (*part).to_string(),
-                            part_ranges[index],
+                            original_range(part_ranges[index]),
                         );
                         item.text = without_marks(part);
                         item.source = StressSource::Override;
@@ -603,12 +619,16 @@ impl Stresser {
             let mut group = Vec::new();
             for (index, part) in split(word, '-').iter().enumerate() {
                 if index > 0 {
-                    let hyphen = TextRange::new(part_ranges[index].begin - 1, 1);
+                    let hyphen = original_range(TextRange::new(part_ranges[index].begin - 1, 1));
                     items.push(StressItem::separator("-", hyphen));
                 }
                 group.push(items.len());
                 let written = without_marks(part);
-                let mut item = StressItem::word(written, (*part).to_string(), part_ranges[index]);
+                let mut item = StressItem::word(
+                    written,
+                    (*part).to_string(),
+                    original_range(part_ranges[index]),
+                );
                 if part.contains('+') {
                     item.source = StressSource::User;
                 }
@@ -1085,6 +1105,20 @@ mod tests {
         let word = words(&items)[0];
         assert_eq!(word.stressed, "к+от");
         assert_eq!(word.source, StressSource::OneVowel);
+    }
+
+    #[test]
+    fn a_stray_mark_does_not_shift_later_source_ranges() {
+        let (_dir, mut stresser) = stresser(&[]);
+        let input = "кот+ и мир";
+        let items = stresser.stress(input).unwrap();
+        for item in items.iter().filter(|item| item.is_word) {
+            assert_eq!(
+                &input[item.source_range.begin..item.source_range.end()],
+                item.written,
+                "{item:?}"
+            );
+        }
     }
 
     #[test]

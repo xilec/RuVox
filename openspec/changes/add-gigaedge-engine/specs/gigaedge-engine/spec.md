@@ -16,8 +16,9 @@ dictionaries.
 The engine SHALL load from a bundle directory containing `manifest.json`, the
 acoustic models (`models/bert.onnx`, `models/text_qf0.onnx`,
 `models/full_text.onnx`, `models/length_regulator.onnx`, `models/flow.onnx`,
-`models/decoder.onnx`, `models/pause_predictor.onnx` and their `.onnx.data`
-weight files where the graph has one), `models/bert_vocab.txt`,
+`models/decoder.onnx`, `models/pause_predictor.onnx` (optional — a bundle
+without it keeps the text pauses) and their `.onnx.data` weight files where the
+graph has one), `models/bert_vocab.txt`,
 `models/voice.json`, `models/question_rules.json`, and the Russian
 pronunciation data under `text/ru/` (`stress.dict`, `stress.onnx`,
 `stress_vocab.txt`, `yo.dict`, `yo_extra.tsv`, `homographs.tsv`,
