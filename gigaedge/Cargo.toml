@@ -1,0 +1,30 @@
+[package]
+name = "gigaedge"
+version = "0.1.0"
+description = "In-process GigaEdge TTS engine on ONNX Runtime (24 kHz Russian VITS, streaming)"
+authors = []
+license = "GPL-3.0-only"
+repository = "https://github.com/xilec/RuVox"
+edition = "2024"
+rust-version = "1.85"
+
+# `ort`/`ort-sys` pins mirror src-tauri/Cargo.toml exactly (see the long
+# comment there): `load-dynamic` + `disable-linking` mean onnxruntime is
+# dlopened at runtime from `ORT_DYLIB_PATH` instead of fetched at build time,
+# which does not work inside the nix sandbox. Feature unification with
+# src-tauri (which depends on this crate by path) requires identical flags.
+[dependencies]
+# NOTE: do not add `default-features = false` here — with ort rc.12 the
+# minimal feature set miscompiles against the ort-sys bindings (same reason
+# as teratts/Cargo.toml and silero-native/Cargo.toml).
+ort = { version = "=2.0.0-rc.12", features = ["load-dynamic"] }
+ort-sys = { version = "=2.0.0-rc.12", default-features = false, features = ["disable-linking"] }
+thiserror = "2"
+tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+hound = "3"

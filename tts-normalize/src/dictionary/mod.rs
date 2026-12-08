@@ -311,6 +311,7 @@ impl DictionaryScope {
             DictionaryScope::Engine(EngineKind::Piper) => "Piper",
             DictionaryScope::Engine(EngineKind::SileroNative) => "Silero Native",
             DictionaryScope::Engine(EngineKind::TeraTts) => "TeraTTSv2",
+            DictionaryScope::Engine(EngineKind::GigaEdge) => "GigaEdge",
         }
     }
 }

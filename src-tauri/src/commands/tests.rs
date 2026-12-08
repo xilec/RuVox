@@ -85,6 +85,7 @@ fn apply_config_patch_applies_each_field_in_isolation() {
         engine: _,
         piper_voice: _,
         teratts_voice: _,
+        gigaedge_voice: _,
         language: _,
         import_asset_mode: _,
     } = UIConfigPatch::default();
@@ -204,6 +205,13 @@ fn apply_config_patch_applies_each_field_in_isolation() {
             field: "piper_voice",
             patch: UIConfigPatch {
                 piper_voice: Some("irina".to_string()),
+                ..Default::default()
+            },
+        },
+        Case {
+            field: "gigaedge_voice",
+            patch: UIConfigPatch {
+                gigaedge_voice: Some("voice_1".to_string()),
                 ..Default::default()
             },
         },
@@ -344,6 +352,7 @@ fn apply_config_patch_all_none_leaves_config_untouched() {
         engine: "silero".to_string(),
         piper_voice: "irina".to_string(),
         teratts_voice: "ru_m5".to_string(),
+        gigaedge_voice: "voice_2".to_string(),
         language: "ru".to_string(),
         import_asset_mode: "copy".to_string(),
     };
@@ -848,6 +857,22 @@ async fn synthesize_audio_on_teratts_uses_teratts_voice() {
 
     assert_eq!(engine.recorded_voices(), vec!["ru_f1"]);
     assert_eq!(outcome.voice, "ru_f1");
+}
+
+/// GigaEdge has its own voice namespace (`voice_1`, `voice_2`), so the
+/// resolved voice must come from `config.gigaedge_voice` even when another
+/// engine's voice is selected in the same config.
+#[test]
+fn voice_for_engine_gigaedge_uses_gigaedge_voice() {
+    let config = UIConfig {
+        engine: "gigaedge".to_string(),
+        gigaedge_voice: "voice_1".to_string(),
+        teratts_voice: "ru_f1".to_string(),
+        piper_voice: "ruslan".to_string(),
+        speaker: "aidar".to_string(),
+        ..UIConfig::default()
+    };
+    assert_eq!(voice_for_engine(EngineKind::GigaEdge, &config), "voice_1");
 }
 
 /// A `voice_not_installed` failure on the active Piper engine enters the

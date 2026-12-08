@@ -2,6 +2,7 @@
 // everything that needs to read or transform `(config, availability)` lives
 // here so it can be unit-tested with Vitest in isolation from the Tauri shell.
 
+import { DEFAULT_GIGAEDGE_VOICE } from './gigaedgeVoices';
 import { DEFAULT_PIPER_VOICE } from './piperVoices';
 import type { AvailableEngines, EngineKind, UIConfig, UIConfigPatch } from './tauri';
 
@@ -31,18 +32,21 @@ function coerceSpeakerForEngine(engine: EngineKind, speaker: string): string {
 /**
  * Voice id the backend will use for `engine` — mirrors `voice_for_engine` in
  * `src-tauri/src/commands/synthesis.rs`: Piper uses `piper_voice`, both Silero
- * engines use `speaker`, TeraTTS uses `teratts_voice`. Used as part of the
- * dictionary preview cache key, so a voice change cannot serve stale audio.
+ * engines use `speaker`, TeraTTS uses `teratts_voice`, GigaEdge uses
+ * `gigaedge_voice`. Used as part of the dictionary preview cache key, so a
+ * voice change cannot serve stale audio.
  */
 export function voiceForEngine(
   engine: EngineKind,
-  config: Pick<UIConfig, 'piper_voice' | 'speaker' | 'teratts_voice'>,
+  config: Pick<UIConfig, 'piper_voice' | 'speaker' | 'teratts_voice' | 'gigaedge_voice'>,
 ): string {
   switch (engine) {
     case 'piper':
       return config.piper_voice || DEFAULT_PIPER_VOICE;
     case 'teratts':
       return config.teratts_voice || DEFAULT_TERATTS_VOICE;
+    case 'gigaedge':
+      return config.gigaedge_voice || DEFAULT_GIGAEDGE_VOICE;
     case 'silero':
     case 'silero_native':
       return config.speaker || DEFAULT_SILERO_SPEAKER;
@@ -60,6 +64,9 @@ export interface EngineFormState {
   /** Voice the user picked for TeraTTS (`config.teratts_voice`). Persisted
    *  across engine flips for the same reason. */
   terattsVoice: string;
+  /** Voice the user picked for GigaEdge (`config.gigaedge_voice`). Persisted
+   *  across engine flips for the same reason. */
+  gigaEdgeVoice: string;
   /** When `true`, show an inline alert telling the user we coerced the form
    *  away from their saved engine because it's currently unavailable. */
   coercedAwayFromUnavailable: boolean;
@@ -72,7 +79,10 @@ export interface EngineFormState {
  * coercion so the UI can surface a one-shot alert.
  */
 export function computeEngineFormState(
-  config: Pick<UIConfig, 'engine' | 'piper_voice' | 'speaker' | 'teratts_voice'>,
+  config: Pick<
+    UIConfig,
+    'engine' | 'piper_voice' | 'speaker' | 'teratts_voice' | 'gigaedge_voice'
+  >,
   availability: AvailabilityMap,
 ): EngineFormState {
   const savedEngine = coerceEngineKind(config.engine);
@@ -86,13 +96,16 @@ export function computeEngineFormState(
     piperVoice: config.piper_voice || DEFAULT_PIPER_VOICE,
     sileroSpeaker: coerceSpeakerForEngine(engine, config.speaker || DEFAULT_SILERO_SPEAKER),
     terattsVoice: config.teratts_voice || DEFAULT_TERATTS_VOICE,
+    gigaEdgeVoice: config.gigaedge_voice || DEFAULT_GIGAEDGE_VOICE,
     coercedAwayFromUnavailable: !savedAvailable && engine !== savedEngine,
   };
 }
 
 /** Map a persisted (possibly stale / unknown) engine string to a known kind. */
 function coerceEngineKind(raw: string): EngineKind {
-  return raw === 'silero' || raw === 'silero_native' || raw === 'teratts' ? raw : 'piper';
+  return raw === 'silero' || raw === 'silero_native' || raw === 'teratts' || raw === 'gigaedge'
+    ? raw
+    : 'piper';
 }
 
 /**
@@ -120,8 +133,9 @@ export function applyEngineChange(
 
 function pickFallbackEngine(availability: AvailabilityMap): EngineKind {
   // Preference order for the automatic fallback: Piper first (in-process,
-  // always available in practice), then the Silero engines.
-  const order: EngineKind[] = ['piper', 'silero', 'silero_native', 'teratts'];
+  // always available in practice), then the Silero engines, then the
+  // on-demand bundles.
+  const order: EngineKind[] = ['piper', 'silero', 'silero_native', 'teratts', 'gigaedge'];
   const found = order.find((e) => availability[e].available);
   // Nothing available — return Piper so the UI still has a value to render.
   // The save attempt will fail at the backend and the user gets the error.

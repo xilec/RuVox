@@ -19,7 +19,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getVersion } from '@tauri-apps/api/app';
-import { commands } from '../lib/tauri';
+import { commands, events } from '../lib/tauri';
 import { formatMb as formatMbValue } from '../lib/format';
 import type { CleanupMode, EngineKind, UIConfigPatch } from '../lib/tauri';
 import type { MessageKey } from '../i18n/ru';
@@ -28,6 +28,8 @@ import { canonicalReadingWidth, READING_SCALE_DEFAULT } from '../lib/reading';
 import { t, useT } from '../lib/i18n';
 import { setLocale, toLocale } from '../stores/locale';
 import { PIPER_VOICES } from '../lib/piperVoices';
+import { gigaEdgeVoiceLabel } from '../lib/gigaedgeVoices';
+import { bundleDownloadPercent } from '../lib/bundleDownload';
 import { SILERO_SPEAKERS } from '../lib/sileroVoices';
 import { IconSearch } from '../components/icons';
 import { ModelAssetsDialog } from './ModelAssets';
@@ -52,6 +54,9 @@ import {
   type SettingsFormValues,
   type SettingsRowId,
   type SettingsSectionId,
+  type BundleDownloadState,
+  type BundleEngineKind,
+  type BundleEngineRow,
 } from '../lib/settingsSections';
 import classes from './Settings.module.css';
 
@@ -60,7 +65,15 @@ const ENGINE_OPTIONS: ReadonlyArray<{ value: EngineKind; key: MessageKey }> = [
   { value: 'piper', key: 'settings.engine.piper' },
   { value: 'silero', key: 'settings.engine.silero' },
   { value: 'teratts', key: 'settings.engine.teratts' },
+  { value: 'gigaedge', key: 'settings.engine.gigaedge' },
 ];
+
+/** Bundle engines the engine section can download in place. */
+const BUNDLE_DOWNLOADERS: Record<BundleEngineKind, () => Promise<void>> = {
+  silero_native: () => commands.downloadSileroNativeBundle(),
+  teratts: () => commands.downloadTerattsBundle(),
+  gigaedge: () => commands.downloadGigaEdgeBundle(),
+};
 
 /// Pessimistic default used until `getAvailableEngines()` resolves: Piper
 /// is always on; the Silero engines are treated as unavailable so users
@@ -88,6 +101,11 @@ function pessimisticAvailability(): AvailabilityMap {
       available: false,
       reason: { code: 'settings.availability.probing_bundle' },
       reads_latin_natively: true,
+    },
+    gigaedge: {
+      available: false,
+      reason: { code: 'settings.availability.probing_bundle' },
+      reads_latin_natively: false,
     },
   };
 }
@@ -142,6 +160,7 @@ const SETTINGS_DEFAULTS: SettingsFormValues = {
   engine: 'teratts',
   piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
+  gigaedge_voice: 'voice_2',
   speaker: 'aidar',
   sample_rate: 24000,
   notify_on_ready: true,
@@ -309,6 +328,14 @@ export function SettingsModal({
   /** Voice ids shipped by the installed TeraTTS bundle; ids are the model's
    *  own names, so the id is also the label. */
   const [terattsVoices, setTerattsVoices] = useState<readonly string[]>([]);
+  /** Voice ids shipped by the installed GigaEdge bundle. The ids are model
+   *  internals (`voice_1`/`voice_2`), so the selector renders localized names. */
+  const [gigaEdgeVoices, setGigaEdgeVoices] = useState<readonly string[]>([]);
+  /** Bundle download running in the engine section, if any. */
+  const [bundleDownload, setBundleDownload] = useState<BundleDownloadState | null>(null);
+  /** Row of the download this dialog started; `null` while only the nested
+   *  models inventory downloads, whose progress belongs to its own dialog. */
+  const bundleDownloadRowRef = useRef<BundleEngineRow | null>(null);
   /** Accentuation mode shown next to the engine selector: the optional
    *  neural component when installed, the dictionary otherwise. Null until
    *  the first probe lands. */
@@ -331,6 +358,7 @@ export function SettingsModal({
       })
       .catch(() => {});
     commands.getTerattsVoices().then(setTerattsVoices).catch(() => {});
+    commands.getGigaEdgeVoices().then(setGigaEdgeVoices).catch(() => {});
     probeAccent();
   }, [probeAccent]);
   // Whether the user touched the sample-rate selector in this dialog
@@ -385,6 +413,7 @@ export function SettingsModal({
           engine: initial.engine,
           piper_voice: initial.piperVoice,
           teratts_voice: initial.terattsVoice,
+          gigaedge_voice: initial.gigaEdgeVoice,
           speaker: initial.sileroSpeaker,
           sample_rate: config.sample_rate,
           notify_on_ready: config.notify_on_ready,
@@ -418,6 +447,7 @@ export function SettingsModal({
     // A catalogue failure must not fail the dialog: the selector falls back
     // to the saved id and the availability reason explains the engine state.
     commands.getTerattsVoices().then(setTerattsVoices).catch(() => setTerattsVoices([]));
+    commands.getGigaEdgeVoices().then(setGigaEdgeVoices).catch(() => setGigaEdgeVoices([]));
     // Always resolve the version (independent of the updater gate) so bug
     // reports can quote it on every platform.
     getVersion().then(setAppVersion).catch(() => setAppVersion(''));
@@ -459,6 +489,21 @@ export function SettingsModal({
     return options;
   }, [terattsVoices, form.values.teratts_voice]);
 
+  const gigaEdgeVoiceOptions = useMemo(() => {
+    const options = gigaEdgeVoices.map((id) => ({
+      value: id,
+      label: gigaEdgeVoiceLabel(id, tt),
+    }));
+    const saved = form.values.gigaedge_voice;
+    // Same rule as the TeraTTS selector: keep a stored id the manifest does not
+    // list selectable, otherwise the selector shows no selection and a save
+    // looks like a silent voice change.
+    if (saved && !gigaEdgeVoices.includes(saved)) {
+      options.push({ value: saved, label: gigaEdgeVoiceLabel(saved, tt) });
+    }
+    return options;
+  }, [gigaEdgeVoices, form.values.gigaedge_voice, tt]);
+
   const engineOptions = useMemo(
     () =>
       ENGINE_OPTIONS.map((opt) => ({
@@ -475,11 +520,13 @@ export function SettingsModal({
       piperVoice: form.values.piper_voice,
       sileroSpeaker: form.values.speaker,
       terattsVoice: form.values.teratts_voice,
+      gigaEdgeVoice: form.values.gigaedge_voice,
       coercedAwayFromUnavailable: coercedAlert,
     };
     const updated = applyEngineChange(current, next, availability);
     form.setFieldValue('engine', updated.engine);
     form.setFieldValue('teratts_voice', updated.terattsVoice);
+    form.setFieldValue('gigaedge_voice', updated.gigaEdgeVoice);
     // applyEngineChange coerces ttsd-only speakers (e.g. 'random') away
     // when the native engine is picked.
     form.setFieldValue('speaker', updated.sileroSpeaker);
@@ -498,8 +545,83 @@ export function SettingsModal({
       setCleanupOpen(false);
       setModelsOpen(false);
       setQuery('');
+      setBundleDownload(null);
+      bundleDownloadRowRef.current = null;
     }
   }, [opened]);
+
+  // Inline bundle download in the engine section. Progress, the terminal event
+  // and the notification all come from the shared `bundle_download_*` family;
+  // only the download this dialog started is followed, so the nested models
+  // inventory keeps owning its own progress bar and notification.
+  useEffect(() => {
+    if (!opened) return;
+    const unlisteners = [
+      events.bundleDownloadStarted((p) => {
+        const row = bundleDownloadRowRef.current;
+        if (!row || p.engine !== row.engine) return;
+        setBundleDownload({ engine: row.engine, file: 'manifest.json', percent: 0 });
+      }),
+      events.bundleDownloadProgress((p) => {
+        const row = bundleDownloadRowRef.current;
+        if (!row || p.engine !== row.engine) return;
+        setBundleDownload({
+          engine: row.engine,
+          file: p.file,
+          percent: bundleDownloadPercent(p),
+        });
+      }),
+      events.bundleDownloadFinished((p) => {
+        const row = bundleDownloadRowRef.current;
+        if (!row || p.engine !== row.engine) return;
+        // Clear the ref first: the command promise may reject afterwards and
+        // must not overwrite the backend's own failure report.
+        bundleDownloadRowRef.current = null;
+        setBundleDownload(null);
+        // The finished bundle changes the probe and the voices its manifest
+        // declares, so the engine section can offer the engine right away.
+        refreshAvailability();
+        if (p.ok) {
+          notifications.show({
+            title: tt('settings.bundle.finished.title'),
+            message: tt(row.readyMessageKey),
+            color: 'green',
+          });
+        } else {
+          notifications.show({
+            title: tt('settings.bundle.failed.title'),
+            message: p.message ?? tt('bundle.unknown_error'),
+            color: 'red',
+          });
+        }
+      }),
+    ];
+    return () => {
+      unlisteners.forEach((u) => {
+        u.then((fn) => fn()).catch(() => {});
+      });
+    };
+  }, [opened, tt, refreshAvailability]);
+
+  const handleDownloadBundle = (row: BundleEngineRow) => {
+    if (bundleDownloadRowRef.current) return;
+    bundleDownloadRowRef.current = row;
+    // Show the progress view immediately — the started event lands one IPC
+    // round-trip later, and until then the button would stay clickable.
+    setBundleDownload({ engine: row.engine, file: 'manifest.json', percent: 0 });
+    BUNDLE_DOWNLOADERS[row.engine]().catch((err) => {
+      // A finished event already settled this download (it cleared the ref);
+      // only a command that failed before starting needs the report here.
+      if (bundleDownloadRowRef.current !== row) return;
+      bundleDownloadRowRef.current = null;
+      setBundleDownload(null);
+      notifications.show({
+        title: tt('settings.bundle.failed.title'),
+        message: formatError(err),
+        color: 'red',
+      });
+    });
+  };
 
   const handleOpenCacheDir = async () => {
     if (!cacheDir) return;
@@ -536,6 +658,7 @@ export function SettingsModal({
         engine: values.engine,
         piper_voice: values.piper_voice,
         teratts_voice: values.teratts_voice,
+        gigaedge_voice: values.gigaedge_voice,
         speaker: values.speaker,
         sample_rate: values.sample_rate,
         notify_on_ready: values.notify_on_ready,
@@ -625,6 +748,7 @@ export function SettingsModal({
         piper_voice: SETTINGS_DEFAULTS.piper_voice,
         speaker: SETTINGS_DEFAULTS.speaker,
         teratts_voice: SETTINGS_DEFAULTS.teratts_voice,
+        gigaedge_voice: SETTINGS_DEFAULTS.gigaedge_voice,
       },
       availability,
     );
@@ -855,6 +979,7 @@ export function SettingsModal({
                     speakerOptions={speakerOptions}
                     sampleRateOptions={sampleRateOptions}
                     terattsVoiceOptions={terattsVoiceOptions}
+                    gigaEdgeVoiceOptions={gigaEdgeVoiceOptions}
                     cacheDir={cacheDir}
                     logDir={logDir}
                     appVersion={appVersion}
@@ -868,6 +993,8 @@ export function SettingsModal({
                     onOpenDictionary={() => onOpenDictionary?.()}
                     onCheckUpdates={() => void checkForUpdatesManual()}
                     onLanguageChange={handleLanguageChange}
+                    bundleDownload={bundleDownload}
+                    onDownloadBundle={handleDownloadBundle}
                   />
                 </>
               ) : (

@@ -226,12 +226,16 @@ fn resolve_ttsd_dir<R: Runtime>(app: &AppHandle<R>) -> std::path::PathBuf {
 /// - `engine = "teratts"` (default) *and* its model bundle is on disk →
 ///   in-process [`tts::TeraTtsEngine`]. A missing bundle falls back to Piper
 ///   the same way; the config value is preserved.
+/// - `engine = "gigaedge"` *and* its model bundle is on disk → in-process
+///   [`tts::GigaEdgeEngine`]. A missing bundle falls back to Piper the same
+///   way; the config value is preserved.
 ///
 /// Voice models live at `<voices_root>/piper/<voice>/…` — see
 /// `tts::piper::catalog`. The Silero Native model bundle lives next to
-/// them at `<voices_root>/silero-native/` and `<voices_root>/teratts/`, and
-/// are fetched on demand via `download_silero_native_bundle` and
-/// `download_teratts_bundle`. The voices root itself is resolved per-OS by
+/// them at `<voices_root>/silero-native/`, `<voices_root>/teratts/` and
+/// `<voices_root>/gigaedge/`, and are fetched on demand via
+/// `download_silero_native_bundle`, `download_teratts_bundle` and
+/// `download_gigaedge_bundle`. The voices root itself is resolved per-OS by
 /// [`crate::paths::voices_root`].
 /// Returns the active engine layer plus the runtime paths and emitter the
 /// rest of the app needs (Phase 4 download command, Phase 3 probe).
@@ -241,6 +245,7 @@ type EngineWiring = (
     std::path::PathBuf, // piper_voices_dir
     std::path::PathBuf, // silero_native_bundle_dir
     std::path::PathBuf, // teratts_bundle_dir
+    std::path::PathBuf, // gigaedge_bundle_dir
     tts::supervisor::Emitter,
 );
 
@@ -252,6 +257,7 @@ fn build_engine<R: Runtime>(
     let voices_dir = data_dir.join("piper");
     let silero_native_bundle_dir = data_dir.join("silero-native");
     let teratts_bundle_dir = data_dir.join("teratts");
+    let gigaedge_bundle_dir = data_dir.join("gigaedge");
 
     let app_handle_for_emitter = app.clone();
     let emitter: tts::supervisor::Emitter = Arc::new(move |event_name, payload| {
@@ -272,6 +278,8 @@ fn build_engine<R: Runtime>(
         && tts::availability::probe_silero_native(&silero_native_bundle_dir).available;
     let want_teratts = config.engine == "teratts"
         && tts::availability::probe_teratts(&teratts_bundle_dir).available;
+    let want_gigaedge = config.engine == "gigaedge"
+        && tts::availability::probe_gigaedge(&gigaedge_bundle_dir).available;
 
     let (initial_engine, initial_kind, initial_voice) = if want_teratts {
         let engine: Arc<dyn tts::TtsEngine> = Arc::new(tts::TeraTtsEngine::new(
@@ -279,6 +287,12 @@ fn build_engine<R: Runtime>(
             Arc::clone(&emitter),
         ));
         (engine, tts::EngineKind::TeraTts, None)
+    } else if want_gigaedge {
+        let engine: Arc<dyn tts::TtsEngine> = Arc::new(tts::GigaEdgeEngine::new(
+            gigaedge_bundle_dir.clone(),
+            Arc::clone(&emitter),
+        ));
+        (engine, tts::EngineKind::GigaEdge, None)
     } else if want_silero_native {
         let engine: Arc<dyn tts::TtsEngine> = Arc::new(tts::SileroNativeEngine::new(
             silero_native_bundle_dir.clone(),
@@ -310,6 +324,11 @@ fn build_engine<R: Runtime>(
                 "TeraTTS requested in config but the bundle is missing or incomplete; serving Piper this run"
             );
         }
+        if config.engine == "gigaedge" {
+            tracing::info!(
+                "GigaEdge requested in config but the bundle is missing or incomplete; serving Piper this run"
+            );
+        }
         build_piper_initial(&voices_dir, &config.piper_voice, &emitter)
     };
 
@@ -322,6 +341,7 @@ fn build_engine<R: Runtime>(
             ttsd: ttsd_dir.clone(),
             silero_native_bundle: silero_native_bundle_dir.clone(),
             teratts_bundle: teratts_bundle_dir.clone(),
+            gigaedge_bundle: gigaedge_bundle_dir.clone(),
         },
         Arc::clone(&emitter),
     ));
@@ -331,6 +351,7 @@ fn build_engine<R: Runtime>(
         voices_dir,
         silero_native_bundle_dir,
         teratts_bundle_dir,
+        gigaedge_bundle_dir,
         emitter,
     ))
 }
@@ -486,6 +507,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         pick_dictionary_export_path,
         get_available_engines,
         get_teratts_voices,
+        get_gigaedge_voices,
         get_model_status,
         install_model_asset,
         delete_model_asset,
@@ -496,6 +518,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         download_piper_voice,
         download_silero_native_bundle,
         download_teratts_bundle,
+        download_gigaedge_bundle,
         get_timestamps,
         clear_cache,
         get_cache_stats,
@@ -1013,6 +1036,7 @@ pub fn run() {
                 piper_voices_dir,
                 silero_native_bundle_dir,
                 teratts_bundle_dir,
+                gigaedge_bundle_dir,
                 emitter,
             ) = build_engine(app.handle(), &storage)?;
             let tts: Arc<dyn tts::TtsEngine> = engine_switcher.clone();
@@ -1067,6 +1091,7 @@ pub fn run() {
                 piper_voices_dir,
                 silero_native_bundle_dir,
                 teratts_bundle_dir,
+                gigaedge_bundle_dir,
                 bundle_download_lock: tokio::sync::Mutex::new(()),
                 emitter,
                 player,

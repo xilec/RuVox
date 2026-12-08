@@ -52,10 +52,13 @@ interface DownloadState {
 // UTMOS/DNSMOS with the practical caveat from REPORT.md: Piper scores high on
 // UTMOS but is capped at 22.05 kHz and sounds buzzy; Silero has a full band but
 // more hiss and a synthetic timbre; TeraTTSv2 is the cleanest full-band
-// compromise. The exact numbers stay out of the UI by design.
+// compromise; GigaEdge has no UTMOS measurement in the repository yet, so it
+// sits between Silero Native and TeraTTSv2 instead of claiming a ranking. The
+// exact numbers stay out of the UI by design.
 const QUALITY_SCORES = {
   silero_native: 15,
   teratts: 18,
+  gigaedge: 17,
   piper: 12,
 } as const;
 
@@ -125,15 +128,25 @@ function voicePercent(p: VoiceDownloadProgressPayload): number {
 function assetLabel(asset: ModelAssetStatus, t: ReturnType<typeof useT>): string {
   if (asset.id === 'silero_native') return t('settings.models.silero_native');
   if (asset.id === 'teratts') return t('settings.models.teratts');
+  if (asset.id === 'gigaedge') return t('settings.models.gigaedge');
   const id = voiceId(asset.id);
   const voice = PIPER_VOICES.find((v) => v.id === id);
   return voice ? t(voice.key) : id;
 }
 
+/** Quality guide of a bundle row; `piper:*` voice assets never reach it. */
+function bundleQualityScore(id: ModelAssetId): number {
+  return id === 'silero_native'
+    ? QUALITY_SCORES.silero_native
+    : id === 'gigaedge'
+      ? QUALITY_SCORES.gigaedge
+      : QUALITY_SCORES.teratts;
+}
+
 /**
  * Model inventory as one table per model family: the first column owns the
  * framework/bundle and its actions, the second explains the voices (bundled
- * for Silero/TeraTTS, expandable for Piper), the third shows disk usage.
+ * for Silero/TeraTTS/GigaEdge, expandable for Piper), the third shows disk usage.
  */
 export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Props) {
   const t = useT();
@@ -445,7 +458,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
             )}
           </Group>
           <EngineQualityBar
-            score={asset.id === 'silero_native' ? QUALITY_SCORES.silero_native : QUALITY_SCORES.teratts}
+            score={bundleQualityScore(asset.id)}
             label={t('settings.models.quality_hint')}
           />
           <Text size="xs" c="dimmed" mt={8}>

@@ -10,6 +10,8 @@ const {
   getConfig,
   getAvailableEngines,
   getTerattsVoices,
+  getGigaEdgeVoices,
+  downloadGigaEdgeBundle,
   updateConfig,
   showNotification,
   eventHandlers,
@@ -18,6 +20,8 @@ const {
   getConfig: vi.fn<() => Promise<UIConfig>>(),
   getAvailableEngines: vi.fn(),
   getTerattsVoices: vi.fn<() => Promise<string[]>>(),
+  getGigaEdgeVoices: vi.fn<() => Promise<string[]>>(),
+  downloadGigaEdgeBundle: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
   updateConfig: vi.fn<(patch: UIConfigPatch) => Promise<void>>().mockResolvedValue(undefined),
   showNotification: vi.fn(),
   getAccentStatus: vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 }),
@@ -37,10 +41,13 @@ vi.mock('../lib/tauri', () => ({
     getConfig,
     getAvailableEngines,
     getTerattsVoices,
+    getGigaEdgeVoices,
     updateConfig,
     getCacheDir: vi.fn().mockResolvedValue(''),
     getLogDir: vi.fn().mockResolvedValue(''),
-    downloadSileroNativeBundle: vi.fn(),
+    downloadSileroNativeBundle: vi.fn().mockResolvedValue(undefined),
+    downloadTerattsBundle: vi.fn().mockResolvedValue(undefined),
+    downloadGigaEdgeBundle,
     downloadPiperVoice: vi.fn(),
     getModelStatus: vi.fn().mockResolvedValue({
       assets: [],
@@ -108,6 +115,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     engine: 'silero_native',
     piper_voice: 'ruslan',
     teratts_voice: 'ru_m5',
+    gigaedge_voice: 'voice_2',
     ...overrides,
   };
 }
@@ -119,6 +127,22 @@ function terattsAvailable() {
     silero: { available: false, reason: null, reads_latin_natively: false },
     silero_native: { available: true, reason: null, reads_latin_natively: false },
     teratts: { available: true, reason: null, reads_latin_natively: true },
+    gigaedge: {
+      available: false,
+      reason: { code: 'gigaedge.bundle_missing' },
+      reads_latin_natively: false,
+    },
+  };
+}
+
+/** Availability map with GigaEdge selectable, for its voice-selector tests. */
+function gigaedgeAvailable() {
+  return {
+    piper: { available: true, reason: null, reads_latin_natively: false },
+    silero: { available: false, reason: null, reads_latin_natively: false },
+    silero_native: { available: true, reason: null, reads_latin_natively: false },
+    teratts: { available: true, reason: null, reads_latin_natively: true },
+    gigaedge: { available: true, reason: null, reads_latin_natively: false },
   };
 }
 
@@ -129,12 +153,18 @@ describe('SettingsModal code block narration', () => {
   beforeEach(() => {
     getConfig.mockResolvedValue(makeConfig());
     getTerattsVoices.mockResolvedValue([]);
+    getGigaEdgeVoices.mockResolvedValue([]);
     eventHandlers.bundleDownloadFinished = null;
     getAvailableEngines.mockResolvedValue({
       piper: { available: true, reason: null, reads_latin_natively: false },
       silero: { available: false, reason: null, reads_latin_natively: false },
       silero_native: { available: true, reason: null, reads_latin_natively: false },
       teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
+      gigaedge: {
+        available: false,
+        reason: { code: 'gigaedge.bundle_missing' },
+        reads_latin_natively: false,
+      },
     });
   });
 
@@ -197,6 +227,25 @@ describe('SettingsModal code block narration', () => {
     });
     const listId = select!.getAttribute('aria-controls');
     expect(listId, 'voice dropdown opened').toBeTruthy();
+    const listbox = document.getElementById(listId!);
+    return [...(listbox?.querySelectorAll('[role="option"]') ?? [])].map((o) => o.textContent);
+  };
+
+  /** Opens the GigaEdge voice select by the label the form renders for it. */
+  const openGigaEdgeVoiceOptions = async (): Promise<(string | null)[]> => {
+    const labelEl = [...document.querySelectorAll('label')].find(
+      (candidate) => candidate.textContent?.trim() === 'Голос GigaEdge',
+    );
+    const select = labelEl?.htmlFor
+      ? (document.getElementById(labelEl.htmlFor) as HTMLInputElement | null)
+      : null;
+    expect(select, 'GigaEdge voice selector rendered').toBeTruthy();
+    await act(async () => {
+      select!.click();
+      await Promise.resolve();
+    });
+    const listId = select!.getAttribute('aria-controls');
+    expect(listId, 'GigaEdge voice dropdown opened').toBeTruthy();
     const listbox = document.getElementById(listId!);
     return [...(listbox?.querySelectorAll('[role="option"]') ?? [])].map((o) => o.textContent);
   };
@@ -440,6 +489,68 @@ describe('SettingsModal code block narration', () => {
     expect(getTerattsVoices).toHaveBeenCalledTimes(1);
   });
 
+  it('lists the GigaEdge voices with localized names and saves the saved one', async () => {
+    getGigaEdgeVoices.mockResolvedValue(['voice_1', 'voice_2']);
+    getConfig.mockResolvedValue(makeConfig({ engine: 'gigaedge', gigaedge_voice: 'voice_1' }));
+    getAvailableEngines.mockResolvedValue(gigaedgeAvailable());
+    await renderDialog();
+
+    expect(document.body.textContent ?? '').toContain('Голос GigaEdge');
+    expect(await openGigaEdgeVoiceOptions()).toEqual(['Женский', 'Мужской']);
+
+    await clickSave();
+    expect(updateConfig.mock.calls[0][0].gigaedge_voice).toBe('voice_1');
+  });
+
+  it('keeps a saved GigaEdge voice the bundle does not list', async () => {
+    getGigaEdgeVoices.mockResolvedValue(['voice_2']);
+    getConfig.mockResolvedValue(makeConfig({ engine: 'gigaedge', gigaedge_voice: 'voice_1' }));
+    getAvailableEngines.mockResolvedValue(gigaedgeAvailable());
+    await renderDialog();
+
+    // The stored voice stays selectable next to the bundle's own list.
+    expect(await openGigaEdgeVoiceOptions()).toEqual(['Мужской', 'Женский']);
+  });
+
+  it('offers the GigaEdge bundle download and follows its progress', async () => {
+    getConfig.mockResolvedValue(makeConfig({ engine: 'piper' }));
+    getAvailableEngines.mockResolvedValue({
+      ...gigaedgeAvailable(),
+      gigaedge: {
+        available: false,
+        reason: { code: 'gigaedge.bundle_missing' },
+        reads_latin_natively: false,
+      },
+    });
+    await renderDialog();
+
+    const download = document.querySelector<HTMLButtonElement>(
+      '[data-bundle-download="gigaedge"]',
+    );
+    expect(download, 'GigaEdge download action rendered').toBeTruthy();
+    expect(download!.textContent).toContain('220');
+    expect(document.body.textContent ?? '').toContain('Бандл моделей GigaEdge не скачан');
+
+    await act(async () => {
+      download!.click();
+      await Promise.resolve();
+    });
+    expect(downloadGigaEdgeBundle).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-bundle-download="gigaedge"]')).toBeNull();
+    expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeTruthy();
+
+    await act(async () => {
+      eventHandlers.bundleDownloadFinished!({ engine: 'gigaedge', ok: true });
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeNull();
+    expect(showNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Движок «GigaEdge» теперь доступен.' }),
+    );
+    // The finished bundle re-probes the voice catalogue.
+    expect(getGigaEdgeVoices).toHaveBeenCalled();
+  });
+
   it('shows the stored tray setting when the save is rejected', async () => {
     // The backend rolls the setting back when the tray icon cannot be
     // created: the switch must show the stored (off) state, not the rejected
@@ -539,6 +650,11 @@ describe('SettingsModal code block narration', () => {
         reason: { code: 'teratts.bundle_missing' },
         reads_latin_natively: true,
       },
+      gigaedge: {
+        available: false,
+        reason: { code: 'gigaedge.bundle_missing' },
+        reads_latin_natively: false,
+      },
     });
     await renderDialog();
 
@@ -576,11 +692,13 @@ describe('SettingsModal accentuation row', () => {
   beforeEach(() => {
     getConfig.mockResolvedValue(makeConfig());
     getTerattsVoices.mockResolvedValue([]);
+    getGigaEdgeVoices.mockResolvedValue([]);
     getAvailableEngines.mockResolvedValue({
       piper: { available: true, reason: null, reads_latin_natively: false },
       silero: { available: false, reason: null, reads_latin_natively: false },
       silero_native: { available: true, reason: null, reads_latin_natively: false },
       teratts: { available: true, reason: null, reads_latin_natively: true },
+      gigaedge: { available: true, reason: null, reads_latin_natively: false },
     });
   });
 

@@ -130,6 +130,34 @@ pub static TERATTS_PROFILE: TextProfile = TextProfile {
     markup: Markup::RuEnTags,
 };
 
+/// GigaEdge: a Russian-only acoustic model whose upstream normalizer is
+/// replaced by the RuVox pipeline. The model reads at most 400 code points at
+/// speed 1, so the pipeline chunker keeps that hard ceiling while the engine
+/// still splits at its own 180-character sentence limit. Stress is
+/// [`Stress::Manual`]: the port honours an explicit `+` mark and its own
+/// dictionaries decide the rest. The pauses are the sentence and clause pauses
+/// of the acoustic frontend.
+pub static GIGAEDGE_PROFILE: TextProfile = TextProfile {
+    languages: &["ru"],
+    reads_latin_natively: false,
+    route: Route {
+        identifier: Reading::Narrate,
+        code_block: Reading::Narrate,
+    },
+    digits: Digits::Expanded,
+    units: Units::Expanded,
+    stress: Stress::Manual,
+    charset: Charset::ModelAlphabet,
+    chunk: Chunk {
+        limit: Limit::Chars(400),
+        pauses: Pauses {
+            paragraph_ms: 500,
+            segment_ms: 250,
+        },
+    },
+    markup: Markup::None,
+};
+
 /// A profile for an engine that reads Latin, digits, units and code blocks
 /// natively.
 ///
@@ -169,6 +197,7 @@ pub fn profile_for(kind: EngineKind) -> &'static TextProfile {
         EngineKind::Piper => &PIPER_PROFILE,
         EngineKind::SileroNative => &SILERO_NATIVE_PROFILE,
         EngineKind::TeraTts => &TERATTS_PROFILE,
+        EngineKind::GigaEdge => &GIGAEDGE_PROFILE,
     }
 }
 
@@ -279,6 +308,14 @@ mod tests {
                         !profile.route.any_native(),
                         "{kind:?} cannot read Latin or code, so it must not route either Native"
                     );
+                }
+                EngineKind::GigaEdge => {
+                    assert!(
+                        !profile.reads_latin_natively,
+                        "GigaEdge has no English frontend"
+                    );
+                    assert_eq!(profile.route.identifier, Reading::Narrate);
+                    assert_eq!(profile.route.code_block, Reading::Narrate);
                 }
             }
         }

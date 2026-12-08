@@ -10,6 +10,7 @@ import type { MessageKey } from '../i18n/ru';
 import { PIPER_VOICES } from './piperVoices';
 import { RANDOM_SPEAKER } from './engineSelection';
 import { sileroSpeakerLabel } from './sileroVoices';
+import { gigaEdgeVoiceLabel } from './gigaedgeVoices';
 
 type Translator = (
   key: MessageKey,
@@ -30,6 +31,8 @@ export function displayEngine(engine: string, tt: Translator): string {
       return tt('generation.engine.silero');
     case 'teratts':
       return tt('generation.engine.teratts');
+    case 'gigaedge':
+      return tt('generation.engine.gigaedge');
     default:
       return engine;
   }
@@ -56,6 +59,8 @@ export function displayVoice(
         ? tt('settings.speaker.random')
         : sileroSpeakerLabel(voice);
     case 'teratts':
+    case 'gigaedge':
+      return gigaEdgeVoiceLabel(voice, tt);
     default:
       // TeraTTS ids (`ru_m5`, ...) are already human-readable; unknown engines
       // keep the stored id rather than inventing a name.

@@ -7,6 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Added
+- **GigaEdge TTS engine** — a fifth engine: an in-process 24 kHz Russian VITS
+  on ONNX Runtime with two voices (`voice_1` «Женский», `voice_2` «Мужской»),
+  streaming flow/decoder windows, word timestamps derived from the model's own
+  durations, and a ~220 MB bundle downloaded on demand from Settings (#411).
 - **Stage and remaining time on the queue card** — a processing card now names
   the stage that is running («Синтез…» / «Сохранение…») and, once measured, adds
   «осталось ~N мин»; a cancelled run stops updating the card at once (#402).

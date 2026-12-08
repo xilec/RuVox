@@ -1,4 +1,5 @@
-//! Versioned model-bundle lifecycle shared by Silero Native and TeraTTSv2.
+//! Versioned model-bundle lifecycle shared by Silero Native, TeraTTSv2 and
+//! GigaEdge.
 //!
 //! The channel is a small JSON document per bundle family. It names the latest
 //! bundle version, the release manifest URL, the manifest sha256, and the
@@ -25,7 +26,8 @@ use crate::tts::supervisor::Emitter;
 
 pub const SILERO_NATIVE: &str = "silero_native";
 pub const TERATTS: &str = "teratts";
-pub const BUNDLE_ASSETS: [&str; 2] = [SILERO_NATIVE, TERATTS];
+pub const GIGAEDGE: &str = "gigaedge";
+pub const BUNDLE_ASSETS: [&str; 3] = [SILERO_NATIVE, TERATTS, GIGAEDGE];
 pub const CHANNEL_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 const DEFAULT_CHANNEL_BASE: &str =
@@ -383,6 +385,25 @@ pub fn inspect_bundle(asset: &str, bundle_dir: &Path) -> InstalledBundle {
             },
         },
         TERATTS => match teratts::bundle::Manifest::load(bundle_dir) {
+            Ok(manifest) => InstalledBundle {
+                installed: true,
+                version: record
+                    .map(|r| r.bundle_version)
+                    .or_else(|| Some(manifest.bundle_version.to_string())),
+                model_id: Some(manifest.model_id),
+                upstream_revision: Some(manifest.upstream_revision),
+                bundled_voices: manifest.voices.into_iter().map(|voice| voice.id).collect(),
+                bytes,
+                error: None,
+            },
+            Err(e) => InstalledBundle {
+                installed: false,
+                bytes,
+                error: Some(e.to_string()),
+                ..Default::default()
+            },
+        },
+        GIGAEDGE => match gigaedge::bundle::Manifest::load(bundle_dir) {
             Ok(manifest) => InstalledBundle {
                 installed: true,
                 version: record

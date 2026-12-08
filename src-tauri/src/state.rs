@@ -45,6 +45,9 @@ pub struct AppState {
     /// Directory holding the TeraTTSv2 model bundle. Consumed by
     /// `get_available_engines` and `download_teratts_bundle`.
     pub teratts_bundle_dir: PathBuf,
+    /// Directory holding the GigaEdge model bundle. Consumed by
+    /// `get_available_engines` and `download_gigaedge_bundle`.
+    pub gigaedge_bundle_dir: PathBuf,
     /// Serializes model-bundle downloads: both download commands write into
     /// their own directory, but two concurrent runs would interleave progress
     /// events and can race the shared `.partial` files. A second command

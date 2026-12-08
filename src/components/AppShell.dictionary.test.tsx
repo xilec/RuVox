@@ -104,6 +104,7 @@ const ENGINES = {
   silero: { available: true, reason: null },
   silero_native: { available: true, reason: null },
   teratts: { available: true, reason: null },
+  gigaedge: { available: true, reason: null },
 };
 
 function fieldValue(label: string): string {
@@ -237,6 +238,7 @@ describe('viewer dictionary quick-add', () => {
     // Settings renders alongside the viewer in the entry-point tests; its
     // sections read these on open.
     commands.getTerattsVoices = vi.fn().mockResolvedValue([]);
+    commands.getGigaEdgeVoices = vi.fn().mockResolvedValue([]);
     commands.getCacheDir = vi.fn().mockResolvedValue('');
     commands.getLogDir = vi.fn().mockResolvedValue('');
 

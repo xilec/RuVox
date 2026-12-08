@@ -3,8 +3,10 @@ import type { AvailableEngines, ModelAssetId } from './tauri';
 /** Engines whose first run needs a downloadable model bundle. Derived from the
  *  model-asset catalog so a new bundle asset cannot be forgotten here: the
  *  `PROMPTS` record in `BundlePrompt.tsx` is keyed by this type and stops
- *  compiling until the prompt learns to offer the new bundle. */
-export type BundlePromptEngine = Exclude<ModelAssetId, `piper:${string}`>;
+ *  compiling until the prompt learns to offer the new bundle. GigaEdge is
+ *  excluded deliberately: the ui spec offers the first-run prompt only for the
+ *  default TeraTTSv2 and for a saved Silero Native engine. */
+export type BundlePromptEngine = Exclude<ModelAssetId, `piper:${string}` | 'gigaedge'>;
 
 /** Every engine the first-run prompt can be raised for. `satisfies` ties the
  *  list to `ModelAssetId`: a `piper:*` entry (or a typo) no longer compiles

@@ -17,6 +17,7 @@ const {
   getConfig,
   getAvailableEngines,
   getTerattsVoices,
+  getGigaEdgeVoices,
   updateConfig,
   showNotification,
   eventHandlers,
@@ -24,6 +25,7 @@ const {
   getConfig: vi.fn<() => Promise<UIConfig>>(),
   getAvailableEngines: vi.fn(),
   getTerattsVoices: vi.fn<() => Promise<string[]>>(),
+  getGigaEdgeVoices: vi.fn<() => Promise<string[]>>(),
   updateConfig: vi.fn().mockResolvedValue(undefined),
   showNotification: vi.fn(),
   eventHandlers: {
@@ -41,10 +43,13 @@ vi.mock('../lib/tauri', () => ({
     getConfig,
     getAvailableEngines,
     getTerattsVoices,
+    getGigaEdgeVoices,
     updateConfig,
     getCacheDir: vi.fn().mockResolvedValue('/home/test/.local/share/ruvox'),
     getLogDir: vi.fn().mockResolvedValue('/home/test/.local/share/ruvox/logs'),
-    downloadSileroNativeBundle: vi.fn(),
+    downloadSileroNativeBundle: vi.fn().mockResolvedValue(undefined),
+    downloadTerattsBundle: vi.fn().mockResolvedValue(undefined),
+    downloadGigaEdgeBundle: vi.fn().mockResolvedValue(undefined),
     downloadPiperVoice: vi.fn(),
     getModelStatus: vi.fn().mockResolvedValue({
       assets: [],
@@ -113,6 +118,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     engine: 'silero_native',
     piper_voice: 'ruslan',
     teratts_voice: 'ru_m5',
+    gigaedge_voice: 'voice_2',
     ...overrides,
   };
 }
@@ -123,6 +129,7 @@ function availability() {
     silero: { available: false, reason: null, reads_latin_natively: false },
     silero_native: { available: true, reason: null, reads_latin_natively: false },
     teratts: { available: true, reason: null, reads_latin_natively: true },
+    gigaedge: { available: true, reason: null, reads_latin_natively: false },
   };
 }
 
@@ -136,6 +143,7 @@ describe('SettingsModal sections', () => {
     getConfig.mockResolvedValue(makeConfig());
     getAvailableEngines.mockResolvedValue(availability());
     getTerattsVoices.mockResolvedValue([]);
+    getGigaEdgeVoices.mockResolvedValue([]);
     vi.mocked(updaterSupported).mockResolvedValue(true);
     eventHandlers.bundleDownloadFinished = null;
   });
@@ -339,6 +347,7 @@ describe('SettingsModal sections', () => {
     expect(updateConfig.mock.calls[0][0]).toEqual({
       piper_voice: 'ruslan',
       teratts_voice: 'ru_m5',
+      gigaedge_voice: 'voice_2',
       speaker: 'aidar',
       sample_rate: 24000,
       notify_on_ready: false,

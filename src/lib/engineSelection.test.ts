@@ -11,7 +11,7 @@ import {
 /// Config slice used by the form-state tests; `teratts_voice` is required by
 /// the reducer, so one helper keeps the cases about the engine, not the field.
 function cfg(
-  engine: 'piper' | 'silero' | 'silero_native' | 'teratts',
+  engine: 'piper' | 'silero' | 'silero_native' | 'teratts' | 'gigaedge',
   piper_voice: string,
   speaker: string,
 ) {
@@ -20,6 +20,7 @@ function cfg(
     piper_voice,
     speaker,
     teratts_voice: 'ru_m5',
+    gigaedge_voice: 'voice_2',
   };
 }
 
@@ -28,6 +29,11 @@ const BOTH_AVAILABLE: AvailabilityMap = {
   silero: { available: true, reason: null, reads_latin_natively: false },
   silero_native: { available: false, reason: { code: 'native.bundle_missing' }, reads_latin_natively: false },
   teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
+  gigaedge: {
+    available: false,
+    reason: { code: 'gigaedge.bundle_missing' },
+    reads_latin_natively: false,
+  },
 };
 
 const ALL_AVAILABLE: AvailabilityMap = {
@@ -35,6 +41,7 @@ const ALL_AVAILABLE: AvailabilityMap = {
   silero: { available: true, reason: null, reads_latin_natively: false },
   silero_native: { available: true, reason: null, reads_latin_natively: false },
   teratts: { available: true, reason: null, reads_latin_natively: true },
+  gigaedge: { available: true, reason: null, reads_latin_natively: false },
 };
 
 const ONLY_PIPER: AvailabilityMap = {
@@ -42,6 +49,11 @@ const ONLY_PIPER: AvailabilityMap = {
   silero: { available: false, reason: { code: 'silero.uv_missing' }, reads_latin_natively: false },
   silero_native: { available: false, reason: { code: 'native.bundle_missing' }, reads_latin_natively: false },
   teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
+  gigaedge: {
+    available: false,
+    reason: { code: 'gigaedge.bundle_missing' },
+    reads_latin_natively: false,
+  },
 };
 
 const ONLY_SILERO: AvailabilityMap = {
@@ -49,6 +61,11 @@ const ONLY_SILERO: AvailabilityMap = {
   silero: { available: true, reason: null, reads_latin_natively: false },
   silero_native: { available: false, reason: { code: 'native.bundle_missing' }, reads_latin_natively: false },
   teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
+  gigaedge: {
+    available: false,
+    reason: { code: 'gigaedge.bundle_missing' },
+    reads_latin_natively: false,
+  },
 };
 
 const NEITHER: AvailabilityMap = {
@@ -56,12 +73,22 @@ const NEITHER: AvailabilityMap = {
   silero: { available: false, reason: { code: 'test.oops' }, reads_latin_natively: false },
   silero_native: { available: false, reason: { code: 'test.oops' }, reads_latin_natively: false },
   teratts: { available: false, reason: { code: 'test.oops' }, reads_latin_natively: true },
+  gigaedge: {
+    available: false,
+    reason: { code: 'gigaedge.bundle_missing' },
+    reads_latin_natively: false,
+  },
 };
 describe('voiceForEngine', () => {
   // Mirrors `voice_for_engine` in src-tauri/src/commands/synthesis.rs: the
   // dictionary preview keys its cache on this value, so a wrong engine → voice
   // mapping would serve stale audio after an engine switch.
-  const config = { piper_voice: 'ruslan', speaker: 'xenia', teratts_voice: 'ru_f1' };
+  const config = {
+    piper_voice: 'ruslan',
+    speaker: 'xenia',
+    teratts_voice: 'ru_f1',
+    gigaedge_voice: 'voice_1',
+  };
 
   it('uses the Piper voice for piper', () => {
     expect(voiceForEngine('piper', config)).toBe('ruslan');
@@ -71,17 +98,27 @@ describe('voiceForEngine', () => {
     expect(voiceForEngine('teratts', config)).toBe('ru_f1');
   });
 
+  it('uses the GigaEdge voice for gigaedge', () => {
+    expect(voiceForEngine('gigaedge', config)).toBe('voice_1');
+  });
+
   it('uses the speaker for both Silero engines', () => {
     expect(voiceForEngine('silero', config)).toBe('xenia');
     expect(voiceForEngine('silero_native', config)).toBe('xenia');
   });
 
   it('falls back to the per-engine defaults when a voice is unset', () => {
-    const empty = { piper_voice: '', speaker: '', teratts_voice: '' };
+    const empty = {
+      piper_voice: '',
+      speaker: '',
+      teratts_voice: '',
+      gigaedge_voice: '',
+    };
     expect(voiceForEngine('piper', empty)).toBe('ruslan');
     expect(voiceForEngine('teratts', empty)).toBe('ru_m5');
     expect(voiceForEngine('silero', empty)).toBe('aidar');
     expect(voiceForEngine('silero_native', empty)).toBe('aidar');
+    expect(voiceForEngine('gigaedge', empty)).toBe('voice_2');
   });
 });
 
@@ -169,6 +206,7 @@ describe('computeEngineFormState', () => {
         piper_voice: 'ruslan',
         speaker: 'xenia',
         teratts_voice: 'ru_f1',
+        gigaedge_voice: 'voice_1',
           },
       ALL_AVAILABLE,
     );
@@ -184,6 +222,7 @@ describe('computeEngineFormState', () => {
         piper_voice: 'ruslan',
         speaker: 'xenia',
         teratts_voice: 'ru_f1',
+        gigaedge_voice: 'voice_1',
           },
       BOTH_AVAILABLE,
     );
@@ -191,6 +230,30 @@ describe('computeEngineFormState', () => {
     expect(s.coercedAwayFromUnavailable).toBe(true);
     // The saved TeraTTS voice survives the fallback for the next flip back.
     expect(s.terattsVoice).toBe('ru_f1');
+  });
+
+  it('preserves a saved gigaedge engine and its voice', () => {
+    const s = computeEngineFormState(cfg('gigaedge', 'ruslan', 'xenia'), ALL_AVAILABLE);
+    expect(s.engine).toBe('gigaedge');
+    expect(s.gigaEdgeVoice).toBe('voice_2');
+    expect(s.coercedAwayFromUnavailable).toBe(false);
+  });
+
+  it('falls back from gigaedge when its bundle is missing', () => {
+    const s = computeEngineFormState(
+      {
+        engine: 'gigaedge',
+        piper_voice: 'ruslan',
+        speaker: 'xenia',
+        teratts_voice: 'ru_m5',
+        gigaedge_voice: 'voice_1',
+      },
+      BOTH_AVAILABLE,
+    );
+    expect(s.engine).toBe('piper');
+    expect(s.coercedAwayFromUnavailable).toBe(true);
+    // The saved GigaEdge voice survives the fallback for the next flip back.
+    expect(s.gigaEdgeVoice).toBe('voice_1');
   });
 
   it('coerces the new TeraTTSv2 default to Piper while its bundle is missing', () => {
@@ -256,6 +319,12 @@ describe('applyEngineChange', () => {
     expect(applyEngineChange(withRandom, 'silero', BOTH_AVAILABLE).sileroSpeaker).toBe('random');
     // Piper does not use the Silero speaker at all — keep it for the round-trip.
     expect(applyEngineChange(withRandom, 'piper', BOTH_AVAILABLE).sileroSpeaker).toBe('random');
+  });
+
+  it('flips to GigaEdge and keeps its saved voice', () => {
+    const next = applyEngineChange(start, 'gigaedge', ALL_AVAILABLE);
+    expect(next.engine).toBe('gigaedge');
+    expect(next.gigaEdgeVoice).toBe('voice_2');
   });
 });
 
