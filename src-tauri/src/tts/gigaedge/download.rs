@@ -39,3 +39,52 @@ pub fn manifest_files(bytes: &[u8]) -> Result<Vec<BundleFile>, String> {
         })
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(format_version: u32) -> Vec<u8> {
+        serde_json::json!({
+            "format_version": format_version,
+            "bundle_version": 1,
+            "model_id": "tts.oss.1.0.0",
+            "model_version": "2026-12",
+            "upstream_repo": "ai-sage/GigaEdge-Models",
+            "upstream_revision": "d73a095e41605a0c943b3058d37b63e62c77fb5f",
+            "opset": 16,
+            "sample_rate": 24000,
+            "created_at_utc": "2026-12-01T00:00:00Z",
+            "voices": [{"id": "voice_1", "speaker": 0}],
+            "files": [{
+                "path": "models/decoder.onnx",
+                "asset": "models__decoder.onnx",
+                "size": 3,
+                "sha256": "abc"
+            }]
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn maps_manifest_files_to_release_assets() {
+        let files = manifest_files(&manifest(1)).expect("valid manifest");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "models/decoder.onnx");
+        assert_eq!(files[0].asset, "models__decoder.onnx");
+        assert_eq!(files[0].size, 3);
+        assert_eq!(files[0].sha256, "abc");
+    }
+
+    #[test]
+    fn rejects_a_newer_format_version_before_fetching_files() {
+        let err = manifest_files(&manifest(2)).expect_err("format 2 is not supported");
+        assert!(err.contains("unsupported bundle format 2"), "{err}");
+    }
+
+    #[test]
+    fn rejects_malformed_json() {
+        assert!(manifest_files(b"not json").is_err());
+    }
+}
