@@ -1,20 +1,24 @@
 //! Shared contract between the text pipeline and the TTS engines.
 //!
-//! Two independent cargo workspaces need the same two things: the data-only
-//! description of what an engine can read ([`profile::TextProfile`]) and the
-//! splitter that turns normalized text into bounded synthesis calls
-//! ([`chunk::split_with_limit`]). They live below both — the application
-//! (`src-tauri`) depends on the engine crate (`silero-native`), so a shared
-//! home cannot be either of them.
+//! Three layers need the same data: the pipeline and the application need to
+//! know what an engine can read ([`profile::TextProfile`]), the pipeline needs
+//! the splitter that turns normalized text into bounded synthesis calls
+//! ([`chunk::split_with_limit`]), and every in-process engine needs the span
+//! annotations the pipeline recorded for it ([`span::Span`]). They live below
+//! all of them — the application (`src-tauri`) depends on the engine crates
+//! (`silero-native`, `teratts`, `gigaedge`), so a shared home cannot be any of
+//! them.
 //!
 //! Nothing here knows about a concrete engine: mapping an engine identity to a
 //! profile is the application's job.
 
 pub mod chunk;
 pub mod profile;
+pub mod span;
 
 pub use chunk::split_with_limit;
 pub use profile::{
     Charset, Chunk, Digits, Limit, Markup, Pauses, ProfileError, Reading, Route, Stress,
     TextProfile, Units,
 };
+pub use span::{Span, SpanKind};

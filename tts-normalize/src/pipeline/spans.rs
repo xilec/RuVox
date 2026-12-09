@@ -8,34 +8,7 @@
 
 use crate::pipeline::tracked_text::{CharMapping, TrackedText};
 
-/// What a span annotation marks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SpanKind {
-    /// A code identifier the engine reads itself.
-    CodeIdentifier,
-    /// A Latin run in prose the engine reads itself.
-    ProseLatin,
-    /// A fenced code block the engine reads itself.
-    CodeBlock,
-    /// A fragment the user dictionary replaced.
-    DictionaryOverride,
-}
-
-/// An annotation over the normalized text, in output codepoint coordinates.
-///
-/// Spans express decisions, never markup: the adapter decides how to render
-/// them for its engine, and the normalized text itself never carries tags.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Span {
-    pub kind: SpanKind,
-    /// The language the engine reads the fragment in; `None` when the pipeline
-    /// rewrote the fragment instead of leaving it to the engine.
-    pub lang: Option<&'static str>,
-    /// Half-open codepoint range in [`ProcessedText::text`].
-    pub start: usize,
-    pub end: usize,
-}
-
+pub use tts_contract::span::{Span, SpanKind};
 /// A span as recorded while processing, in original-document coordinates.
 #[derive(Debug, Clone)]
 pub(crate) struct RecordedSpan {
