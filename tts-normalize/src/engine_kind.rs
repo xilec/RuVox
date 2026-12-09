@@ -14,6 +14,8 @@ pub enum EngineKind {
     SileroNative,
     #[serde(rename = "teratts")]
     TeraTts,
+    #[serde(rename = "gigaedge")]
+    GigaEdge,
 }
 
 impl EngineKind {
@@ -25,6 +27,7 @@ impl EngineKind {
         EngineKind::Piper,
         EngineKind::SileroNative,
         EngineKind::TeraTts,
+        EngineKind::GigaEdge,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -33,6 +36,7 @@ impl EngineKind {
             EngineKind::Piper => "piper",
             EngineKind::SileroNative => "silero_native",
             EngineKind::TeraTts => "teratts",
+            EngineKind::GigaEdge => "gigaedge",
         }
     }
 }

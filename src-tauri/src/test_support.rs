@@ -394,6 +394,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
             ttsd: ttsd_dir.path().to_path_buf(),
             silero_native_bundle: bundle_dir.path().to_path_buf(),
             teratts_bundle: bundle_dir.path().to_path_buf(),
+            gigaedge_bundle: bundle_dir.path().to_path_buf(),
         },
         Arc::clone(&emitter),
     ));
@@ -408,6 +409,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         piper_voices_dir: voices_dir.path().to_path_buf(),
         silero_native_bundle_dir: bundle_dir.path().to_path_buf(),
         teratts_bundle_dir: bundle_dir.path().to_path_buf(),
+        gigaedge_bundle_dir: bundle_dir.path().to_path_buf(),
         bundle_download_lock: tokio::sync::Mutex::new(()),
         emitter,
         player: player.clone(),
@@ -513,6 +515,56 @@ pub fn write_teratts_manifest(
     .expect("write teratts manifest");
 }
 
+/// Write a GigaEdge `manifest.json` plus the payload files it lists. Sizes and
+/// hashes are honest, so both the parser and the stat-only probe accept the
+/// fixture; pass `files: &[]` when only the manifest and its voices matter.
+pub fn write_gigaedge_manifest(
+    dir: &std::path::Path,
+    format_version: u32,
+    voices: &[(&str, i32)],
+    files: &[(&str, &[u8])],
+) {
+    use sha2::{Digest, Sha256};
+
+    let entries: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(name, contents)| {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().expect("fixture file has a parent"))
+                .expect("create fixture directory");
+            std::fs::write(&path, contents).expect("write fixture file");
+            serde_json::json!({
+                "path": name,
+                "asset": name.replace('/', "__"),
+                "size": contents.len(),
+                "sha256": format!("{:x}", Sha256::new().chain_update(contents).finalize()),
+            })
+        })
+        .collect();
+    let voice_entries: Vec<serde_json::Value> = voices
+        .iter()
+        .map(|(id, speaker)| serde_json::json!({ "id": id, "speaker": speaker }))
+        .collect();
+    let manifest = serde_json::json!({
+        "format_version": format_version,
+        "bundle_version": 1,
+        "model_id": "test.gigaedge",
+        "model_version": "1",
+        "upstream_repo": "ai-sage/GigaEdge-Models",
+        "upstream_revision": "abc",
+        "opset": 17,
+        "sample_rate": 24000,
+        "created_at_utc": "2026-01-01T00:00:00Z",
+        "voices": voice_entries,
+        "files": entries,
+    });
+    std::fs::write(
+        dir.join(gigaedge::bundle::MANIFEST_NAME),
+        manifest.to_string(),
+    )
+    .expect("write gigaedge manifest");
+}
+
 // ---------------------------------------------------------------------------
 // Proof tests
 // ---------------------------------------------------------------------------
@@ -609,6 +661,46 @@ mod tests {
 
         let voices = res.expect("get_teratts_voices IPC call failed");
         assert_eq!(voices, vec!["ru_m5", "eng_f5"]);
+    }
+
+    /// The GigaEdge voice catalogue travels the real IPC path: the command is
+    /// registered and ships every manifest id in manifest order, so the
+    /// Settings selector cannot drift from the installed bundle.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn get_gigaedge_voices_over_ipc_reports_every_manifest_voice() {
+        let t = build_test_app();
+        write_gigaedge_manifest(
+            t.bundle_dir(),
+            gigaedge::bundle::FORMAT_VERSION,
+            &[("voice_2", 1), ("voice_1", 0)],
+            &[],
+        );
+        let webview = tauri::WebviewWindowBuilder::new(&t.app, "main", Default::default())
+            .build()
+            .expect("mock webview window");
+
+        let res = tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "get_gigaedge_voices".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: if cfg!(any(windows, target_os = "android")) {
+                    "http://tauri.localhost"
+                } else {
+                    "tauri://localhost"
+                }
+                .parse()
+                .unwrap(),
+                body: tauri::ipc::InvokeBody::default(),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|b| b.deserialize::<Vec<String>>().unwrap());
+
+        let voices = res.expect("get_gigaedge_voices IPC call failed");
+        assert_eq!(voices, vec!["voice_2", "voice_1"]);
     }
 
     /// The position-emitter loop (production code in `player`) driven by a

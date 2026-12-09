@@ -93,7 +93,7 @@ interface TextEntry {
 }
 
 interface GenerationParams {
-  engine: string;                        // Engine that produced the audio: "silero_native" | "piper" | "silero" | "teratts"
+  engine: string;                        // Engine that produced the audio: "silero_native" | "piper" | "silero" | "teratts" | "gigaedge"
   voice: string;                         // Engine-specific voice id actually used ("xenia", "ruslan", ...)
   sample_rate: number | null;            // Actual output sample rate of the rendered audio; null when unknown
   model: ModelParams | null;             // Model identity; null when the engine cannot report it cheaply
@@ -105,8 +105,11 @@ interface GenerationParams {
 }
 
 interface ModelParams {
-  name: string;           // e.g. silero-native bundle "model_id" or Piper voice model file name
-  sha256: string | null;  // Checksum where cheaply available (silero-native bundle manifest)
+  name: string;                      // e.g. silero-native bundle "model_id" or Piper voice model file name
+  sha256: string | null;             // Checksum where cheaply available (silero-native bundle manifest)
+  bundle_version?: string | null;    // Bundle release version, when the engine reports one
+  model_id?: string | null;          // Manifest model id, when the engine reports one
+  upstream_revision?: string | null; // Upstream weights revision, when the engine reports one
 }
 ```
 
@@ -335,12 +338,17 @@ The `UIConfig` field table SHALL gain:
 |-------|------|---------|---------|
 | `language` | string | `"ru"` | UI language: `"ru"` / `"en"` |
 | `teratts_voice` | string | `"ru_m5"` | TeraTTS voice id from the installed bundle manifest (`voices[].id`); `ru_m5` is the default |
+| `gigaedge_voice` | string | `"voice_2"` | GigaEdge voice id from the installed bundle manifest (`voices[].id`); `voice_2` is the default |
 | `english_reading` | string | `"auto"` | How Latin prose is read: `"auto"` / `"native"` / `"narrated"` |
 | `reading_width` | string | `"narrow"` | Reading column width: `"narrow"` / `"wide"` |
 | `reading_scale` | number | `100` | Reading text scale in percent, clamped to 80–200 |
 
 Every existing defaulting/unknown-key/partial-update rule SHALL apply to the
 new fields unchanged.
+
+The `gigaedge_voice` field SHALL default to `"voice_2"` for a fresh config and
+for a config that has no `gigaedge_voice` key; a persisted value SHALL be kept
+on load and on save.
 
 The `engine` field SHALL default to `"teratts"` for a fresh config and for a
 config that has no `engine` key. A config that already carries an `engine`
@@ -383,7 +391,7 @@ be stored unchanged — storage does not snap them to the UI ladder
 #### Scenario: Missing config returns defaults
 - **GIVEN** no `config.json` in the cache directory
 - **WHEN** the configuration is loaded
-- **THEN** the default configuration is returned (`speaker` `"aidar"`, `sample_rate` `24000`, `engine` `"teratts"`, `piper_voice` `"ruslan"`, `code_block_mode` `"brief"`, `english_reading` `"auto"`, `reading_width` `"narrow"`, `reading_scale` `100`)
+- **THEN** the default configuration is returned (`speaker` `"aidar"`, `sample_rate` `24000`, `engine` `"teratts"`, `piper_voice` `"ruslan"`, `code_block_mode` `"brief"`, `english_reading` `"auto"`, `reading_width` `"narrow"`, `reading_scale` `100`, `gigaedge_voice` `"voice_2"`)
 
 #### Scenario: Older config without engine keys
 - **GIVEN** a `config.json` that contains only `speaker`, `sample_rate`, and `speech_rate`
@@ -451,6 +459,16 @@ be stored unchanged — storage does not snap them to the UI ladder
 - **GIVEN** a configuration with `teratts_voice` set to `"eng_f5"`
 - **WHEN** the configuration is saved and loaded again
 - **THEN** the loaded value is `"eng_f5"` (the field accepts every id the bundle manifest ships, not a fixed set)
+
+#### Scenario: Older config without gigaedge_voice key
+- **GIVEN** a `config.json` written by a build before the GigaEdge engine existed
+- **WHEN** the configuration is loaded
+- **THEN** it parses successfully with `gigaedge_voice` defaulted to `"voice_2"`
+
+#### Scenario: GigaEdge voice round-trips
+- **GIVEN** a configuration with `gigaedge_voice` set to `"voice_1"`
+- **WHEN** the configuration is saved and loaded again
+- **THEN** the loaded value is `"voice_1"`
 
 #### Scenario: Older config without reading typography keys
 - **GIVEN** a `config.json` written by a build before the reading controls existed
@@ -715,7 +733,6 @@ process cleanly with a non-zero exit code.
 - WHEN the application starts
 - THEN no panic message is produced, an error entry with the cause is written to the application log, a native error dialog in Russian names the problem and points to the log directory, and after it is dismissed the process exits with a non-zero exit code
 
-
 ### Requirement: Entry source annotation and asset folder
 
 A `TextEntry` SHALL carry optional immutable fields `source_path`, `asset_mode`
@@ -753,3 +770,4 @@ assets of existing entries.
 - GIVEN a fresh configuration and an imported Markdown file
 - WHEN no mode was ever chosen
 - THEN the entry records `hardlink` mode
+

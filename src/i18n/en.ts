@@ -99,6 +99,7 @@ export const en: Record<MessageKey, string> = {
   'generation.engine.piper': 'Piper',
   'generation.engine.silero': 'Silero (Python)',
   'generation.engine.teratts': 'TeraTTSv2',
+  'generation.engine.gigaedge': 'GigaEdge',
   'generation.voice': 'Voice',
   'generation.sample_rate': 'Sample rate',
   'generation.sample_rate.value': '{0} Hz',
@@ -240,28 +241,38 @@ export const en: Record<MessageKey, string> = {
     'Scales the whole text and its content like browser zoom: headings, code, tables and images grow together.',
   'settings.engine.label': 'Engine',
   'settings.engine.description':
-    'TeraTTSv2 is the default; its ~410 MB bundle is downloaded once. Silero (native) also needs its own ~230 MB bundle, but no Python. Piper is built in, with no download and no Python.',
+    'TeraTTSv2 is the default; its ~410 MB bundle is downloaded once. Silero (native) also needs its own ~230 MB bundle, but no Python. GigaEdge is a fast engine on its own ~220 MB bundle, also without Python. Piper is built in, with no download and no Python.',
   'settings.engine.silero_native': 'Silero (native)',
   'settings.engine.piper': 'Piper',
   'settings.engine.silero': 'Silero (Python)',
   'settings.engine.teratts': 'TeraTTSv2',
+  'settings.engine.gigaedge': 'GigaEdge',
   'settings.coerced_alert': 'The saved engine is unavailable — Piper was selected instead.',
   'settings.availability.probing_python': 'Checking for the Python stack…',
   'settings.availability.probing_bundle': 'Checking for the model bundle…',
   'settings.engine.reason_silero': 'Silero: {0}',
   'settings.engine.reason_silero_native': 'Silero (native): {0}',
   'settings.engine.reason_teratts': 'TeraTTSv2: {0}',
+  'settings.engine.reason_gigaedge': 'GigaEdge: {0}',
   'settings.bundle.downloading': 'Downloading models: {0} ({1}%)',
   'settings.bundle.download_button': 'Download Silero models (~230 MB)',
   'settings.bundle.download_teratts': 'Download TeraTTS models (~410 MB)',
+  'settings.bundle.download_gigaedge': 'Download GigaEdge models (~220 MB)',
   'settings.bundle.finished.title': 'Model bundle downloaded',
   'settings.bundle.finished.message':
     'The "Silero (native)" engine is now available.',
   'settings.bundle.finished.message_teratts':
     'The "TeraTTSv2" engine is now available.',
+  'settings.bundle.finished.message_gigaedge':
+    'The "GigaEdge" engine is now available.',
   'settings.teratts_voice.label': 'TeraTTSv2 voice',
   'settings.teratts_voice.description':
     'Voices from the installed bundle; ru_m5 is the default.',
+  'settings.gigaedge_voice.label': 'GigaEdge voice',
+  'settings.gigaedge_voice.description':
+    'Voices from the installed bundle; voice_2 is the default.',
+  'settings.gigaedge_voice.voice_1': 'Female',
+  'settings.gigaedge_voice.voice_2': 'Male',
   'settings.bundle.failed.title': 'Failed to download the bundle',
   'settings.models.title': 'Models and voices',
   'settings.models.dialog_title': 'Models and voices',
@@ -311,6 +322,7 @@ export const en: Record<MessageKey, string> = {
   'settings.models.open': 'Open',
   'settings.models.silero_native': 'Silero (native)',
   'settings.models.teratts': 'TeraTTSv2',
+  'settings.models.gigaedge': 'GigaEdge',
   'settings.models.update_badge': 'update available',
   'settings.models.skipped': 'update deferred',
   'settings.models.installed_version': 'Installed version {0}',
@@ -597,6 +609,10 @@ export const en: Record<MessageKey, string> = {
     'The TeraTTS bundle format {0} is not supported (expected {1}). Update the app or download the bundle again.',
   'errors.teratts.bundle_corrupt':
     'The TeraTTS bundle is corrupted. Download it again in Settings.',
+  'errors.gigaedge.bundle_missing':
+    'The GigaEdge model bundle is not downloaded yet. Download it in Settings (engine "GigaEdge").',
+  'errors.gigaedge.bundle_incompatible':
+    'The GigaEdge bundle is not supported by this app version or is corrupted. Update the app or download the bundle again.',
   'errors.bundle_not_installed':
     'The model bundle is not downloaded yet. Download it in Settings.',
   'errors.bundle_corrupt':
@@ -624,6 +640,7 @@ export const en: Record<MessageKey, string> = {
   'dictionary.scope.silero': 'Silero (Python)',
   'dictionary.scope.piper': 'Piper',
   'dictionary.scope.teratts': 'TeraTTSv2',
+  'dictionary.scope.gigaedge': 'GigaEdge',
   'dictionary.search.placeholder': 'Search words',
   'dictionary.add': 'Add a word',
   'dictionary.edit': 'Edit',

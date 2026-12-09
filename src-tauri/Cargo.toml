@@ -132,6 +132,9 @@ silero-native = { path = "../silero-native" }
 # above, so feature unification keeps one onnxruntime linkage for all engines.
 teratts = { path = "../teratts" }
 
+# In-process GigaEdge engine (ONNX, streaming VITS at 24 kHz). Shares the
+# ort/ort-sys pins of the other ONNX engines, so one onnxruntime serves all.
+gigaedge = { path = "../gigaedge" }
 # Per-engine text contract (profiles) and the splitter shared with the engine
 # crate — dependency-free, so it adds nothing to the runtime graph.
 tts-contract = { path = "../tts-contract" }

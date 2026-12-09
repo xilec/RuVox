@@ -226,7 +226,8 @@ pub struct GenerationTimings {
 /// produced (see `ipc-commands` spec, "Generation Parameters Snapshot").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GenerationParams {
-    /// Engine that served the request: `"silero_native"` | `"piper"` | `"silero"`.
+    /// Engine that served the request: `"silero_native"` | `"piper"` |
+    /// `"silero"` | `"teratts"` | `"gigaedge"`.
     pub engine: String,
     /// Engine-specific voice id actually used (`xenia`, `ruslan`, ...).
     pub voice: String,
@@ -345,6 +346,10 @@ pub struct UIConfig {
     /// bundle manifest; every id it lists is selectable, Russian or English).
     #[serde(default = "UIConfig::default_teratts_voice")]
     pub teratts_voice: String,
+    /// Active GigaEdge voice id (`"voice_2"` by default — see the installed
+    /// bundle manifest; every id it lists is selectable).
+    #[serde(default = "UIConfig::default_gigaedge_voice")]
+    pub gigaedge_voice: String,
     /// UI language: `"ru"` (default) | `"en"`.
     #[serde(default = "UIConfig::default_language")]
     pub language: String,
@@ -372,6 +377,9 @@ impl UIConfig {
     }
     fn default_teratts_voice() -> String {
         "ru_m5".to_string()
+    }
+    fn default_gigaedge_voice() -> String {
+        "voice_2".to_string()
     }
     fn default_speech_rate() -> f64 {
         1.0
@@ -477,6 +485,7 @@ impl Default for UIConfig {
             engine: Self::default_engine(),
             piper_voice: Self::default_piper_voice(),
             teratts_voice: Self::default_teratts_voice(),
+            gigaedge_voice: Self::default_gigaedge_voice(),
             language: Self::default_language(),
             import_asset_mode: Self::default_import_asset_mode(),
         }
@@ -505,6 +514,7 @@ pub struct UIConfigPatch {
     pub engine: Option<String>,
     pub piper_voice: Option<String>,
     pub teratts_voice: Option<String>,
+    pub gigaedge_voice: Option<String>,
     pub language: Option<String>,
     pub import_asset_mode: Option<String>,
 }
@@ -583,6 +593,7 @@ mod tests {
         assert_eq!(c.engine, "teratts");
         assert_eq!(c.piper_voice, "ruslan");
         assert_eq!(c.teratts_voice, "ru_m5");
+        assert_eq!(c.gigaedge_voice, "voice_2");
         assert!(!c.hide_to_tray_on_close);
     }
 
@@ -604,6 +615,18 @@ mod tests {
         assert_eq!(c.engine, "teratts");
         assert_eq!(c.piper_voice, "ruslan");
         assert_eq!(c.teratts_voice, "ru_m5");
+        assert_eq!(c.gigaedge_voice, "voice_2");
+    }
+
+    #[test]
+    fn config_without_gigaedge_voice_defaults_to_voice_2() {
+        // A config written before the engine existed has no gigaedge_voice
+        // key; it must parse and adopt the default instead of failing load,
+        // and must not disturb the other engines' voice choices.
+        let json = r#"{"engine":"gigaedge","speaker":"xenia","teratts_voice":"ru_f1"}"#;
+        let c: UIConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(c.gigaedge_voice, "voice_2");
+        assert_eq!(c.teratts_voice, "ru_f1");
     }
 
     #[test]

@@ -90,6 +90,7 @@ pub struct AvailableEngines {
     pub silero: EngineAvailability,
     pub silero_native: EngineAvailability,
     pub teratts: EngineAvailability,
+    pub gigaedge: EngineAvailability,
 }
 
 /// Probe the running environment for engine availability. `ttsd_dir` is
@@ -97,17 +98,20 @@ pub struct AvailableEngines {
 /// the `ttsd/` Python package would live if shipped.
 /// `silero_native_bundle_dir` and `teratts_bundle_dir` are the app-data
 /// directories the model bundles are downloaded into by
-/// `download_silero_native_bundle` and `download_teratts_bundle`.
+/// `download_silero_native_bundle`, `download_teratts_bundle` and
+/// `download_gigaedge_bundle`.
 pub fn probe(
     ttsd_dir: &Path,
     silero_native_bundle_dir: &Path,
     teratts_bundle_dir: &Path,
+    gigaedge_bundle_dir: &Path,
 ) -> AvailableEngines {
     AvailableEngines {
         piper: probe_piper(),
         silero: probe_silero(ttsd_dir),
         silero_native: probe_silero_native(silero_native_bundle_dir),
         teratts: probe_teratts(teratts_bundle_dir),
+        gigaedge: probe_gigaedge(gigaedge_bundle_dir),
     }
 }
 
@@ -223,6 +227,41 @@ pub fn probe_teratts(bundle_dir: &Path) -> EngineAvailability {
     }
 }
 
+/// Stat-only GigaEdge bundle probe: the manifest parses, its format version is
+/// supported, and every listed file is present with the recorded size.
+pub fn probe_gigaedge(bundle_dir: &Path) -> EngineAvailability {
+    let unavailable =
+        |reason: LocalizedText| EngineAvailability::new(EngineKind::GigaEdge, false, Some(reason));
+
+    let manifest = match gigaedge::bundle::Manifest::load(bundle_dir) {
+        Ok(manifest) => manifest,
+        Err(gigaedge::Error::BundleNotInstalled(_)) => {
+            return unavailable(
+                LocalizedText::new("gigaedge.bundle_missing")
+                    .with_param(bundle_dir.display().to_string()),
+            );
+        }
+        Err(gigaedge::Error::BundleIncompatible { found, expected }) => {
+            return unavailable(
+                LocalizedText::new("gigaedge.bundle_incompatible")
+                    .with_param(found.to_string())
+                    .with_param(expected.to_string()),
+            );
+        }
+        Err(e) => {
+            return unavailable(
+                LocalizedText::new("gigaedge.bundle_incompatible").with_message(e.to_string()),
+            );
+        }
+    };
+    match manifest.check_sizes(bundle_dir) {
+        Ok(()) => EngineAvailability::new(EngineKind::GigaEdge, true, None),
+        Err(e) => unavailable(
+            LocalizedText::new("gigaedge.bundle_incompatible").with_message(e.to_string()),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,7 +270,7 @@ mod tests {
     #[test]
     fn piper_is_always_available() {
         let dir = tempfile::TempDir::new().unwrap();
-        let res = probe(dir.path(), dir.path(), dir.path());
+        let res = probe(dir.path(), dir.path(), dir.path(), dir.path());
         assert!(res.piper.available);
         assert!(res.piper.reason.is_none());
     }
@@ -242,17 +281,18 @@ mod tests {
     #[test]
     fn probe_reports_the_profile_latin_capability() {
         let dir = tempfile::TempDir::new().unwrap();
-        let res = probe(dir.path(), dir.path(), dir.path());
+        let res = probe(dir.path(), dir.path(), dir.path(), dir.path());
         assert!(!res.piper.reads_latin_natively);
         assert!(!res.silero.reads_latin_natively);
         assert!(!res.silero_native.reads_latin_natively);
         assert!(res.teratts.reads_latin_natively);
+        assert!(!res.gigaedge.reads_latin_natively);
     }
 
     #[test]
     fn silero_unavailable_when_ttsd_dir_missing_pyproject() {
         let dir = tempfile::TempDir::new().unwrap();
-        let probe_result = probe(dir.path(), dir.path(), dir.path());
+        let probe_result = probe(dir.path(), dir.path(), dir.path(), dir.path());
         assert!(!probe_result.silero.available);
         let reason = probe_result.silero.reason.expect("reason set");
         assert_eq!(reason.code, "silero.ttsd_missing");
@@ -273,7 +313,7 @@ mod tests {
     #[test]
     fn silero_native_unavailable_without_bundle() {
         let dir = tempfile::TempDir::new().unwrap();
-        let res = probe(dir.path(), dir.path(), dir.path());
+        let res = probe(dir.path(), dir.path(), dir.path(), dir.path());
         assert!(!res.silero_native.available);
         let reason = res.silero_native.reason.expect("reason set");
         assert_eq!(reason.code, "native.bundle_missing");
@@ -371,6 +411,62 @@ mod tests {
         assert!(!res.available);
         let reason = res.reason.expect("reason set");
         assert_eq!(reason.code, "teratts.bundle_incompatible");
+        assert_eq!(reason.params, vec!["999".to_string(), "1".to_string()]);
+    }
+
+    fn write_gigaedge_bundle(dir: &Path) {
+        crate::test_support::write_gigaedge_manifest(
+            dir,
+            gigaedge::bundle::FORMAT_VERSION,
+            &[("voice_1", 0), ("voice_2", 1)],
+            &[("models/a.onnx", b"onnx bytes")],
+        );
+    }
+
+    #[test]
+    fn gigaedge_unavailable_without_bundle() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let res = probe_gigaedge(dir.path());
+        assert!(!res.available);
+        let reason = res.reason.expect("reason set");
+        assert_eq!(reason.code, "gigaedge.bundle_missing");
+        assert_eq!(reason.params, vec![dir.path().display().to_string()]);
+    }
+
+    #[test]
+    fn gigaedge_available_with_a_complete_bundle() {
+        let dir = tempfile::TempDir::new().unwrap();
+        write_gigaedge_bundle(dir.path());
+        let res = probe_gigaedge(dir.path());
+        assert!(res.available, "{:?}", res.reason);
+    }
+
+    #[test]
+    fn gigaedge_unavailable_when_a_file_is_truncated() {
+        let dir = tempfile::TempDir::new().unwrap();
+        write_gigaedge_bundle(dir.path());
+        std::fs::write(dir.path().join("models/a.onnx"), b"onnx").unwrap();
+        let res = probe_gigaedge(dir.path());
+        assert!(!res.available);
+        assert_eq!(
+            res.reason.expect("reason set").code,
+            "gigaedge.bundle_incompatible"
+        );
+    }
+
+    #[test]
+    fn gigaedge_unavailable_with_an_incompatible_format() {
+        let dir = tempfile::TempDir::new().unwrap();
+        crate::test_support::write_gigaedge_manifest(
+            dir.path(),
+            999,
+            &[("voice_1", 0)],
+            &[("models/a.onnx", b"onnx bytes")],
+        );
+        let res = probe_gigaedge(dir.path());
+        assert!(!res.available);
+        let reason = res.reason.expect("reason set");
+        assert_eq!(reason.code, "gigaedge.bundle_incompatible");
         assert_eq!(reason.params, vec!["999".to_string(), "1".to_string()]);
     }
 }

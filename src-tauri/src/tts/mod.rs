@@ -12,6 +12,7 @@
 pub mod availability;
 pub mod bundle_download;
 pub mod engine;
+pub mod gigaedge;
 pub mod model_lifecycle;
 pub mod piper;
 pub mod profiles;
@@ -24,6 +25,7 @@ pub mod teratts;
 
 pub use availability::{AvailableEngines, EngineAvailability};
 pub use engine::{EngineKind, SharedEngine, TtsEngine};
+pub use gigaedge::GigaEdgeEngine;
 pub use piper::PiperEngine;
 pub use progress::{ProgressSink, SynthesisStage};
 pub use silero_native::SileroNativeEngine;

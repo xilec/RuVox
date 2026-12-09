@@ -1,0 +1,319 @@
+# gigaedge-engine Specification
+
+## Purpose
+TBD - created by archiving change add-gigaedge-engine. Update Purpose after archive.
+## Requirements
+### Requirement: Model bundle format and verification
+
+The engine SHALL load from a bundle directory containing `manifest.json`, the
+acoustic models (`models/bert.onnx`, `models/text_qf0.onnx`,
+`models/full_text.onnx`, `models/length_regulator.onnx`, `models/flow.onnx`,
+`models/decoder.onnx`, `models/pause_predictor.onnx` (optional — a bundle
+without it keeps the text pauses) and their `.onnx.data` weight files where the
+graph has one), `models/bert_vocab.txt`,
+`models/voice.json`, `models/question_rules.json`, and the Russian
+pronunciation data under `text/ru/` (`stress.dict`, `stress.onnx`,
+`stress_vocab.txt`, `yo.dict`, `yo_extra.tsv`, `homographs.tsv`,
+`homographs_priors.tsv`, `stress_overrides.tsv`, `hyphen.tsv`,
+`no_pause_words.txt`, `e_to_eh.tsv`), plus the license files.
+
+`manifest.json` SHALL contain `format_version`, `bundle_version`, `model_id`,
+`model_version`, `upstream_repo`, `upstream_revision`, `opset`, `sample_rate`,
+`created_at_utc`, `files[]` with `path`, `asset`, `size` and `sha256` per file,
+and `voices[]` with `id` and `speaker` per voice.
+
+Before opening any ONNX session the loader SHALL verify every manifest entry:
+the file exists, its size equals `size`, and its sha256 equals `sha256`. A
+mismatch MUST fail loading with a typed error naming the file; a corrupt or
+partial bundle MUST never reach ONNX Runtime. A `format_version` the loader
+does not support MUST fail with a distinct typed error before any file is
+hashed. The loader MUST NOT download or repair anything.
+
+#### Scenario: Valid bundle loads
+
+- GIVEN a bundle whose files match the manifest sizes and checksums
+- WHEN the engine loads it
+- THEN the seven sessions initialize and the engine reports the manifest
+  `model_id`, `bundle_version` and `upstream_revision`
+
+#### Scenario: Corrupted file is rejected
+
+- GIVEN a bundle where `models/decoder.onnx` does not match its manifest sha256
+- WHEN the engine loads it
+- THEN loading fails with an error naming that file and no session is opened
+
+#### Scenario: Truncated file is rejected without hashing
+
+- GIVEN a bundle where a file's size differs from the manifest
+- WHEN the engine loads it
+- THEN loading fails before the file is hashed
+
+#### Scenario: Unsupported format version
+
+- GIVEN a manifest with `format_version: 2`
+- WHEN the engine loads it
+- THEN loading fails with an incompatible-bundle error and no file is hashed
+
+#### Scenario: Missing bundle
+
+- GIVEN a directory with no `manifest.json`
+- WHEN the engine loads it
+- THEN loading fails with a bundle-not-installed error and the availability
+  probe reports the engine unavailable
+
+### Requirement: Inference pipeline and parameters
+
+The engine SHALL run every graph on the CPU execution provider with the
+repository's `ort`/`ort-sys` pins, with intra-op threads sized from the host's
+physical parallelism and at least one thread. It SHALL tokenize the plain text
+with `bert_vocab.txt` wordpieces, run `bert.onnx`, encode the marked text into
+`text_ids` over the voice alphabet with blank interspersion, derive the
+prosody labels from the voice configuration and the question rules, and run
+`text_qf0`, `full_text`, `length_regulator`, `flow` and `decoder` with the
+streaming `prev_outputs` state passed from window to window. When
+`pause_predictor.onnx` is present it SHALL add pauses where the model scores
+above the voice's `pause_threshold`; without the file pauses come from the
+text only.
+
+Inference parameters SHALL come from `voice.json`: `blank_intersperse`,
+`length_scale`, `noise_scale`, `noise_scale_w`, `gain_db`, the streaming
+windows (`num_frames`, `flow_overlap`, `decoder_overlap`) and
+`model_sample_rate`. Output gain SHALL follow the voice reference level; the
+engine's own `speed` SHALL stay 1.0. The engine SHALL reject at load a voice
+whose speaker is negative or beyond `n_speakers`.
+
+#### Scenario: WAV header and rate
+
+- GIVEN a loaded engine and any Russian text
+- WHEN synthesis returns
+- THEN the WAV is 24 000 Hz mono PCM16 and its sample count matches the
+  reported duration
+
+#### Scenario: Unknown voice is rejected
+
+- GIVEN an engine loaded with voices `voice_1` and `voice_2`
+- WHEN the adapter requests `voice_3`
+- THEN synthesis fails with a `voice_unknown` error and writes no WAV
+
+#### Scenario: Speaker outside the table fails at load
+
+- GIVEN a manifest mapping `voice_1` to speaker `2` and a `voice.json` with
+  `n_speakers: 2`
+- WHEN the engine loads
+- THEN loading fails naming the voice and the session is not opened
+
+#### Scenario: Missing pause model keeps the text pauses
+
+- GIVEN a bundle without `models/pause_predictor.onnx`
+- WHEN the text has no pause marks
+- THEN synthesis succeeds and inserts only the sentence and punctuation pauses
+
+### Requirement: Text preparation from normalized input
+
+The engine SHALL treat its input as text the RuVox pipeline has already
+normalized: Russian words with punctuation, digits and units already expanded,
+Latin already transliterated. It MUST NOT expand numbers, units, dates or
+abbreviations, and MUST NOT transliterate Latin; those constructs are the
+pipeline's responsibility and a second normalizer would rewrite them twice.
+
+The preparation SHALL, in order:
+
+1. lower-case the text and map the punctuation RuVox emits to the engine
+   alphabet (`—`/`–` to `-`, `«»`/„“” to `"`, `…` to `.`), keeping `+` stress
+   marks and recording a codepoint map back to the input;
+2. drop codepoints the voice alphabet does not contain, replacing a separator
+   with a space, and report the dropped set in one `tracing::warn`;
+3. split the text into sentences at `.`, `?` and `!` under the engine's
+   sentence limit (180 code points by default, never above the acoustic
+   ceiling of 400), with a pause after every sentence except the last;
+4. stress every word that has a vowel through the ported `Stresser` in its
+   documented order — explicit `+` from the user dictionary, hyphenated
+   words, ё, homograph rules and priors, overrides, one-vowel words, the
+   stress dictionary, the unknown-word stress model — with the explicit mark
+   always winning;
+5. build the plain spelling for BERT (no stress marks, ё kept as written) and
+   the marked spelling for the acoustic model (upper-case stressed vowels and
+   ё, `^` pauses, no space before `.,;:?!-` and `)`, no space after `(`), with
+   the word ranges in both.
+
+#### Scenario: Two sentences get a pause between them
+
+- GIVEN the normalized text "Привет, мир. Как дела?"
+- WHEN the engine prepares it
+- THEN the marked text ends the first sentence with `.` and the second with
+  `?`, and a sentence pause is emitted between the two audio segments
+
+#### Scenario: Explicit stress wins over the dictionary
+
+- GIVEN the normalized text contains "молок+о"
+- WHEN the preparation stresses the sentence
+- THEN the marked word carries a single upper-case `О` and no other stress
+  mark is added to it
+
+#### Scenario: A dictionary word receives stress
+
+- GIVEN a word present in `stress.dict` and written without a `+`
+- WHEN the preparation stresses the sentence
+- THEN the marked word carries exactly one upper-case stressed vowel
+
+#### Scenario: ё is restored
+
+- GIVEN a word present in `yo.dict` and written with `е`
+- WHEN the preparation stresses the sentence
+- THEN the plain spelling keeps the written `е` and the marked spelling carries
+  an upper-case `Ё`
+
+#### Scenario: Homograph rule chooses a reading
+
+- GIVEN a homograph with a rule in `homographs.tsv` that matches its neighbours
+  and a default reading that does not
+- WHEN the preparation stresses the sentence
+- THEN the marked word uses the rule's reading
+
+#### Scenario: Unsupported characters are dropped and counted
+
+- GIVEN normalized text containing `«` and `№`
+- WHEN the engine prepares it
+- THEN the symbols do not reach the acoustic model and one warning lists them
+
+#### Scenario: A digit never reaches the model
+
+- GIVEN normalized text that still contains a digit (a pipeline gap)
+- WHEN the engine prepares it
+- THEN the digit is dropped and reported, and synthesis does not fail
+
+### Requirement: Voices, sample rate and output contract
+
+The engine SHALL expose the voices of the installed bundle manifest, in
+manifest order, each mapped to its speaker row. The configuration default SHALL
+be `voice_2` when the config carries no choice; an unknown voice MUST fail with
+`voice_unknown`. The engine SHALL always produce 24 kHz mono PCM16 WAV and
+ignore the requested sample rate, reporting the produced duration; the player
+and the Opus encoder handle resampling. Speed control stays outside the engine.
+
+#### Scenario: Voice catalogue follows the manifest
+
+- GIVEN a bundle whose manifest lists `voice_1` and `voice_2`
+- WHEN the application asks for the catalogue
+- THEN it receives both ids in manifest order
+
+#### Scenario: Requested sample rate does not change the file
+
+- GIVEN a host config with `sample_rate: 48000`
+- WHEN the engine synthesizes
+- THEN the WAV header still says 24 000 Hz and the duration matches the samples
+
+#### Scenario: Duration matches the produced audio
+
+- GIVEN any successful synthesis
+- WHEN it returns
+- THEN the reported `duration_sec` equals the sample count divided by 24 000
+  within one audio frame
+
+### Requirement: Word timestamps
+
+The engine SHALL derive word timestamps from the model's duration output
+(`w_ceil` of `full_text`) instead of a post-hoc character estimate: the frames
+of every symbol inside a word range of the marked text are summed, converted to
+seconds with the frame length observed from the decoded audio, and shifted by
+the pauses the engine inserts before the sentence or word. Each timestamp SHALL
+carry the word text and its `[start, end)` in seconds, and its char offsets SHALL
+be translated through the codepoint map back to the normalized text the
+application passed.
+
+Timestamps SHALL be monotonic, non-overlapping, and inside `[0, duration]`; a
+word with no frames SHALL get a zero-length interval at the previous end. If
+the duration output or the frame ratio cannot be used, the engine SHALL fall
+back to the proportional estimate at sentence granularity instead of failing
+synthesis.
+
+#### Scenario: Words stay in order inside the duration
+
+- GIVEN a two-sentence text synthesized successfully
+- WHEN the timestamps are read
+- THEN every word starts at or after the previous word's end, every end is at
+  or before the reported duration, and the last word ends at the last spoken
+  sample
+
+#### Scenario: Offsets map back to the input text
+
+- GIVEN normalized text with punctuation the engine maps (`—` to `-`)
+- WHEN the timestamps are read
+- THEN every `original_pos` pair lies inside the normalized text the adapter
+  passed and covers the word it names
+
+#### Scenario: A pause is included in the timeline
+
+- GIVEN two sentences with a sentence pause between them
+- WHEN the timestamps are read
+- THEN the first word of the second sentence starts after the pause
+
+### Requirement: Cancellation
+
+The engine SHALL check a cancellation flag before every sentence and before
+every flow/decoder window, drop the phrase and return a `gigaedge_cancelled`
+error without writing a WAV. The engine SHALL remain usable after a
+cancellation: a subsequent synthesis on the same instance succeeds.
+
+#### Scenario: Cancel before the first window
+
+- GIVEN a synthesis that has started and the flag was just set
+- WHEN the engine reaches its next check
+- THEN it returns `gigaedge_cancelled`, no WAV is written, and a new synthesis
+  on the same engine succeeds
+
+#### Scenario: Cancel while playing a long text
+
+- GIVEN a synthesis of a multi-sentence text
+- WHEN the cancellation flag is set between sentences
+- THEN the engine stops before the next sentence and the adapter reports the
+  entry as cancelled
+
+### Requirement: Typed errors and model identity
+
+The engine SHALL expose typed errors for a missing bundle, a corrupt or
+truncated file, an unsupported format, an unknown voice, impossible text, an
+inference failure and a cancellation, and the application adapter SHALL map
+them to the TtsError codes `bundle_not_installed`, `bundle_corrupt`,
+`bundle_incompatible`, `voice_unknown`, `text_invalid`, `synthesis_failed` and
+`gigaedge_cancelled` with Russian user-facing messages.
+
+Model identity SHALL report the name `GigaEdge TTS`, the manifest `model_id`
+and `bundle_version`, and the `upstream_revision`; the synthesis path MUST NOT
+hash a file to produce it.
+
+#### Scenario: Missing bundle maps to a download hint
+
+- GIVEN no installed bundle
+- WHEN synthesis is requested
+- THEN the engine fails with `bundle_not_installed` and the message names the
+  bundle directory and the Settings entry
+
+#### Scenario: Model identity comes from the manifest
+
+- GIVEN an installed bundle with `model_id` `tts.oss.1.0.0`
+- WHEN the generation snapshot asks for the model identity
+- THEN it reports `GigaEdge TTS`, that model id, the bundle version and the
+  upstream revision without hashing
+
+### Requirement: Licensing and attribution
+
+The bundle SHALL ship the upstream `LICENSE.txt`, the upstream `NOTICE` and
+every license text from `licenses/`, and the upstream files SHALL be copied
+unmodified. The product SHALL credit the model in `README.md` and
+`README.en.md` as *"Text-to-speech powered by GigaEdge TTS by Giga"* with a
+link to the upstream model, and `gigaedge/NOTICE` SHALL record the
+redistribution, the per-file licenses and the fact that no file was modified.
+
+#### Scenario: The bundle carries every license text
+
+- GIVEN the published `gigaedge-models-v1` release
+- WHEN the bundle is assembled
+- THEN it contains `LICENSE.txt`, `NOTICE` and every file of `licenses/`
+
+#### Scenario: The attribution is present in both READMEs
+
+- GIVEN the repository at the change's branch
+- WHEN the Russian and the English READMEs are read
+- THEN both carry the GigaEdge attribution line and the upstream link
+

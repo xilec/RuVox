@@ -8,6 +8,7 @@ const BUNDLE_PRESENT: AvailableEngines = {
   silero: { available: false, reason: { code: 'silero.uv_missing' }, reads_latin_natively: false },
   silero_native: { available: true, reason: null, reads_latin_natively: false },
   teratts: { available: true, reason: null, reads_latin_natively: true },
+  gigaedge: { available: true, reason: null, reads_latin_natively: false },
 };
 
 const BUNDLE_MISSING: AvailableEngines = {
@@ -15,6 +16,7 @@ const BUNDLE_MISSING: AvailableEngines = {
   silero: { available: false, reason: { code: 'silero.uv_missing' }, reads_latin_natively: false },
   silero_native: { available: false, reason: { code: 'native.bundle_missing' }, reads_latin_natively: false },
   teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
+  gigaedge: { available: false, reason: { code: 'gigaedge.bundle_missing' }, reads_latin_natively: false },
 };
 
 describe('bundlePromptEngine', () => {
@@ -63,6 +65,12 @@ describe('bundlePromptEngine', () => {
 
   it('stays silent for the ttsd Silero engine', () => {
     expect(bundlePromptEngine({ engine: 'silero' }, BUNDLE_MISSING)).toBeNull();
+  });
+
+  it('stays silent for a persisted GigaEdge engine', () => {
+    // The first-run prompt covers the default TeraTTSv2 and a saved Silero
+    // Native only; a saved GigaEdge engine gets its download in Settings.
+    expect(bundlePromptEngine({ engine: 'gigaedge' }, BUNDLE_MISSING)).toBeNull();
   });
 
   it('stays silent for an unknown persisted engine value', () => {

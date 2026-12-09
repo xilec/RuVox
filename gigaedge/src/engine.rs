@@ -1,0 +1,223 @@
+//! The GigaEdge engine: a bundle, one acoustic model and the text frontend.
+//!
+//! The engine takes the text RuVox has already normalized: it folds case,
+//! splits sentences, stresses them, prepares the acoustic input, streams the
+//! VITS graphs and assembles the mono 24 kHz samples with word timings.
+
+use std::path::Path;
+
+use crate::acoustic::{AcousticModel, AcousticParams};
+use crate::bundle::Bundle;
+use crate::error::{Error, Result};
+use crate::format::format;
+use crate::text::{SentenceParams, StressParams, Stresser, TextRange, split_sentences};
+use crate::voice::VoiceConfig;
+
+pub use crate::acoustic::WordFrames;
+
+/// Engine parameters that do not come from the bundle.
+#[derive(Debug, Clone, Default)]
+pub struct EngineParams {
+    pub acoustic: AcousticParams,
+}
+
+/// One word of the source text with its place in the audio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WordTiming {
+    /// The written word, copied from the input text.
+    pub text: String,
+    /// The input byte range of the word.
+    pub source: TextRange,
+    /// Milliseconds from the start of the audio.
+    pub start_ms: u32,
+    /// Milliseconds from the start of the audio.
+    pub end_ms: u32,
+}
+
+/// Synthesized audio and its word timings.
+#[derive(Debug, Default)]
+pub struct Synthesis {
+    pub sample_rate: u32,
+    pub samples: Vec<f32>,
+    pub words: Vec<WordTiming>,
+}
+
+impl Synthesis {
+    pub fn duration_ms(&self) -> u64 {
+        if self.sample_rate == 0 {
+            return 0;
+        }
+        self.samples.len() as u64 * 1000 / u64::from(self.sample_rate)
+    }
+}
+
+/// A loaded bundle and the acoustic model over it.
+pub struct Engine {
+    bundle: Bundle,
+    model: AcousticModel,
+    stresser: Stresser,
+    alphabet: String,
+    sentence_params: SentenceParams,
+    sample_rate: u32,
+}
+
+impl Engine {
+    /// Load a verified bundle from `dir`.
+    pub fn load(dir: &Path) -> Result<Self> {
+        Self::load_with(dir, &EngineParams::default())
+    }
+
+    pub fn load_with(dir: &Path, params: &EngineParams) -> Result<Self> {
+        let bundle = Bundle::load(dir)?;
+        let models = dir.join("models");
+        let voice = VoiceConfig::load(&models.join("voice.json"))?;
+        let stresser = Stresser::load(&dir.join("text").join("ru"), &StressParams::default())?;
+        let alphabet = voice.supported_characters.clone();
+        let sample_rate = bundle.manifest().sample_rate;
+        if sample_rate != voice.model_sample_rate {
+            return Err(Error::BundleIncompatible {
+                found: sample_rate,
+                expected: voice.model_sample_rate,
+            });
+        }
+        let model = AcousticModel::load(&models, voice, &params.acoustic)?;
+        Ok(Self {
+            bundle,
+            model,
+            stresser,
+            alphabet,
+            sentence_params: SentenceParams::default(),
+            sample_rate,
+        })
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    pub fn voice_ids(&self) -> Vec<String> {
+        self.bundle
+            .manifest()
+            .voice_ids()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Synthesize `text` in `voice`; `cancel` is polled between sentences and
+    /// audio chunks.
+    pub fn synthesize(
+        &mut self,
+        text: &str,
+        voice: &str,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Synthesis> {
+        let available = self.voice_ids();
+        let speaker = self
+            .bundle
+            .manifest()
+            .voice(voice)
+            .map(|voice| i64::from(voice.speaker))
+            .ok_or_else(|| Error::VoiceUnknown {
+                voice: voice.to_string(),
+                available: available.join(", "),
+            })?;
+        let formatted = format(text);
+        let mut samples: Vec<f32> = Vec::new();
+        let mut pending: Vec<PendingWord> = Vec::new();
+        let mut model_samples = 0usize;
+        let mut model_frames = 0usize;
+        let mut pause_ms_before = 0u64;
+        let sentences = split_sentences(formatted.text(), &self.sentence_params);
+        for (index, sentence) in sentences.iter().enumerate() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            if sentence.range.is_empty() || sentence.range.end() > formatted.len() {
+                continue;
+            }
+            let slice = &formatted.text()[sentence.range.begin..sentence.range.end()];
+            let items = self.stresser.stress(slice)?;
+            let (prepared, dropped) = self.stresser.prepare(&items, &self.alphabet)?;
+            if !dropped.is_empty() {
+                tracing::warn!(
+                    dropped = ?dropped,
+                    "the voice alphabet does not contain these codepoints; a separator became a space"
+                );
+            }
+            self.model.start(&prepared, speaker)?;
+            let base_frames = model_frames;
+            if !self.model.finished() {
+                let base_samples = samples.len();
+                loop {
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                    let chunk = self.model.next_chunk()?;
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    samples.extend_from_slice(&chunk);
+                }
+                model_samples += samples.len() - base_samples;
+                model_frames += self.model.audio_frames();
+                for word in self.model.word_frames() {
+                    pending.push(PendingWord {
+                        source: shift(sentence.range, word.source),
+                        start: base_frames as f64 + word.start,
+                        end: base_frames as f64 + word.end,
+                        pause_ms: pause_ms_before,
+                    });
+                }
+            }
+            let last = index + 1 == sentences.len();
+            if !last && sentence.pause_after_ms > 0 {
+                let pause = u64::from(sentence.pause_after_ms) * u64::from(self.sample_rate) / 1000;
+                samples.resize(samples.len() + pause as usize, 0.0);
+                pause_ms_before += u64::from(sentence.pause_after_ms);
+            }
+        }
+        let ms_per_frame = if model_frames > 0 {
+            model_samples as f64 / model_frames as f64 * 1000.0 / f64::from(self.sample_rate)
+        } else {
+            0.0
+        };
+        let mut words = Vec::with_capacity(pending.len());
+        for word in pending {
+            let source = formatted.source_range(word.source);
+            // A user-dictionary `+` is a stress hint, not part of the word.
+            let written = text[source.begin..source.end()].replace('+', "");
+            words.push(WordTiming {
+                text: written,
+                source,
+                start_ms: (word.start * ms_per_frame + word.pause_ms as f64)
+                    .round()
+                    .max(0.0) as u32,
+                end_ms: (word.end * ms_per_frame + word.pause_ms as f64)
+                    .round()
+                    .max(0.0) as u32,
+            });
+        }
+        if let Some(last) = words.last_mut() {
+            // The model keeps a little trailing silence for the final mark; the
+            // last spoken word still ends at the last sample of the audio.
+            last.end_ms = (samples.len() as u64 * 1000 / u64::from(self.sample_rate)) as u32;
+        }
+        Ok(Synthesis {
+            sample_rate: self.sample_rate,
+            samples,
+            words,
+        })
+    }
+}
+
+struct PendingWord {
+    source: TextRange,
+    start: f64,
+    end: f64,
+    pause_ms: u64,
+}
+
+fn shift(base: TextRange, range: TextRange) -> TextRange {
+    TextRange::new(base.begin + range.begin, range.size)
+}

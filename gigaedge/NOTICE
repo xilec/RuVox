@@ -1,0 +1,86 @@
+# NOTICE — upstream model attribution
+
+The model bundle published as the `gigaedge-models-v1` GitHub Release is a
+redistribution of the **GigaEdge TTS** model package by Giga
+(<https://huggingface.co/ai-sage/GigaEdge-Models>). The bundle copies the
+published ONNX graphs, the voice configuration, the text-stage tables and the
+upstream license and notice files byte for byte — no graph was re-exported,
+fine-tuned, quantized or otherwise modified. Only the file layout and the
+manifest are RuVox's own work.
+
+- Upstream model: <https://huggingface.co/ai-sage/GigaEdge-Models>
+- Upstream revision used for `gigaedge-models-v1`:
+  `d73a095e41605a0c943b3058d37b63e62c77fb5f` (2026-11-26)
+- Bundle identity in `manifest.json`: `model_id` `tts.oss.1.0.0`,
+  `model_version` `2026-12`, `bundle_version` 1, `format_version` 1.
+
+## The engine crate
+
+`gigaedge/` is an independent Rust port of the pronunciation and acoustic
+stages of the GigaEdge C++ SDK, which is distributed under the MIT license
+(`LICENSE.txt`, Copyright (c) 2026 Giga). No upstream source file is included
+in this crate; the port keeps the upstream graph signatures, the streaming
+window arithmetic and the dictionary formats so the published weights run
+unchanged. RuVox's normalization pipeline replaces the upstream normalizer,
+and the English and neural-homograph parts of the text stage are not ported or
+shipped.
+
+## What the bundle ships
+
+- `models/bert.onnx`, `models/bert_vocab.txt` — the first layer of
+  [ai-forever/ruBert-base](https://huggingface.co/ai-forever/ruBert-base),
+  Apache-2.0 (`licenses/Apache-2.0.txt`). Changed upstream: the first layer was
+  taken out of the model and converted to ONNX, the vocabulary was cut to the
+  31,556 tokens it uses.
+- `models/text_qf0.onnx`, `models/full_text.onnx`,
+  `models/length_regulator.onnx`, `models/flow.onnx`, `models/decoder.onnx`,
+  `models/voice.json`, `models/question_rules.json`,
+  `models/pause_predictor.onnx` and their `.onnx.data` files — the models of
+  the voice package, under the terms the package is distributed under (the
+  upstream repository is MIT, Copyright (c) 2026 Giga).
+- `text/ru/stress.dict` — RUAccent
+  (<https://github.com/Den4ikAI/ruaccent>,
+  <https://huggingface.co/ruaccent/accentuator>), Denis Petrov, MIT
+  (`licenses/RUAccent-MIT.txt`). Changed upstream: entries selected and
+  lower-cased, stress marks turned into vowel positions, readings of
+  homographs merged, the binary format of the backend.
+- `text/ru/stress.onnx`, `text/ru/stress_vocab.txt` — the RUAccent models for
+  the stress of unknown words, MIT (`licenses/RUAccent-MIT.txt`), as
+  published.
+- `text/ru/yo.dict` — words with `ё`, CC BY-SA 4.0
+  (`licenses/CC-BY-SA-4.0.txt`), built from OpenCorpora
+  (<https://opencorpora.org/>, its contributors, CC BY-SA 3.0,
+  `licenses/CC-BY-SA-3.0.txt`), Wiktionary through Kaikki
+  (<https://kaikki.org/dictionary/>, the authors of the entries, CC BY-SA),
+  the Russian Hunspell dictionary of Alexander I. Lebedev (Copyright (c)
+  1997-2008, under his permission with its notice in full,
+  `licenses/Hunspell-ru_RU-Lebedev.txt`) and FrequencyWords
+  (<https://github.com/hermitdave/FrequencyWords>, Hermit Dave, content
+  CC BY-SA 4.0). Changed upstream: forms of words with `ё` whose spelling with
+  `е` is no other word selected, some pairs left out and frequent words added
+  by hand, the binary format of the backend. The redistribution of this file
+  stays under CC BY-SA 4.0.
+- `text/ru/homographs.tsv`, `text/ru/homographs_priors.tsv`,
+  `text/ru/yo_extra.tsv`, `text/ru/stress_overrides.tsv`,
+  `text/ru/hyphen.tsv`, `text/ru/no_pause_words.txt`,
+  `text/ru/e_to_eh.tsv` — the tables of the package, written for it, under
+  the license of the package (MIT).
+- `LICENSE.txt`, `NOTICE` and `licenses/` — copied unmodified from the
+  upstream package; they carry the authoritative per-file attribution.
+
+Not shipped: `text/ru/english.dict`, the neural homograph models and the
+morphological dictionary, because RuVox's normalization pipeline replaces the
+upstream normalizer and the port runs the stress stage in dictionary/rules
+mode.
+
+No author of the sources above endorses RuVox or this redistribution.
+
+## Obligations
+
+Any public product or service that uses the model credits it as
+*"Text-to-speech powered by GigaEdge TTS by Giga"* with a link to
+<https://huggingface.co/ai-sage/GigaEdge-Models>. RuVox does this in
+`README.md`, `README.en.md` and the application's model information. The
+Apache-2.0 and CC BY-SA parts keep their own notices, shipped in the bundle;
+redistributions of the bundle must keep `LICENSE.txt`, `NOTICE` and
+`licenses/` intact.

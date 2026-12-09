@@ -130,6 +130,35 @@ pub static TERATTS_PROFILE: TextProfile = TextProfile {
     markup: Markup::RuEnTags,
 };
 
+/// GigaEdge: a Russian-only acoustic model whose upstream normalizer is
+/// replaced by the RuVox pipeline. The acoustic input is at most 400 in the
+/// model's training-length measure at speed 1, so the profile keeps that
+/// ceiling while the engine re-splits at its own 180-character sentence
+/// limit. Stress is [`Stress::Auto`]: the port predicts it from its own
+/// dictionaries and models, and an explicit `+` mark from the user dictionary
+/// overrides the prediction. The pauses are the sentence and clause pauses of
+/// the acoustic frontend; the engine inserts them itself.
+pub static GIGAEDGE_PROFILE: TextProfile = TextProfile {
+    languages: &["ru"],
+    reads_latin_natively: false,
+    route: Route {
+        identifier: Reading::Narrate,
+        code_block: Reading::Narrate,
+    },
+    digits: Digits::Expanded,
+    units: Units::Expanded,
+    stress: Stress::Auto,
+    charset: Charset::ModelAlphabet,
+    chunk: Chunk {
+        limit: Limit::Chars(400),
+        pauses: Pauses {
+            paragraph_ms: 500,
+            segment_ms: 150,
+        },
+    },
+    markup: Markup::None,
+};
+
 /// A profile for an engine that reads Latin, digits, units and code blocks
 /// natively.
 ///
@@ -169,6 +198,7 @@ pub fn profile_for(kind: EngineKind) -> &'static TextProfile {
         EngineKind::Piper => &PIPER_PROFILE,
         EngineKind::SileroNative => &SILERO_NATIVE_PROFILE,
         EngineKind::TeraTts => &TERATTS_PROFILE,
+        EngineKind::GigaEdge => &GIGAEDGE_PROFILE,
     }
 }
 
@@ -280,6 +310,14 @@ mod tests {
                         "{kind:?} cannot read Latin or code, so it must not route either Native"
                     );
                 }
+                EngineKind::GigaEdge => {
+                    assert!(
+                        !profile.reads_latin_natively,
+                        "GigaEdge has no English frontend"
+                    );
+                    assert_eq!(profile.route.identifier, Reading::Narrate);
+                    assert_eq!(profile.route.code_block, Reading::Narrate);
+                }
             }
         }
     }
@@ -298,5 +336,15 @@ mod tests {
     fn piper_chunk_limit_is_the_measured_memory_bound() {
         assert_eq!(PIPER_PROFILE.chunk.char_limit(), Some(500));
         assert_eq!(PIPER_PROFILE.chunk.paragraph_pause_sec(), 0.45);
+    }
+
+    #[test]
+    fn gigaedge_profile_declares_its_model_limits() {
+        assert_eq!(GIGAEDGE_PROFILE.chunk.limit, Limit::Chars(400));
+        assert_eq!(GIGAEDGE_PROFILE.chunk.paragraph_pause_sec(), 0.5);
+        assert_eq!(GIGAEDGE_PROFILE.chunk.segment_pause_sec(), 0.15);
+        assert_eq!(GIGAEDGE_PROFILE.stress, Stress::Auto);
+        assert_eq!(GIGAEDGE_PROFILE.charset, Charset::ModelAlphabet);
+        assert_eq!(GIGAEDGE_PROFILE.markup, Markup::None);
     }
 }

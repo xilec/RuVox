@@ -19,6 +19,7 @@ use tokio::sync::RwLock;
 
 use super::ModelInfo;
 use super::engine::{EngineKind, TtsEngine};
+use super::gigaedge::GigaEdgeEngine;
 use super::piper::PiperEngine;
 use super::silero_native::SileroNativeEngine;
 use super::supervisor::{CommandFactory, Emitter, TtsSupervisor};
@@ -43,6 +44,7 @@ pub struct EngineSwitcher {
     ttsd_dir: PathBuf,
     silero_native_bundle_dir: PathBuf,
     teratts_bundle_dir: PathBuf,
+    gigaedge_bundle_dir: PathBuf,
     emitter: Emitter,
 }
 
@@ -57,6 +59,7 @@ const KIND_PIPER: u8 = 0;
 const KIND_SILERO: u8 = 1;
 const KIND_SILERO_NATIVE: u8 = 2;
 const KIND_TERATTS: u8 = 3;
+const KIND_GIGAEDGE: u8 = 4;
 
 fn kind_to_u8(k: EngineKind) -> u8 {
     match k {
@@ -64,6 +67,7 @@ fn kind_to_u8(k: EngineKind) -> u8 {
         EngineKind::Silero => KIND_SILERO,
         EngineKind::SileroNative => KIND_SILERO_NATIVE,
         EngineKind::TeraTts => KIND_TERATTS,
+        EngineKind::GigaEdge => KIND_GIGAEDGE,
     }
 }
 
@@ -72,6 +76,7 @@ fn u8_to_kind(v: u8) -> EngineKind {
         KIND_SILERO => EngineKind::Silero,
         KIND_SILERO_NATIVE => EngineKind::SileroNative,
         KIND_TERATTS => EngineKind::TeraTts,
+        KIND_GIGAEDGE => EngineKind::GigaEdge,
         _ => EngineKind::Piper,
     }
 }
@@ -85,6 +90,7 @@ pub struct EngineDirs {
     pub ttsd: PathBuf,
     pub silero_native_bundle: PathBuf,
     pub teratts_bundle: PathBuf,
+    pub gigaedge_bundle: PathBuf,
 }
 
 impl EngineSwitcher {
@@ -111,6 +117,7 @@ impl EngineSwitcher {
             ttsd_dir: dirs.ttsd,
             silero_native_bundle_dir: dirs.silero_native_bundle,
             teratts_bundle_dir: dirs.teratts_bundle,
+            gigaedge_bundle_dir: dirs.gigaedge_bundle,
             emitter,
         }
     }
@@ -120,8 +127,8 @@ impl EngineSwitcher {
     /// builds the new engine, swaps it in, and kicks off a background
     /// warmup so the UI gets `model_loading` → `model_loaded` events.
     ///
-    /// `target_engine` must be `"piper"`, `"silero"`, `"silero_native"` or
-    /// `"teratts"`.
+    /// `target_engine` must be `"piper"`, `"silero"`, `"silero_native"`,
+    /// `"teratts"` or `"gigaedge"`.
     /// Unknown values return [`TtsError::Ttsd`] with code `engine_unknown`.
     /// Picking `"silero_native"` without a downloaded model bundle fails with
     /// code `engine_unavailable` (the active engine stays untouched).
@@ -150,6 +157,7 @@ impl EngineSwitcher {
             EngineKind::Silero => (self.build_silero()?, None),
             EngineKind::SileroNative => (self.build_silero_native()?, None),
             EngineKind::TeraTts => (self.build_teratts()?, None),
+            EngineKind::GigaEdge => (self.build_gigaedge()?, None),
         };
 
         if target_kind == EngineKind::Silero {
@@ -254,6 +262,25 @@ impl EngineSwitcher {
         )))
     }
 
+    /// Build the in-process GigaEdge engine. Fails fast with the probe's
+    /// reason when the bundle is missing, incompatible or incomplete, so
+    /// `update_config` surfaces a `config_error` and leaves the previous
+    /// config on disk instead of swapping to an engine that cannot load. The
+    /// full sha256 verification runs inside the engine's warmup.
+    fn build_gigaedge(&self) -> Result<Arc<GigaEdgeEngine>, TtsError> {
+        let probe = super::availability::probe_gigaedge(&self.gigaedge_bundle_dir);
+        if let Some(reason) = probe.reason {
+            return Err(TtsError::Ttsd {
+                code: reason.code,
+                message: reason.message.unwrap_or_else(|| reason.params.join("; ")),
+            });
+        }
+        Ok(Arc::new(GigaEdgeEngine::new(
+            self.gigaedge_bundle_dir.clone(),
+            Arc::clone(&self.emitter),
+        )))
+    }
+
     async fn current_engine(&self) -> Arc<dyn TtsEngine> {
         Arc::clone(&self.inner.read().await.engine)
     }
@@ -302,6 +329,7 @@ fn parse_kind(name: &str) -> Result<EngineKind, TtsError> {
         "silero" => Ok(EngineKind::Silero),
         "silero_native" => Ok(EngineKind::SileroNative),
         "teratts" => Ok(EngineKind::TeraTts),
+        "gigaedge" => Ok(EngineKind::GigaEdge),
         other => Err(TtsError::Ttsd {
             code: "engine_unknown".to_string(),
             message: format!("неизвестный движок: \"{other}\""),
@@ -416,7 +444,8 @@ mod tests {
                 piper_voices: voices_dir,
                 ttsd: ttsd_dir,
                 silero_native_bundle: bundle_dir.clone(),
-                teratts_bundle: bundle_dir,
+                teratts_bundle: bundle_dir.clone(),
+                gigaedge_bundle: bundle_dir,
             },
             emitter,
         );
@@ -432,6 +461,7 @@ mod tests {
             EngineKind::SileroNative
         );
         assert_eq!(parse_kind("teratts").unwrap(), EngineKind::TeraTts);
+        assert_eq!(parse_kind("gigaedge").unwrap(), EngineKind::GigaEdge);
     }
 
     /// Selecting TeraTTS before its bundle is downloaded must fail with the
@@ -446,6 +476,23 @@ mod tests {
             .expect_err("no bundle on disk");
         match err {
             TtsError::Ttsd { code, .. } => assert_eq!(code, "teratts.bundle_missing"),
+            other => panic!("expected Ttsd error, got {other:?}"),
+        }
+        assert_eq!(sw.kind(), EngineKind::Piper);
+    }
+
+    /// Selecting GigaEdge before its bundle is downloaded must fail with the
+    /// probe's own code (so the Settings toast explains the download button)
+    /// and leave the current engine in place.
+    #[tokio::test]
+    async fn switch_to_gigaedge_without_bundle_keeps_the_current_engine() {
+        let (sw, _voices_tmp, _ttsd_tmp, _bundle_tmp) = fake_switcher();
+        let err = sw
+            .apply_config("gigaedge", "ruslan")
+            .await
+            .expect_err("no bundle on disk");
+        match err {
+            TtsError::Ttsd { code, .. } => assert_eq!(code, "gigaedge.bundle_missing"),
             other => panic!("expected Ttsd error, got {other:?}"),
         }
         assert_eq!(sw.kind(), EngineKind::Piper);
@@ -659,6 +706,7 @@ mod tests {
                 ttsd: ttsd_tmp.path().to_path_buf(),
                 silero_native_bundle: bundle_tmp.path().to_path_buf(),
                 teratts_bundle: bundle_tmp.path().to_path_buf(),
+                gigaedge_bundle: bundle_tmp.path().to_path_buf(),
             },
             emitter,
         );

@@ -16,7 +16,7 @@ Desktop-приложение для быстрого прослушивания 
 
 RuVox идёт по второму пути: нормализация — компенсирующая прослойка, которая переписывает английские термины, аббревиатуры, код, числа и URL в «звучащую» русскую форму, чтобы лёгкий движок прочитал текст целиком. `getUserData()` → «гет юзер дата», `API` → «эй пи ай», `/api/v2/users` — как путь, а не по буквам. Произношение при этом остаётся приближённым, и это осознанный размен: вместо красоты речи и мощного железа RuVox даёт скорость понимания и легковесность по ресурсам.
 
-Озвучивает один из четырёх TTS-движков: [TeraTTSv2](https://huggingface.co/TeraSpace/TeraTTSv2) (in-process на ONNX Runtime, крейт [`teratts`](teratts/), 44.1 кГц; движок по умолчанию — читает русскую прозу, английские термины, идентификаторы и блоки кода выбранным голосом, а URL и почту — по-русски; бандл ~410 МБ скачивается по запросу), Silero TTS v5 in-process на ONNX Runtime (крейт [`silero-native`](silero-native/); быстрее и легче — бандл ~230 МБ, английский читает через нормализацию), [Piper](https://github.com/rhasspy/piper) (in-process, через `piper-rs`, запасной вариант без внешних зависимостей и без скачивания моделей) или, опционально, [Silero TTS](https://github.com/snakers4/silero-models) out-of-process через Python-сайдкар `ttsd` (оставлен как fallback).
+Озвучивает один из пяти TTS-движков: [TeraTTSv2](https://huggingface.co/TeraSpace/TeraTTSv2) (in-process на ONNX Runtime, крейт [`teratts`](teratts/), 44.1 кГц; движок по умолчанию — читает русскую прозу, английские термины, идентификаторы и блоки кода выбранным голосом, а URL и почту — по-русски; бандл ~410 МБ скачивается по запросу), [GigaEdge TTS](https://huggingface.co/ai-sage/GigaEdge-Models) (in-process на ONNX Runtime, крейт [`gigaedge`](gigaedge/), 24 кГц, два голоса; бандл ~220 МБ), Silero TTS v5 in-process на ONNX Runtime (крейт [`silero-native`](silero-native/); быстрее и легче — бандл ~230 МБ, английский читает через нормализацию), [Piper](https://github.com/rhasspy/piper) (in-process, через `piper-rs`, запасной вариант без внешних зависимостей и без скачивания моделей) или, опционально, [Silero TTS](https://github.com/snakers4/silero-models) out-of-process через Python-сайдкар `ttsd` (оставлен как fallback).
 
 Синтез полностью локальный — никаких облачных TTS, текст никуда не отправляется. Сеть нужна только для разового скачивания голосовых моделей по запросу, проверки обновлений приложения и импорта текста по ссылке.
 
@@ -36,7 +36,7 @@ RuVox идёт по второму пути: нормализация — ком
 | Debian / Ubuntu | `*.deb` | `sudo dpkg -i ./ruvox_*.deb`; системный `mpv` ставится автоматически как зависимость; обновляется вместе с системой |
 | Любой дистрибутив Linux | `*.AppImage` | запускается напрямую (нужен FUSE; там, где его нет, — `--appimage-extract-and-run`); mpv встроен; автообновление из приложения |
 
-Модель движка по умолчанию скачивается один раз по запросу: при первом запуске RuVox предлагает бандл TeraTTSv2 (~410 МБ), а отказ не сохраняется — сеанс проходит на Piper, и предложение возвращается при следующем запуске. Бандл Silero Native (~230 МБ) скачивается из «Настроек» → «Движок и голос» → «Модели и голоса» → «Открыть».
+Модель движка по умолчанию скачивается один раз по запросу: при первом запуске RuVox предлагает бандл TeraTTSv2 (~410 МБ), а отказ не сохраняется — сеанс проходит на Piper, и предложение возвращается при следующем запуске. Бандлы Silero Native (~230 МБ) и GigaEdge TTS (~220 МБ) скачиваются из «Настроек» → «Движок и голос» → «Модели и голоса» → «Открыть».
 
 ## Стек
 
@@ -45,12 +45,12 @@ RuVox идёт по второму пути: нормализация — ком
 | Shell | [Tauri 2](https://tauri.app/) (Rust + нативный webview) |
 | Frontend | React 18 + TypeScript 5 + [Mantine 8](https://mantine.dev/) |
 | Backend | Rust (pipeline нормализации, storage, TTS-менеджер) |
-| TTS | TeraTTSv2 (in-process, ONNX Runtime, крейт [`teratts`](teratts/), 44.1 кГц, по умолчанию); Silero v5 нативный (in-process, ONNX Runtime, [`silero-native`](silero-native/), быстрее и легче); Piper (in-process, `piper-rs` + `onnxruntime`, fallback без скачивания моделей); Silero через `ttsd` (опциональный Python 3.12 subprocess, fallback) |
+| TTS | TeraTTSv2 (in-process, ONNX Runtime, крейт [`teratts`](teratts/), 44.1 кГц, по умолчанию); GigaEdge TTS (in-process, ONNX Runtime, [`gigaedge`](gigaedge/), 24 кГц, два голоса); Silero v5 нативный (in-process, ONNX Runtime, [`silero-native`](silero-native/), быстрее и легче); Piper (in-process, `piper-rs` + `onnxruntime`, fallback без скачивания моделей); Silero через `ttsd` (опциональный Python 3.12 subprocess, fallback) |
 | Аудио | `tauri-plugin-mpv` (libmpv с `scaletempo2`) |
 
 ## Возможности
 
-- **TeraTTSv2 по умолчанию** — естественнее читает русскую прозу, английские термины и код; бандл ~410 МБ скачивается один раз и предлагается при первом запуске. Быстрее и легче — Silero Native (~230 МБ, из «Настроек»), совсем без скачивания — Piper.
+- **TeraTTSv2 по умолчанию** — естественнее читает русскую прозу, английские термины и код; бандл ~410 МБ скачивается один раз и предлагается при первом запуске. Быстрее и легче — Silero Native (~230 МБ, из «Настроек»), альтернативный голос — GigaEdge TTS (~220 МБ, два голоса), совсем без скачивания — Piper.
 - **Сверка с текстом** — синхронная подсветка читаемого слова: непонятный на слух фрагмент можно тут же уточнить по оригиналу.
 - **[Нормализация](#нормализация)** — английский (camelCase/snake_case), аббревиатуры, числа, даты, URL, email, код.
 - **Чтение английского текста** — выбор в настройках: «Авто» (как умеет движок), «Нативно» (английским голосом движка) или «По-русски» (транслитерация); если движок не умеет английский, «Нативно» читается по-русски, а выбор сохраняется.
@@ -89,7 +89,7 @@ RuVox идёт по второму пути: нормализация — ком
 
 - **ОС:** Windows 10 22H2+ / 11 (x86_64) или Linux (X11 или Wayland; Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch).
 - **Nix** (для сборки из исходников на Linux): рекомендуется — всё окружение (Rust, Node, Python, Tauri-зависимости) собирается из `flake.nix` (dev-shell живёт в `nix/devshell.nix`).
-- **Без Nix** (сборка из исходников на Linux): дистрибутив с `webkit2gtk-4.1` (Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch). Подробная пошаговая инструкция по сборке: [docs/install.md](docs/install.md) (на английском). Python 3.12 + `uv` нужны только для Python-движка Silero (сайдкар `ttsd`) — TeraTTSv2 (Rust/ONNX), Piper и нативный движок Silero в них не нуждаются.
+- **Без Nix** (сборка из исходников на Linux): дистрибутив с `webkit2gtk-4.1` (Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch). Подробная пошаговая инструкция по сборке: [docs/install.md](docs/install.md) (на английском). Python 3.12 + `uv` нужны только для Python-движка Silero (сайдкар `ttsd`) — TeraTTSv2, GigaEdge TTS (Rust/ONNX), Piper и нативный движок Silero в них не нуждаются.
 
 ## Dev-окружение
 
@@ -119,7 +119,7 @@ nix build .#ruvox-with-silero
 ./result/bin/ruvox
 ```
 
-Оба варианта собирают release-бинарь Tauri и оборачивают его через `wrapProgram` (runtime `LD_LIBRARY_PATH` + `GIO_EXTRA_MODULES`); `mpv` в обоих случаях попадает в `PATH`. Вариант `.#ruvox-with-silero` дополнительно кладёт в `PATH` бинарь `ttsd` (Silero Python subprocess). Slim-вариант его не содержит — на runtime в «Настройках» опция Python-движка Silero окрашена серым. TeraTTSv2 и нативный движок Silero работают в обоих вариантах: их ONNX-бандлы — ~410 МБ для TeraTTSv2 (движок по умолчанию, предлагается при первом запуске) и ~230 МБ для Silero Native — скачиваются по запросу из «Настроек» → «Движок и голос» → «Модели и голоса».
+Оба варианта собирают release-бинарь Tauri и оборачивают его через `wrapProgram` (runtime `LD_LIBRARY_PATH` + `GIO_EXTRA_MODULES`); `mpv` в обоих случаях попадает в `PATH`. Вариант `.#ruvox-with-silero` дополнительно кладёт в `PATH` бинарь `ttsd` (Silero Python subprocess). Slim-вариант его не содержит — на runtime в «Настройках» опция Python-движка Silero окрашена серым. TeraTTSv2, GigaEdge TTS и нативный движок Silero работают в обоих вариантах: их ONNX-бандлы — ~410 МБ для TeraTTSv2 (движок по умолчанию, предлагается при первом запуске), ~220 МБ для GigaEdge TTS и ~230 МБ для Silero Native — скачиваются по запросу из «Настроек» → «Движок и голос» → «Модели и голоса».
 
 Windows-установщик и Linux-пакеты (`.deb`, `.AppImage`) собираются в CI при пуше тега `v*` (см. [.github/workflows/release.yml](.github/workflows/release.yml)).
 
@@ -138,6 +138,7 @@ cargo test --manifest-path src-tauri/Cargo.toml                 # Rust (вклю
 cargo test --manifest-path src-tauri/Cargo.toml --test golden   # только golden-тесты
 cargo test --manifest-path silero-native/Cargo.toml             # нативный движок Silero (bundle-gated тесты скипаются без SILERO_NATIVE_BUNDLE)
 cargo test --manifest-path teratts/Cargo.toml                   # движок TeraTTSv2 (bundle-gated тесты скипаются без TERATTS_BUNDLE)
+cargo test --manifest-path gigaedge/Cargo.toml                  # движок GigaEdge TTS (bundle-gated тесты скипаются без GIGAEDGE_BUNDLE)
 cd ttsd && uv run python -m pytest                              # Python subprocess
 ```
 
@@ -153,6 +154,7 @@ cd ttsd && uv run python -m pytest                              # Python subproc
 | [docs/contributing.md](docs/contributing.md) | Контрибуция: словари, правила коммитов и стиля |
 | [silero-native/](silero-native/) | Крейт нативного движка Silero v5 (ONNX Runtime): архитектура, экспорт бандла, parity-тесты (на английском) |
 | [teratts/](teratts/) | Крейт движка TeraTTSv2 (ONNX Runtime, 44.1 кГц): экспорт, версионирование и обновление бандла, лицензии (на английском) |
+| [gigaedge/](gigaedge/) | Крейт движка GigaEdge TTS (ONNX Runtime, 24 кГц): порт текстового и акустического этапов, экспорт бандла, лицензии (на английском) |
 | [openspec/specs/](openspec/specs/) | Спецификации поведения (OpenSpec): IPC, хранилище, pipeline, UI, плеер |
 | [CHANGELOG.md](CHANGELOG.md) | Хронология изменений |
 
@@ -163,3 +165,5 @@ cd ttsd && uv run python -m pytest                              # Python subproc
 > **Важно:** голосовая модель Silero Native распространяется по лицензии CC BY-NC-SA 4.0 — использовать её можно только в некоммерческих целях. Подробности: [silero-native/NOTICE](silero-native/NOTICE). Для использования без лицензионных ограничений выбирайте движок Piper — он сам и его голосовые модели распространяются по MIT.
 
 > **TeraTTSv2:** модель распространяется по TeraTTSv2 Model License (Open RAIL-M с условием коммерческой атрибуции) и BigScience Open RAIL-M; коммерческое использование возможно при выполнении условия атрибуции. Публичное использование обязано содержать атрибуцию «Text-to-speech powered by TeraTTSv2 by TeraSpace» со ссылкой на [модель](https://huggingface.co/TeraSpace/TeraTTSv2). Подробности: [teratts/NOTICE](teratts/NOTICE).
+
+> **GigaEdge TTS:** модель распространяется по MIT (графы голоса), первый слой BERT — по Apache-2.0, словарь `ё` — по CC BY-SA 4.0; тексты лицензий лежат в бандле. Публичное использование обязано содержать атрибуцию «Text-to-speech powered by GigaEdge TTS by Giga» со ссылкой на [модель](https://huggingface.co/ai-sage/GigaEdge-Models). Подробности: [gigaedge/NOTICE](gigaedge/NOTICE).

@@ -1240,6 +1240,7 @@ fn bundle_dir(state: &AppState, asset: &str) -> Option<PathBuf> {
     match asset {
         model_lifecycle::SILERO_NATIVE => Some(state.silero_native_bundle_dir.clone()),
         model_lifecycle::TERATTS => Some(state.teratts_bundle_dir.clone()),
+        model_lifecycle::GIGAEDGE => Some(state.gigaedge_bundle_dir.clone()),
         _ => None,
     }
 }
@@ -1281,6 +1282,10 @@ fn pinned_manifest_url(asset: &str) -> Option<String> {
             "{}/manifest.json",
             crate::tts::teratts::download::BUNDLE_RELEASE_BASE_URL
         )),
+        model_lifecycle::GIGAEDGE => Some(format!(
+            "{}/manifest.json",
+            crate::tts::gigaedge::download::BUNDLE_RELEASE_BASE_URL
+        )),
         _ => None,
     }
 }
@@ -1289,6 +1294,7 @@ fn default_bundle_version(asset: &str) -> &'static str {
     match asset {
         model_lifecycle::SILERO_NATIVE => "v5_ru",
         model_lifecycle::TERATTS => "1",
+        model_lifecycle::GIGAEDGE => "1",
         _ => "unknown",
     }
 }
@@ -1335,6 +1341,11 @@ pub async fn get_model_status(state: State<'_, AppState>, force: bool) -> CmdRes
         bundle_row(
             model_lifecycle::TERATTS,
             &state.teratts_bundle_dir,
+            active_kind,
+        ),
+        bundle_row(
+            model_lifecycle::GIGAEDGE,
+            &state.gigaedge_bundle_dir,
             active_kind,
         ),
     ];
@@ -1466,6 +1477,18 @@ async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool
                         })
                         .collect())
                 },
+                version,
+                &emitter,
+            )
+            .await
+        }
+        model_lifecycle::GIGAEDGE => {
+            model_lifecycle::install(
+                &bundle_dir,
+                asset,
+                &manifest_url,
+                manifest_sha,
+                crate::tts::gigaedge::download::manifest_files,
                 version,
                 &emitter,
             )
@@ -1634,8 +1657,14 @@ pub async fn get_available_engines(state: State<'_, AppState>) -> CmdResult<Avai
     let ttsd_dir = state.ttsd_dir.clone();
     let silero_native_bundle_dir = state.silero_native_bundle_dir.clone();
     let teratts_bundle_dir = state.teratts_bundle_dir.clone();
+    let gigaedge_bundle_dir = state.gigaedge_bundle_dir.clone();
     tokio::task::spawn_blocking(move || {
-        availability::probe(&ttsd_dir, &silero_native_bundle_dir, &teratts_bundle_dir)
+        availability::probe(
+            &ttsd_dir,
+            &silero_native_bundle_dir,
+            &teratts_bundle_dir,
+            &gigaedge_bundle_dir,
+        )
     })
     .await
     .map_err(|e| {
@@ -1658,6 +1687,22 @@ pub async fn get_teratts_voices(state: State<'_, AppState>) -> CmdResult<Vec<Str
         })
 }
 
+/// Voice ids shipped by the installed GigaEdge bundle, in manifest order.
+///
+/// Feeds the Settings voice selector so it cannot drift from the bundle. Reads
+/// only `manifest.json`; when the bundle is missing, unreadable or declares an
+/// unsupported format the list is empty — [`get_available_engines`] carries the
+/// reason the engine is unusable.
+#[tauri::command]
+pub async fn get_gigaedge_voices(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    let bundle_dir = state.gigaedge_bundle_dir.clone();
+    tokio::task::spawn_blocking(move || crate::tts::gigaedge::voices(&bundle_dir))
+        .await
+        .map_err(|e| {
+            CommandError::internal("gigaedge.voices_panicked", vec![]).with_message(e.to_string())
+        })
+}
+
 /// Download the Silero Native model bundle on user demand. Idempotent —
 /// files already present with a matching checksum are skipped. Progress is
 /// delivered via the `bundle_download_started` / `bundle_download_progress`
@@ -1677,6 +1722,17 @@ pub async fn download_silero_native_bundle(state: State<'_, AppState>) -> CmdRes
 #[tauri::command]
 pub async fn download_teratts_bundle(state: State<'_, AppState>) -> CmdResult<()> {
     install_bundle_inner(&state, model_lifecycle::TERATTS, false).await
+}
+
+/// Download the GigaEdge model bundle on user demand. Idempotent — files
+/// already present with a matching checksum are skipped. Progress is delivered
+/// via the `bundle_download_started` / `bundle_download_progress` /
+/// `bundle_download_finished` events with `engine: "gigaedge"`; the `Result`
+/// here only reports the final outcome so the frontend can show one terminal
+/// notification.
+#[tauri::command]
+pub async fn download_gigaedge_bundle(state: State<'_, AppState>) -> CmdResult<()> {
+    install_bundle_inner(&state, model_lifecycle::GIGAEDGE, false).await
 }
 
 /// Apply the persisted text-shaping settings to the shared pipeline. Called at
@@ -2135,6 +2191,9 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.teratts_voice {
         config.teratts_voice = v;
+    }
+    if let Some(v) = patch.gigaedge_voice {
+        config.gigaedge_voice = v;
     }
     if let Some(v) = patch.language {
         config.language = v;

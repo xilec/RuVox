@@ -117,7 +117,7 @@ export interface WordTimestamp {
 
 type Theme = 'light' | 'dark' | 'auto';
 
-export type EngineKind = 'piper' | 'silero' | 'silero_native' | 'teratts';
+export type EngineKind = 'piper' | 'silero' | 'silero_native' | 'teratts' | 'gigaedge';
 
 /** Machine-readable localizable text (same shape subset as CommandError:
  * translated by the frontend via catalogs, `message` as raw fallback). */
@@ -142,7 +142,7 @@ interface EngineAvailability {
   reads_latin_natively: boolean;
 }
 
-export type ModelAssetId = 'silero_native' | 'teratts' | `piper:${string}`;
+export type ModelAssetId = 'silero_native' | 'teratts' | 'gigaedge' | `piper:${string}`;
 
 export interface ModelAssetStatus {
   id: ModelAssetId;
@@ -192,6 +192,7 @@ export interface AvailableEngines {
   silero: EngineAvailability;
   silero_native: EngineAvailability;
   teratts: EngineAvailability;
+  gigaedge: EngineAvailability;
 }
 
 /** Reading column width of the text viewer: "narrow" (default) | "wide". */
@@ -237,6 +238,9 @@ export interface UIConfig {
   /** Active TeraTTS voice id ("ru_m5" default; any id from the installed
    *  bundle manifest, including the English styles). */
   teratts_voice: string;
+  /** Active GigaEdge voice id from the installed bundle manifest
+   *  ("voice_2" default; voice_1 is the female voice). */
+  gigaedge_voice: string;
 }
 
 export type UIConfigPatch = Partial<UIConfig>;
@@ -341,7 +345,8 @@ export type DictionaryScope =
   | 'piper'
   | 'silero'
   | 'silero_native'
-  | 'teratts';
+  | 'teratts'
+  | 'gigaedge';
 
 /** One named dictionary collection as the editor sees it. */
 export interface DictionaryCollectionDto {
@@ -490,6 +495,11 @@ export const commands = {
   getTerattsVoices: (): Promise<string[]> =>
     tauriInvoke('get_teratts_voices'),
 
+  /** Voice ids shipped by the installed GigaEdge bundle, in manifest order;
+   *  empty when the bundle is missing or unreadable. */
+  getGigaEdgeVoices: (): Promise<string[]> =>
+    tauriInvoke('get_gigaedge_voices'),
+
   downloadPiperVoice: (voice_id: string): Promise<void> =>
     tauriInvoke('download_piper_voice', { voiceId: voice_id }),
 
@@ -498,6 +508,9 @@ export const commands = {
 
   downloadTerattsBundle: (): Promise<void> =>
     tauriInvoke('download_teratts_bundle'),
+
+  downloadGigaEdgeBundle: (): Promise<void> =>
+    tauriInvoke('download_gigaedge_bundle'),
 
   getModelStatus: (force = false): Promise<ModelStatus> =>
     tauriInvoke('get_model_status', { force }),

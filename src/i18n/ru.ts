@@ -100,6 +100,7 @@ export const ru = {
   'generation.engine.piper': 'Piper',
   'generation.engine.silero': 'Silero (Python)',
   'generation.engine.teratts': 'TeraTTSv2',
+  'generation.engine.gigaedge': 'GigaEdge',
   'generation.voice': 'Голос',
   'generation.sample_rate': 'Частота дискретизации',
   'generation.sample_rate.value': '{0} Гц',
@@ -241,28 +242,38 @@ export const ru = {
     'Масштабирует весь текст и содержимое, как zoom в браузере: заголовки, код, таблицы и картинки растут вместе.',
   'settings.engine.label': 'Движок',
   'settings.engine.description':
-    'TeraTTSv2 — по умолчанию: бандл ~410 МБ скачивается один раз. Silero (нативный) тоже требует свой бандл ~230 МБ, но не Python. Piper — встроенный, без загрузок и без Python.',
+    'TeraTTSv2 — по умолчанию: бандл ~410 МБ скачивается один раз. Silero (нативный) тоже требует свой бандл ~230 МБ, но не Python. GigaEdge — быстрый движок на своём бандле ~220 МБ, тоже без Python. Piper — встроенный, без загрузок и без Python.',
   'settings.engine.silero_native': 'Silero (нативный)',
   'settings.engine.piper': 'Piper',
   'settings.engine.silero': 'Silero (Python)',
   'settings.engine.teratts': 'TeraTTSv2',
+  'settings.engine.gigaedge': 'GigaEdge',
   'settings.coerced_alert': 'Сохранённый движок недоступен — выбран Piper.',
   'settings.availability.probing_python': 'Проверяю наличие Python-стека…',
   'settings.availability.probing_bundle': 'Проверяю наличие бандла моделей…',
   'settings.engine.reason_silero': 'Silero: {0}',
   'settings.engine.reason_silero_native': 'Silero (нативный): {0}',
   'settings.engine.reason_teratts': 'TeraTTSv2: {0}',
+  'settings.engine.reason_gigaedge': 'GigaEdge: {0}',
   'settings.bundle.downloading': 'Скачивание моделей: {0} ({1}%)',
   'settings.bundle.download_button': 'Скачать модели Silero (~230 МБ)',
   'settings.bundle.download_teratts': 'Скачать модели TeraTTS (~410 МБ)',
+  'settings.bundle.download_gigaedge': 'Скачать модели GigaEdge (~220 МБ)',
   'settings.bundle.finished.title': 'Бандл моделей скачан',
   'settings.bundle.finished.message':
     'Движок «Silero (нативный)» теперь доступен.',
   'settings.bundle.finished.message_teratts':
     'Движок «TeraTTSv2» теперь доступен.',
+  'settings.bundle.finished.message_gigaedge':
+    'Движок «GigaEdge» теперь доступен.',
   'settings.teratts_voice.label': 'Голос TeraTTSv2',
   'settings.teratts_voice.description':
     'Голоса из установленного бандла; ru_m5 — по умолчанию.',
+  'settings.gigaedge_voice.label': 'Голос GigaEdge',
+  'settings.gigaedge_voice.description':
+    'Голоса из установленного бандла; voice_2 — по умолчанию.',
+  'settings.gigaedge_voice.voice_1': 'Женский',
+  'settings.gigaedge_voice.voice_2': 'Мужской',
   'settings.bundle.failed.title': 'Не удалось скачать бандл',
   'settings.models.title': 'Модели и голоса',
   'settings.models.dialog_title': 'Модели и голоса',
@@ -313,6 +324,7 @@ export const ru = {
   'settings.models.open': 'Открыть',
   'settings.models.silero_native': 'Silero (нативный)',
   'settings.models.teratts': 'TeraTTSv2',
+  'settings.models.gigaedge': 'GigaEdge',
   'settings.models.update_badge': 'есть обновление',
   'settings.models.skipped': 'обновление отложено',
   'settings.models.installed_version': 'Установлена версия {0}',
@@ -602,6 +614,12 @@ export const ru = {
     'Бандл TeraTTS формата {0} не поддерживается (нужен {1}). Обновите приложение или перекачайте бандл.',
   'errors.teratts.bundle_corrupt':
     'Бандл TeraTTS повреждён. Перекачайте его в настройках.',
+  'errors.gigaedge.bundle_missing':
+    'Бандл моделей GigaEdge не скачан. Скачайте его в настройках (движок «GigaEdge»).',
+  'errors.gigaedge.bundle_incompatible':
+    // One code covers both an unsupported format version and a corrupt manifest,
+    // and its params do not always arrive, so the sentence reads without them.
+    'Бандл GigaEdge не поддерживается этой версией приложения или повреждён. Обновите приложение или перекачайте бандл.',
   'errors.bundle_not_installed':
     'Бандл моделей не скачан. Скачайте его в настройках.',
   'errors.bundle_corrupt':
@@ -630,6 +648,7 @@ export const ru = {
   'dictionary.scope.silero': 'Silero (Python)',
   'dictionary.scope.piper': 'Piper',
   'dictionary.scope.teratts': 'TeraTTSv2',
+  'dictionary.scope.gigaedge': 'GigaEdge',
   'dictionary.search.placeholder': 'Поиск по словам',
   'dictionary.add': 'Добавить слово',
   'dictionary.edit': 'Изменить',

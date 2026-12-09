@@ -11,6 +11,7 @@ describe('generation display labels', () => {
     expect(displayEngine('piper', tt)).toBe('Piper');
     expect(displayEngine('silero', tt)).toBe('Silero (Python)');
     expect(displayEngine('teratts', tt)).toBe('TeraTTSv2');
+    expect(displayEngine('gigaedge', tt)).toBe('GigaEdge');
     expect(displayEngine('mystery', tt)).toBe('mystery');
   });
 
@@ -29,5 +30,12 @@ describe('generation display labels', () => {
 
   it('keeps TeraTTS ids verbatim', () => {
     expect(displayVoice('teratts', 'ru_m5', tt)).toBe('ru_m5');
+  });
+
+  it('localizes the GigaEdge voice names', () => {
+    expect(displayVoice('gigaedge', 'voice_1', tt)).toBe('Женский');
+    expect(displayVoice('gigaedge', 'voice_2', tt)).toBe('Мужской');
+    // Unknown ids fall back to the stored id instead of being guessed.
+    expect(displayVoice('gigaedge', 'voice_9', tt)).toBe('voice_9');
   });
 });

@@ -84,6 +84,23 @@ const status: ModelStatus = {
       error: null,
     },
     {
+      id: 'gigaedge',
+      kind: 'bundle',
+      installed: true,
+      active: false,
+      installed_version: '1',
+      model_id: 'gigaedge-ru',
+      upstream_revision: 'abc12345',
+      bundled_voices: ['voice_1', 'voice_2'],
+      installed_bytes: 220 * 1024 * 1024,
+      latest_version: '1',
+      latest_bytes: 220 * 1024 * 1024,
+      update_available: false,
+      skipped: false,
+      deletable: true,
+      error: null,
+    },
+    {
       id: 'piper:ruslan',
       kind: 'voice',
       installed: false,
@@ -165,6 +182,22 @@ describe('ModelAssetsDialog', () => {
     expect(expander, 'Piper expander rendered').toBeTruthy();
     act(() => expander!.click());
     expect(document.body.textContent).toContain('Скачать');
+  });
+
+  it('shows the GigaEdge bundle with its version, model and both voices', async () => {
+    renderDialog();
+
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain('GigaEdge');
+    });
+
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('Версия: 1');
+    expect(text).toContain('gigaedge-ru');
+    expect(text).toContain('abc12345');
+    expect(text).toContain('voice_1, voice_2');
+    // Three bundle rows, three approximate quality bars.
+    expect(document.querySelectorAll('[data-quality-bar]').length).toBe(3);
   });
 
   it('shows a visible result after checking for updates', async () => {

@@ -107,6 +107,7 @@ const SCOPE_LABEL_KEY: Record<DictionaryScope, Parameters<ReturnType<typeof useT
   silero: 'dictionary.scope.silero',
   piper: 'dictionary.scope.piper',
   teratts: 'dictionary.scope.teratts',
+  gigaedge: 'dictionary.scope.gigaedge',
 };
 
 /** Preview cache size limit: every entry holds a whole WAV, and the editor

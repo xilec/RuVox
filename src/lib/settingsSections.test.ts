@@ -3,6 +3,7 @@ import { translate } from './i18n';
 import {
   availableSettingsRows,
   changedSettingsFields,
+  BUNDLE_ENGINE_ROWS,
   changedSettingsSections,
   firstMatchingRow,
   normalizeSearchQuery,
@@ -21,6 +22,7 @@ const DEFAULTS: SettingsFormValues = {
   engine: 'silero_native',
   piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
+  gigaedge_voice: 'voice_2',
   speaker: 'aidar',
   sample_rate: 24000,
   notify_on_ready: true,
@@ -220,5 +222,29 @@ describe('settings dirty fields', () => {
   it('resolves the section of a validation error path', () => {
     expect(sectionForField('max_cache_size_mb')).toBe('storage');
     expect(sectionForField('unknown_field')).toBeNull();
+  });
+});
+
+describe('inline bundle download rows', () => {
+  it('covers every engine with an on-demand bundle', () => {
+    expect(BUNDLE_ENGINE_ROWS.map((row) => row.engine)).toEqual([
+      'silero_native',
+      'teratts',
+      'gigaedge',
+    ]);
+  });
+
+  it('resolves every row key in both catalogs', () => {
+    for (const row of BUNDLE_ENGINE_ROWS) {
+      for (const key of [row.reasonKey, row.downloadKey, row.readyMessageKey]) {
+        expect(translate('ru', key), `ru ${key}`).not.toBe(key);
+        expect(translate('en', key), `en ${key}`).not.toBe(key);
+      }
+    }
+  });
+
+  it('names the GigaEdge bundle size in the download action', () => {
+    expect(translate('ru', 'settings.bundle.download_gigaedge')).toContain('220');
+    expect(translate('en', 'settings.bundle.download_gigaedge')).toContain('220');
   });
 });

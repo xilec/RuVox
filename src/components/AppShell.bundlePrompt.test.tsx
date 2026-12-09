@@ -106,6 +106,7 @@ const CONFIG: UIConfig = {
   engine: 'teratts',
   piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
+  gigaedge_voice: 'voice_2',
 };
 
 function availability(overrides: Partial<AvailableEngines> = {}): AvailableEngines {
@@ -121,6 +122,11 @@ function availability(overrides: Partial<AvailableEngines> = {}): AvailableEngin
       available: false,
       reason: { code: 'teratts.bundle_missing' },
       reads_latin_natively: true,
+    },
+    gigaedge: {
+      available: false,
+      reason: { code: 'gigaedge.bundle_missing' },
+      reads_latin_natively: false,
     },
     ...overrides,
   };

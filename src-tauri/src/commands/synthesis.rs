@@ -182,6 +182,7 @@ pub(super) fn voice_for_engine(kind: EngineKind, config: &UIConfig) -> String {
         EngineKind::Piper => config.piper_voice.clone(),
         EngineKind::Silero | EngineKind::SileroNative => config.speaker.clone(),
         EngineKind::TeraTts => config.teratts_voice.clone(),
+        EngineKind::GigaEdge => config.gigaedge_voice.clone(),
     }
 }
 
