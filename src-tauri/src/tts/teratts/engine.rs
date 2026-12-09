@@ -34,9 +34,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use serde_json::json;
 use tokio::sync::{Mutex, RwLock};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
-use crate::pipeline::{Span, SpanKind};
+use crate::pipeline::Span;
 use crate::tts::engine::{EngineKind, TtsEngine};
 use crate::tts::map_via_spans;
 use crate::tts::supervisor::Emitter;
@@ -44,6 +44,7 @@ use crate::tts::{
     CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
     WordTimestamp,
 };
+use teratts::plan::{neutralize_code_markup, segments_for};
 
 /// In-process TeraTTSv2 engine (ONNX Runtime, no Python).
 pub struct TeraTtsEngine {
@@ -341,131 +342,6 @@ fn map_error(e: teratts::Error) -> TtsError {
     }
 }
 
-/// Split the normalized text into language segments at the pipeline spans.
-///
-/// Spans are sorted and non-overlapping, so a linear walk suffices: text
-/// before, between and after spans is Russian, a span with `lang == "en"` is
-/// English, and any other span (a dictionary override, or a `ru` tag) stays
-/// Russian. Empty and whitespace-only segments are skipped; `text_start`
-/// keeps every timestamp in whole-text codepoint coordinates.
-fn segments_for<'a>(text: &'a str, spans: &[Span]) -> Vec<teratts::Segment<'a>> {
-    let char_count = text.chars().count();
-    let byte_offsets: Vec<usize> = text
-        .char_indices()
-        .map(|(byte, _)| byte)
-        .chain(std::iter::once(text.len()))
-        .collect();
-    let slice = |start: usize, end: usize| &text[byte_offsets[start]..byte_offsets[end]];
-
-    // A word-bearing run of one language; adjacent runs are merged below.
-    let mut runs: Vec<(usize, usize, teratts::Language)> = Vec::new();
-    let mut push = |start: usize, end: usize, language: teratts::Language| {
-        if start >= end {
-            return;
-        }
-        let part = slice(start, end);
-        // Whitespace and punctuation-only gaps carry no words; synthesizing
-        // them alone makes the model vocalize the punctuation. A word-bearing
-        // run may still start with the previous sentence's punctuation (an
-        // English span ends before its period), so drop that prefix too.
-        let Some(prefix) = part
-            .char_indices()
-            .find(|(_, character)| character.is_alphanumeric())
-            .map(|(byte, _)| byte)
-        else {
-            return;
-        };
-        runs.push((start + part[..prefix].chars().count(), end, language));
-    };
-
-    let mut cursor = 0usize;
-    for span in spans {
-        let start = span.start.min(char_count);
-        let end = span.end.min(char_count);
-        if start > cursor {
-            push(cursor, start, teratts::Language::Ru);
-        }
-        let language = if span.lang == Some("en") {
-            teratts::Language::En
-        } else {
-            teratts::Language::Ru
-        };
-        push(cursor.max(start), end, language);
-        cursor = cursor.max(end);
-    }
-    if cursor < char_count {
-        push(cursor, char_count, teratts::Language::Ru);
-    }
-    // The prose phase annotates Latin words one by one, so an English sentence
-    // arrives as one run per word and every run boundary would cost a segment
-    // pause. Merge adjacent runs of the same language whose gap carries no
-    // words: the chunker inside the engine still splits the merged text by
-    // sentence and paragraph, and a language flip keeps its own pause.
-    let mut merged: Vec<(usize, usize, teratts::Language)> = Vec::new();
-    for (start, end, language) in runs {
-        match merged.last_mut() {
-            Some((_, last_end, last_language))
-                if *last_language == language
-                    && !slice(*last_end, start)
-                        .chars()
-                        .any(|character| character.is_alphanumeric()) =>
-            {
-                *last_end = end;
-            }
-            _ => merged.push((start, end, language)),
-        }
-    }
-
-    let mut segments: Vec<teratts::Segment<'a>> = merged
-        .into_iter()
-        .map(|(start, end, language)| teratts::Segment {
-            text: slice(start, end),
-            language,
-            text_start: start,
-        })
-        .collect();
-    if segments.is_empty() {
-        segments.push(teratts::Segment {
-            text,
-            language: teratts::Language::Ru,
-            text_start: 0,
-        });
-    }
-    segments
-}
-
-/// Replaces tag delimiters inside native code spans with spaces.
-///
-/// The model understands `<`/`>` only as tag syntax and the text frontend
-/// rejects a stray one, but code legitimately contains both (`Vec<T>`,
-/// `a < b`). Spaces keep the neighbouring words apart, which dropping them
-/// would not, and the codepoint count stays the same, so spans, timestamps and
-/// the char mapping remain valid. Every other segment keeps today's validation.
-fn neutralize_code_markup(text: String, spans: &[Span]) -> String {
-    let in_code = |index: usize| {
-        spans
-            .iter()
-            .any(|span| span.kind == SpanKind::CodeBlock && span.start <= index && index < span.end)
-    };
-    let mut chars: Vec<char> = text.chars().collect();
-    let mut replaced = 0usize;
-    for (index, character) in chars.iter_mut().enumerate() {
-        if matches!(character, '<' | '>') && in_code(index) {
-            *character = ' ';
-            replaced += 1;
-        }
-    }
-    if replaced > 0 {
-        debug!(
-            count = replaced,
-            "replaced tag delimiters inside a native code block"
-        );
-        chars.into_iter().collect()
-    } else {
-        text
-    }
-}
-
 /// Number of synthesized audio blocks kept between the synthesis and encoder
 /// threads. Each block is one chunk's audio (or a pause), so four slots keep
 /// memory at a few MB even for a two-hour article.
@@ -595,6 +471,7 @@ impl TtsEngine for TeraTtsEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::SpanKind;
 
     #[test]
     fn segments_follow_prose_spans_and_keep_absolute_offsets() {

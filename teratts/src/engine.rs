@@ -103,6 +103,9 @@ pub struct Engine {
     sessions: SessionPool,
     styles: Mutex<HashMap<String, Arc<Styles>>>,
     options: SynthOptions,
+    /// Voices and output rate advertised through the shared engine contract.
+    pub(crate) contract_voices: Vec<tts_engine::Voice>,
+    pub(crate) contract_rate: tts_engine::SampleRate,
 }
 
 /// Lazily loaded neural accentuation.
@@ -274,6 +277,17 @@ impl Engine {
             model = %bundle.manifest().model_id,
             "teratts engine loaded"
         );
+        let contract_voices = bundle
+            .manifest()
+            .voices
+            .iter()
+            .map(|voice| tts_engine::Voice {
+                id: voice.id.clone(),
+                language: voice.language.clone(),
+            })
+            .collect();
+        let contract_rate = tts_engine::SampleRate::try_from(synth::SAMPLE_RATE)
+            .map_err(|_| Error::Synthesis("the engine sample rate is zero".to_string()))?;
         Ok(Self {
             bundle,
             indexer,
@@ -282,6 +296,8 @@ impl Engine {
             neural,
             styles: Mutex::new(HashMap::new()),
             options: SynthOptions::default(),
+            contract_voices,
+            contract_rate,
         })
     }
 

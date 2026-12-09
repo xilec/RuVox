@@ -15,6 +15,7 @@ rust-version = "1.85"
 # src-tauri (which depends on this crate by path) requires identical flags.
 [dependencies]
 tts-contract = { path = "../tts-contract" }
+tts-engine = { path = "../tts-engine" }
 # NOTE: do not add `default-features = false` here — with ort rc.12 the
 # minimal feature set miscompiles against the ort-sys bindings (same reason
 # as silero-native/Cargo.toml).

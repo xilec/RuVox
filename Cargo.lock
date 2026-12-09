@@ -5347,6 +5347,7 @@ dependencies = [
  "tokenizers",
  "tracing",
  "tts-contract",
+ "tts-engine",
  "unicode-normalization",
 ]
 
