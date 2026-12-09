@@ -28,7 +28,7 @@ test-contract:
 test-engine:
     cargo test --manifest-path tts-engine/Cargo.toml
 
-# Text normalization: pipeline, user dictionary, per-engine profiles
+# Text normalization: pipeline, user dictionary, reference profile
 test-normalize:
     cargo test --manifest-path tts-normalize/Cargo.toml
 

@@ -45,8 +45,8 @@ A normalization rule whose execution depends on the Text Profile: Latin
 transliteration (including abbreviations), number and unit expansion — and
 therefore the Russian narration of such a fragment, which runs when its
 Fragment route says `Narrate`. Symbol substitution and postprocessing are
-shared; chunking reads the profile's limit and pauses but runs for every
-engine.
+shared; chunking reads the engine's declared chunk bound and pauses but runs
+for every engine.
 _Avoid_: engine-specific block, conditional stage
 
 **Fragment route**:

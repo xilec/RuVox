@@ -10,6 +10,7 @@ pub mod chunking;
 pub mod engine;
 pub mod error;
 pub mod frontend;
+pub mod profile;
 pub mod timestamps;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -59,8 +60,9 @@ impl std::fmt::Debug for SynthesisResult {
 /// Public engine handle: load once, synthesize many.
 pub struct SileroNative {
     engine: Engine,
-    /// Per-chunk char limit, taken from the engine's text profile. A constant
-    /// here would be a second source of truth for a number the profile owns.
+    /// Per-chunk char limit, taken from the engine's declared chunk bound. A
+    /// constant here would be a second source of truth for a number the engine
+    /// owns.
     chunk_limit: usize,
 }
 
@@ -91,9 +93,9 @@ impl SileroNative {
     /// Load and verify the model bundle, open the always-needed ONNX
     /// sessions (PQMF opens lazily on first use).
     ///
-    /// `chunk_limit` is the per-chunk char bound the caller's text profile
-    /// declares; the crate holds no default of its own so the profile stays the
-    /// only source of that number.
+    /// `chunk_limit` is the per-chunk char bound the caller takes from the
+    /// engine's declaration; the crate holds no default of its own so the
+    /// engine stays the only source of that number.
     pub fn load(bundle_dir: impl AsRef<Path>, chunk_limit: usize) -> Result<Self> {
         Ok(Self {
             engine: Engine::load(bundle_dir.as_ref())?,

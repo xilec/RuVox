@@ -14,6 +14,7 @@ pub mod bundle;
 pub mod engine;
 pub mod error;
 pub mod format;
+pub mod profile;
 pub mod text;
 pub mod voice;
 

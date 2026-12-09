@@ -382,11 +382,11 @@ fn check_accounting<E: StreamingEngine>(engine: &mut E, text: &str, voice: &str)
     Ok(())
 }
 
-/// G3: a paragraph break becomes the silence the profile declares.
+/// G3: a paragraph break becomes the silence the engine declares.
 fn check_paragraph_pause<E: StreamingEngine>(engine: &mut E, voice: &str) -> Check {
     let token = CancelToken::new();
     let rate = engine.sample_rate();
-    let paragraph_ms = engine.text_profile().chunk.pauses.paragraph_ms;
+    let pause = engine.paragraph_pause();
     let (captured, result) = synthesize(engine, TWO_PARAGRAPHS, &[], voice, &token);
     result.map_err(|error| {
         Failure::new(
@@ -395,18 +395,23 @@ fn check_paragraph_pause<E: StreamingEngine>(engine: &mut E, voice: &str) -> Che
             "a valid request must produce audio",
         )
     })?;
-    if paragraph_ms == 0 {
+    // A zero declaration means the engine narrates the break instead of
+    // inserting silence, so there is no pause to verify.
+    if pause.is_zero() {
         return Ok(());
     }
-    let needed = (u64::from(rate.get()) * u64::from(paragraph_ms) / 1000).max(1) as usize;
+    let needed = (f64::from(rate.get()) * pause.as_secs_f64())
+        .ceil()
+        .max(1.0) as usize;
     let run = longest_zero_run(&captured.samples);
     if run < needed {
         return Err(Failure::new(
             format!(
-                "the longest zero run was {run} samples, {needed} are required for the {paragraph_ms} ms paragraph pause the profile declares"
+                "the longest zero run was {run} samples, {needed} are required for the {} ms paragraph pause the engine declares",
+                pause.as_millis()
             ),
             "a zero run at least as long as the declared paragraph pause",
-            "insert the profile's paragraph pause as zero samples",
+            "insert the declared paragraph pause as zero samples",
         ));
     }
     Ok(())

@@ -1,0 +1,56 @@
+//! The GigaEdge text contract and its planning data.
+//!
+//! [`PROFILE`] is what the pipeline needs: a Russian-only acoustic model, so
+//! every Latin fragment is narrated and the output is bounded by the model
+//! alphabet. The engine predicts stress from its own dictionaries and honours an
+//! explicit `+`.
+//!
+//! [`CHUNK`] describes how the engine splits the text it receives. It is not
+//! part of [`tts_contract::TextProfile`]: the engine owns its planning. The
+//! engine reads no markup: `<` and `>` are ordinary characters.
+
+use tts_contract::{
+    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, Stress, TextProfile, Units,
+};
+
+/// The text contract the pipeline normalizes for.
+pub static PROFILE: TextProfile = TextProfile {
+    languages: &["ru"],
+    reads_latin_natively: false,
+    route: Route {
+        identifier: Reading::Narrate,
+        code_block: Reading::Narrate,
+    },
+    digits: Digits::Expanded,
+    units: Units::Expanded,
+    stress: Stress::Auto,
+    charset: Charset::ModelAlphabet,
+};
+
+/// The acoustic input length and the sentence/clause pauses of the frontend.
+pub static CHUNK: Chunk = Chunk {
+    limit: Limit::Chars(400),
+    pauses: Pauses {
+        paragraph_ms: 500,
+        segment_ms: 150,
+    },
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_satisfies_its_invariants() {
+        assert_eq!(PROFILE.validate(), Ok(()));
+    }
+
+    #[test]
+    fn planning_data_pins_the_model_limits() {
+        assert_eq!(CHUNK.limit, Limit::Chars(400));
+        assert_eq!(CHUNK.paragraph_pause_sec(), 0.5);
+        assert_eq!(CHUNK.segment_pause_sec(), 0.15);
+        assert_eq!(PROFILE.stress, Stress::Auto);
+        assert_eq!(PROFILE.charset, Charset::ModelAlphabet);
+    }
+}

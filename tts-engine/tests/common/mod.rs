@@ -2,10 +2,9 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
 
-use tts_contract::{
-    Charset, Chunk, Digits, Limit, Markup, Pauses, Reading, Route, Stress, TextProfile, Units,
-};
+use tts_contract::{Charset, Digits, Reading, Route, Stress, TextProfile, Units};
 use tts_engine::{CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput, Voice};
 
 /// A stub engine: it loads no bundle, lists no voice and emits nothing.
@@ -38,6 +37,12 @@ impl StreamingEngine for Stub {
         &PROFILE
     }
 
+    fn paragraph_pause(&self) -> Duration {
+        // The stub emits no audio, so declaring a pause makes the G3 check fail
+        // instead of being skipped.
+        Duration::from_millis(50)
+    }
+
     fn synthesize(
         &mut self,
         _input: &SynthesisInput<'_>,
@@ -63,12 +68,4 @@ static PROFILE: TextProfile = TextProfile {
     units: Units::Expanded,
     stress: Stress::None,
     charset: Charset::Any,
-    chunk: Chunk {
-        limit: Limit::Chars(200),
-        pauses: Pauses {
-            paragraph_ms: 0,
-            segment_ms: 0,
-        },
-    },
-    markup: Markup::None,
 };

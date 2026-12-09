@@ -16,7 +16,7 @@ def split_into_chunks(
 ) -> list[tuple[str, int]]:
     """Split text into chunks of at most `limit` characters.
 
-    `limit` comes from the engine's text profile on the Rust side; the module
+    `limit` comes from the engine's declared chunk bound on the Rust side; the
     constant is only the default for callers without one.
 
     Returns list of (chunk_text, start_position) tuples. An empty or

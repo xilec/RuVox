@@ -2,8 +2,8 @@
 
 /// Identifies which engine implementation is in use.
 ///
-/// The text layer keys its per-engine tables (text profiles, dictionary
-/// scopes) on this value; an application uses it for logging, settings and its
+/// The text layer keys its dictionary scopes on this value; an application
+/// keys its profile registry on it and uses it for logging, settings and its
 /// engine switcher. The serde spelling is the stored/telemetry spelling, so a
 /// config written by one build keeps working in the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]

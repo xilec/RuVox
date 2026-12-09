@@ -107,7 +107,7 @@ retry the call.
 │   └── NOTICE        #   model licence and attribution (per-file licenses)
 ├── tts-contract/     # Shared text contract crate: profile types and the chunker
 ├── tts-engine/       # Shared engine contract crate: StreamingEngine trait, runtime types, conformance suite
-├── tts-normalize/    # Normalization pipeline, user dictionary, per-engine text profiles
+├── tts-normalize/    # Normalization pipeline, user dictionary, EngineKind, reference profile
 ├── Cargo.toml        # Cargo workspace root: app + engine/text crates, one lockfile
 ├── ai/rules/         # conventions.md + code-quality.md — hard rules & craft standard
 ├── docs/             # Project documentation (process docs; behavior specs live in openspec/)
@@ -226,7 +226,7 @@ nix develop -c cargo test --manifest-path teratts/Cargo.toml               # Ter
 nix develop -c cargo test --manifest-path gigaedge/Cargo.toml              # GigaEdge engine (bundle-gated tests skip without GIGAEDGE_BUNDLE)
 nix develop -c cargo test --manifest-path tts-contract/Cargo.toml          # shared profile types and chunker
 nix develop -c cargo test --manifest-path tts-engine/Cargo.toml            # engine contract: conformance harness self-check
-nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml         # normalization: pipeline, dictionary, profiles
+nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml         # normalization: pipeline, dictionary, reference profile
 nix develop -c pnpm typecheck                                              # TS typecheck
 nix develop -c pnpm test:unit                                              # TS unit tests
 nix develop -c bash -c "cd ttsd && uv run python -m pytest"                # Python subprocess tests

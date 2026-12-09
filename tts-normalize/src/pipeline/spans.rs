@@ -4,7 +4,7 @@
 //! happens mid-pipeline in original coordinates (regex matches are byte
 //! offsets, but `TrackedText` can map any current position back to the
 //! document), and the whole set is resolved into output coordinates once, in
-//! [`resolve_spans`], from the `char_map`.
+//! `resolve_spans`, from the `char_map`.
 
 use crate::pipeline::tracked_text::{CharMapping, TrackedText};
 

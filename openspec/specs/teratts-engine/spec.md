@@ -268,17 +268,17 @@ NFKD and the codepoint gate.
 
 ### Requirement: Chunking under the seconds limit
 
-The engine SHALL honor its profile's `Limit::Secs(20)` by deriving a
-conservative codepoint budget from a measured chars-per-second constant,
-splitting with the shared splitter, and validating every chunk with the
-duration predictor. A chunk predicted above the model's hard 25-second call
-limit SHALL be re-split at the last sentence boundary inside it (then a clause
-boundary, then whitespace, then a hard split) and re-validated. The engine
-SHALL insert the profile's paragraph pause (250 ms) after a chunk that ended at
-a paragraph break and the segment pause (200 ms) between chunks, and SHALL
-check cancellation before dispatching each chunk to a lane. A cancellation
-raised while chunks are running SHALL discard their audio and still return the
-cancellation error.
+The engine SHALL honor the `Limit::Secs(20)` it declares in
+`teratts::profile::CHUNK` by deriving a conservative codepoint budget from a
+measured chars-per-second constant, splitting with the shared splitter, and
+validating every chunk with the duration predictor. A chunk predicted above the
+model's hard 25-second call limit SHALL be re-split at the last sentence
+boundary inside it (then a clause boundary, then whitespace, then a hard split)
+and re-validated. The engine SHALL insert the paragraph pause it declares
+(250 ms) after a chunk that ended at a paragraph break and the segment pause
+(200 ms) between chunks, and SHALL check cancellation before dispatching each
+chunk to a lane. A cancellation raised while chunks are running SHALL discard
+their audio and still return the cancellation error.
 
 #### Scenario: A long article is split into bounded chunks
 

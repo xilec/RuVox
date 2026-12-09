@@ -124,9 +124,10 @@ or preposition between English fragments) SHALL use a reduced duration scale
 about a second; longer segments keep the configured scale. A segment with no
 alphanumeric character SHALL be skipped, and leading punctuation before a
 segment's first word SHALL be trimmed with its codepoint offset accounted for,
-so a lone period is never synthesized as a standalone vocalization. Segments SHALL be separated by the profile's segment pause
-(200 ms for TeraTTS) and SHALL NOT have a pause appended after the last
-segment. Chunking SHALL apply inside a segment, never across segments.
+so a lone period is never synthesized as a standalone vocalization. Segments
+SHALL be separated by the engine's declared segment pause (200 ms for TeraTTS)
+and SHALL NOT have a pause appended after the last segment.
+Chunking SHALL apply inside a segment, never across segments.
 
 Cancellation SHALL be checked before each segment and before the WAV is
 produced; a cancelled call SHALL return a typed cancellation error and SHALL

@@ -114,10 +114,9 @@ impl SileroNativeEngine {
         }
 
         let dir = bundle_dir.to_path_buf();
-        // The chunk limit comes from the engine's text profile, so the profile
-        // remains the one place that decides how the text is cut.
-        let chunk_limit = crate::tts::profiles::SILERO_NATIVE_PROFILE
-            .chunk
+        // The chunk limit is the engine's own planning data, so the bound lives
+        // next to the model code instead of being re-declared here.
+        let chunk_limit = silero_native::profile::CHUNK
             .char_limit()
             // A seconds-based limit would need a duration estimate before the text
             // could be cut; the shipping profile declares characters, and a

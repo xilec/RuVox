@@ -27,7 +27,6 @@ use crate::pipeline::spans::{
     record_native_excluding, resolve_spans,
 };
 use crate::pipeline::tracked_text::{CharMapping, TrackedText};
-use crate::profiles;
 use tts_contract::{Digits, Reading, Stress, TextProfile, Units};
 
 // ── Static compiled regexes ───────────────────────────────────────────────────
@@ -396,7 +395,7 @@ impl TTSPipeline {
     /// cases, `CODE_WORDS`). Used by the commands layer to flag user entries
     /// that override built-ins under the strict Silero profile.
     pub fn builtin_contains(&self, word_lower: &str) -> bool {
-        self.builtin_contains_for(&profiles::SILERO_PROFILE, word_lower)
+        self.builtin_contains_for(&crate::REFERENCE_PROFILE, word_lower)
     }
 
     /// Profile-aware built-in lookup for the editor's override marker: a table
@@ -424,14 +423,14 @@ impl TTSPipeline {
     }
 
     /// Process text for TTS with precise character-level mapping under the
-    /// reference (Silero) profile.
+    /// the reference profile.
     ///
     /// Compatibility wrapper for callers that normalize once for the strictest
     /// engine: the golden corpus, dictionary-entry validation and tests. Real
     /// synthesis goes through [`Self::process_for_engine`] with the active
     /// engine's profile.
     pub fn process_with_char_mapping(&mut self, input: &str) -> (String, CharMapping) {
-        let processed = self.process_for_engine(input, &profiles::SILERO_PROFILE);
+        let processed = self.process_for_engine(input, &crate::REFERENCE_PROFILE);
         (processed.text, processed.mapping)
     }
 
@@ -1394,7 +1393,7 @@ impl TTSPipeline {
     /// no bare `process()` exists on the public surface.
     #[cfg(test)]
     fn process_text(&mut self, input: &str) -> String {
-        self.process_for_engine(input, &profiles::SILERO_PROFILE)
+        self.process_for_engine(input, &crate::REFERENCE_PROFILE)
             .text
     }
 }

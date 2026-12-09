@@ -3,8 +3,8 @@
 //! Both in-process engines must synthesize long text in bounded chunks: model
 //! encoders degrade or blow up memory on very long inputs (Piper's VITS
 //! encoder grows activation memory quadratically — #155). The splitter is
-//! shared instead of copied per engine: the limit is engine data supplied by
-//! the text profile, so the algorithm has exactly one home while the numbers
+//! shared instead of copied per engine: the limit is engine data each engine
+//! declares, so the algorithm has exactly one home while the numbers
 //! stay per-engine.
 //!
 //! [`split_with_limit`] returns `(chunk_text, char_offset)` pairs where

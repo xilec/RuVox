@@ -1,3 +1,5 @@
+mod profiles;
+
 use super::*;
 use crate::dictionary::DictionaryEntry;
 
@@ -527,7 +529,7 @@ fn pipeline_schemeless_skips_path_internal_segment() {
 
 /// The strictest and the most permissive profiles the pipeline supports.
 fn native_profile() -> &'static TextProfile {
-    &crate::profiles::NATIVE_EN_PROFILE
+    &profiles::NATIVE_EN_PROFILE
 }
 
 #[test]
@@ -582,15 +584,11 @@ fn identifier_route_is_independent_of_prose_route() {
 #[test]
 fn english_reading_auto_follows_the_engine_capability() {
     let mut p = TTSPipeline::new();
-    let native = p.process_for_engine(
-        "Kubernetes нужен кластер",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let native = p.process_for_engine("Kubernetes нужен кластер", &profiles::TERATTS_PROFILE);
     assert_eq!(native.text, "Kubernetes нужен кластер");
     assert_eq!(native.spans.len(), 1, "spans: {:?}", native.spans);
 
-    let narrated =
-        p.process_for_engine("Kubernetes нужен кластер", &crate::profiles::SILERO_PROFILE);
+    let narrated = p.process_for_engine("Kubernetes нужен кластер", &profiles::SILERO_PROFILE);
     assert_eq!(narrated.text, "кубернетис нужен кластер");
     assert!(narrated.spans.is_empty(), "spans: {:?}", narrated.spans);
 }
@@ -599,7 +597,7 @@ fn english_reading_auto_follows_the_engine_capability() {
 fn english_reading_native_falls_back_when_the_engine_cannot_read_latin() {
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Native);
-    let out = p.process_for_engine("Kubernetes нужен кластер", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("Kubernetes нужен кластер", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "кубернетис нужен кластер");
     assert!(out.spans.is_empty(), "spans: {:?}", out.spans);
 }
@@ -608,10 +606,7 @@ fn english_reading_native_falls_back_when_the_engine_cannot_read_latin() {
 fn english_reading_narrated_transliterates_on_a_capable_engine() {
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine(
-        "Kubernetes нужен кластер",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("Kubernetes нужен кластер", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "кубернетис нужен кластер");
     assert!(out.spans.is_empty(), "spans: {:?}", out.spans);
     assert_eq!(
@@ -627,7 +622,7 @@ fn everyday_english_words_read_from_the_curated_table() {
     p.set_english_reading(EnglishReading::Narrated);
     let out = p.process_for_engine(
         "cleanup HEAD Office Session untracked view plugin turn unavailable",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
     assert_eq!(
         out.text,
@@ -648,7 +643,7 @@ fn a_lone_plus_between_code_spans_is_read_as_a_word() {
     p.set_english_reading(EnglishReading::Narrated);
     let out = p.process_for_engine(
         "`resEdit` + `applyEdit` прогоняются по хэшам",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
     assert_eq!(out.text, "рес едит плюс аппли едит прогоняются по хэшам");
     assert_eq!(
@@ -665,7 +660,7 @@ fn a_plus_inside_a_word_is_a_spoken_operator_too() {
     // "семь+слэш") is the same punctuation, not a stress mark.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("если a+b больше", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("если a+b больше", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "если эй плюс би больше");
 }
 
@@ -675,7 +670,7 @@ fn a_dictionary_stress_mark_survives() {
     // reading carries must not be spoken as "плюс".
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_mark());
-    let out = p.process_for_engine("в moskva сегодня", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("в moskva сегодня", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "в М+осква сегодня");
 }
 
@@ -685,7 +680,7 @@ fn a_mark_shaped_plus_without_a_dictionary_entry_is_spoken() {
     // an expression and reads aloud; only an entry's own mark is kept.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("зам+ок и а+а", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("зам+ок и а+а", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "зам плюс ок и а плюс а");
 }
 
@@ -693,7 +688,7 @@ fn a_mark_shaped_plus_without_a_dictionary_entry_is_spoken() {
 fn a_run_of_pluses_reads_once_per_sign() {
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("счёт ++ в конце", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("счёт ++ в конце", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "счёт плюс плюс в конце");
 }
 
@@ -706,7 +701,7 @@ fn backticked_words_read_like_prose() {
     p.set_english_reading(EnglishReading::Narrated);
     let out = p.process_for_engine(
         "`--force`, `forge`, `plugin` и `view`",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
     assert_eq!(out.text, "форс, фордж, плагин и вью");
 }
@@ -718,7 +713,7 @@ fn backticked_flag_with_a_symbol_keeps_the_underscore_split() {
     // like it does in a span without the symbol.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("`→ --dry_run`", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("`→ --dry_run`", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "стрелка драй ран");
 }
 
@@ -729,10 +724,7 @@ fn backticked_path_reads_through_the_path_normalizer() {
     // the engine skipped the fragment. It must read like a path in prose.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine(
-        "`~/.dsh/cordis.patch.yml`",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("`~/.dsh/cordis.patch.yml`", &profiles::TERATTS_PROFILE);
     assert_eq!(
         out.text,
         "тильда слэш точка дш слэш кордис точка патч точка имл"
@@ -751,10 +743,7 @@ fn quotation_marks_do_not_change_a_word_reading() {
 fn narrated_prose_keeps_native_identifiers() {
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine(
-        "Kubernetes и getUserData()",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("Kubernetes и getUserData()", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "кубернетис и getUserData()");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     let span = &out.spans[0];
@@ -771,7 +760,7 @@ fn narrated_prose_keeps_native_identifiers_after_a_special_term() {
     // shifted offsets would let the phase transliterate the identifier.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("C++ и getUserData()", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("C++ и getUserData()", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "си плюс плюс и getUserData()");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(span_text(&out.text, &out.spans[0]), "getUserData");
@@ -784,7 +773,7 @@ fn narrated_prose_keeps_native_identifiers_nested_in_a_kebab_token() {
     // transliterated while the rest stayed Latin.
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("my-app-getUserData-flag", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("my-app-getUserData-flag", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "my-app-getUserData-flag");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(
@@ -797,10 +786,7 @@ fn narrated_prose_keeps_native_identifiers_nested_in_a_kebab_token() {
 fn native_setting_keeps_both_native_routes_on_a_capable_engine() {
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Native);
-    let out = p.process_for_engine(
-        "Kubernetes и getUserData()",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("Kubernetes и getUserData()", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "Kubernetes и getUserData()");
     let kinds: Vec<_> = out.spans.iter().map(|span| span.kind).collect();
     assert_eq!(kinds, vec![SpanKind::ProseLatin, SpanKind::CodeIdentifier]);
@@ -853,10 +839,7 @@ fn markdown_list_numbers_follow_the_digits_route() {
 #[test]
 fn a_glued_link_keeps_its_number_readable() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine(
-        "CVE.[12](#fn:12)\n\nТекст",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("CVE.[12](#fn:12)\n\nТекст", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "CVE. двенадцать\n\nТекст");
 }
 
@@ -906,15 +889,10 @@ fn narrated_fragments_are_not_read_twice() {
 fn transliteration_is_not_applied_twice() {
     let mut p = TTSPipeline::new();
     let once = p
-        .process_for_engine(
-            "Вызови getUserData() через API",
-            &crate::profiles::SILERO_PROFILE,
-        )
+        .process_for_engine("Вызови getUserData() через API", &profiles::SILERO_PROFILE)
         .text;
     assert_eq!(once, "Вызови гет юзер дата() через эй пи ай");
-    let again = p
-        .process_for_engine(&once, &crate::profiles::SILERO_PROFILE)
-        .text;
+    let again = p.process_for_engine(&once, &profiles::SILERO_PROFILE).text;
     assert_eq!(again, once);
 }
 
@@ -922,12 +900,10 @@ fn transliteration_is_not_applied_twice() {
 fn number_expansion_is_not_applied_twice() {
     let mut p = TTSPipeline::new();
     let once = p
-        .process_for_engine("42 сервера", &crate::profiles::SILERO_PROFILE)
+        .process_for_engine("42 сервера", &profiles::SILERO_PROFILE)
         .text;
     assert_eq!(once, "сорок два сервера");
-    let again = p
-        .process_for_engine(&once, &crate::profiles::SILERO_PROFILE)
-        .text;
+    let again = p.process_for_engine(&once, &profiles::SILERO_PROFILE).text;
     assert_eq!(again, once);
 }
 
@@ -944,7 +920,7 @@ fn span_text(text: &str, span: &Span) -> String {
 #[test]
 fn alphanumeric_abbreviations_are_narrated_on_both_routes() {
     let mut p = TTSPipeline::new();
-    for profile in [&crate::profiles::TERATTS_PROFILE, native_profile()] {
+    for profile in [&profiles::TERATTS_PROFILE, native_profile()] {
         let out = p.process_for_engine("IPv6 и HTTP/2", profile);
         assert!(
             !out.text.contains("IPv") && !out.text.contains("HTTP"),
@@ -972,7 +948,7 @@ fn letter_digit_tokens_are_narrated_with_the_profile_route() {
         ("3d", "три ди"),
     ];
     for (input, expected) in cases {
-        let out = p.process_for_engine(input, &crate::profiles::SILERO_PROFILE);
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
         assert_eq!(out.text, expected, "input: {input:?}");
         assert!(
             !out.text.chars().any(|c| c.is_ascii_alphabetic()),
@@ -998,7 +974,7 @@ fn letter_digit_token_respects_the_digits_route() {
     let profile = TextProfile {
         digits: Digits::Native,
         units: Units::Native,
-        ..crate::profiles::SILERO_PROFILE
+        ..profiles::SILERO_PROFILE
     };
     let out = p.process_for_engine("p95", &profile);
     assert_eq!(out.text, "пи 95");
@@ -1007,10 +983,7 @@ fn letter_digit_token_respects_the_digits_route() {
 #[test]
 fn narrating_profile_produces_no_spans() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine(
-        "Вызови getUserData() через API",
-        &crate::profiles::SILERO_PROFILE,
-    );
+    let out = p.process_for_engine("Вызови getUserData() через API", &profiles::SILERO_PROFILE);
     assert!(out.spans.is_empty(), "unexpected spans: {:?}", out.spans);
 }
 
@@ -1040,7 +1013,7 @@ fn native_code_block_is_kept_verbatim_and_annotated() {
     let mut p = TTSPipeline::new();
     p.set_code_block_mode(CodeBlockMode::Full);
     let input = "Пример:\n\n```rust\nlet x = 42;\nif x == 0 { return; }\n```";
-    let out = p.process_for_engine(input, &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine(input, &profiles::TERATTS_PROFILE);
 
     assert_eq!(out.text, "Пример:\n\nlet x = 42; if x == 0 { return; }");
     assert!(
@@ -1071,10 +1044,7 @@ fn native_code_block_is_kept_verbatim_and_annotated() {
 fn brief_mode_wins_over_a_native_code_route() {
     let mut p = TTSPipeline::new();
     p.set_code_block_mode(CodeBlockMode::Brief);
-    let out = p.process_for_engine(
-        "```rust\nlet x = 42;\n```",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("```rust\nlet x = 42;\n```", &profiles::TERATTS_PROFILE);
 
     assert_eq!(out.text, "далее следует пример кода на раст");
     assert!(out.spans.is_empty(), "spans: {:?}", out.spans);
@@ -1086,7 +1056,7 @@ fn piper_narrates_prose_but_keeps_code() {
     p.set_code_block_mode(CodeBlockMode::Full);
     let out = p.process_for_engine(
         "Kubernetes:\n```rust\nlet x = 42;\n```",
-        &crate::profiles::PIPER_PROFILE,
+        &profiles::PIPER_PROFILE,
     );
 
     assert_eq!(out.text, "кубернетис:\nlet x = 42;");
@@ -1105,10 +1075,7 @@ fn dictionary_does_not_rewrite_native_code() {
         forms: Vec::new(),
     });
     p.set_user_dictionary(dict);
-    let out = p.process_for_engine(
-        "```rust\nlet x = 42;\n```",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("```rust\nlet x = 42;\n```", &profiles::TERATTS_PROFILE);
 
     assert_eq!(out.text, "let x = 42;");
 }
@@ -1119,7 +1086,7 @@ fn every_native_block_is_restored_in_place() {
     p.set_code_block_mode(CodeBlockMode::Full);
     let out = p.process_for_engine(
         "```rust\nlet a = 1;\n```\nсередина\n```rust\nlet b = 2;\n```",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
 
     assert_eq!(out.text, "let a = 1;\nсередина\nlet b = 2;");
@@ -1134,7 +1101,7 @@ fn pasted_private_use_glyphs_do_not_confuse_the_restore() {
     p.set_code_block_mode(CodeBlockMode::Full);
     let out = p.process_for_engine(
         "\u{e000}\u{e000}\n```rust\nlet a = 1;\n```",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
 
     assert_eq!(out.text, "\u{e000}\u{e000}\nlet a = 1;");
@@ -1152,7 +1119,7 @@ fn dictionary_override_is_annotated_in_output_coordinates() {
         forms: Vec::new(),
     });
     p.set_user_dictionary(dict);
-    let out = p.process_for_engine("Запусти docker сейчас", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("Запусти docker сейчас", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "Запусти доккер сейчас");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(out.spans[0].kind, SpanKind::DictionaryOverride);
@@ -1254,7 +1221,7 @@ fn dictionary_with_mark() -> UserDictionary {
 fn stress_mark_reaches_a_profile_that_declares_it() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_mark());
-    let out = p.process_for_engine("в moskva сегодня", &crate::profiles::SILERO_NATIVE_PROFILE);
+    let out = p.process_for_engine("в moskva сегодня", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(out.text, "в М+осква сегодня");
     // The mark travels with the replacement, so the override span still
     // covers the whole word and maps back to the original token.
@@ -1281,18 +1248,16 @@ fn the_stress_decision_is_rederived_on_every_run() {
     let input = "в moskva сегодня";
 
     let marked = p
-        .process_for_engine(input, &crate::profiles::SILERO_NATIVE_PROFILE)
+        .process_for_engine(input, &profiles::SILERO_NATIVE_PROFILE)
         .text;
     assert_eq!(marked, "в М+осква сегодня");
 
-    let stripped = p
-        .process_for_engine(input, &crate::profiles::SILERO_PROFILE)
-        .text;
+    let stripped = p.process_for_engine(input, &profiles::SILERO_PROFILE).text;
     assert_eq!(stripped, "в Москва сегодня");
     assert!(!stripped.contains('+'), "no mark leaks: {stripped:?}");
 
     let marked_again = p
-        .process_for_engine(input, &crate::profiles::SILERO_NATIVE_PROFILE)
+        .process_for_engine(input, &profiles::SILERO_NATIVE_PROFILE)
         .text;
     assert_eq!(
         marked_again, marked,
@@ -1316,10 +1281,7 @@ fn dictionary_with_cyrillic_mark() -> UserDictionary {
 fn a_cyrillic_entry_replaces_its_exact_word() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_cyrillic_mark());
-    let out = p.process_for_engine(
-        "старый замок стоит",
-        &crate::profiles::SILERO_NATIVE_PROFILE,
-    );
+    let out = p.process_for_engine("старый замок стоит", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(out.text, "старый зам+ок стоит");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(out.spans[0].kind, SpanKind::DictionaryOverride);
@@ -1334,16 +1296,12 @@ fn a_cyrillic_entry_replaces_its_exact_word() {
 fn a_single_form_entry_matches_case_insensitively_but_not_inflections() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_cyrillic_mark());
-    let upper = p.process_for_engine(
-        "старый ЗАМОК стоит",
-        &crate::profiles::SILERO_NATIVE_PROFILE,
-    );
+    let upper = p.process_for_engine("старый ЗАМОК стоит", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(
         upper.text, "старый зам+ок стоит",
         "the typed case is replaced"
     );
-    let inflected =
-        p.process_for_engine("старого замка нет", &crate::profiles::SILERO_NATIVE_PROFILE);
+    let inflected = p.process_for_engine("старого замка нет", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(
         inflected.text, "старого замка нет",
         "an inflected form is a different key"
@@ -1364,7 +1322,7 @@ fn listed_inflected_forms_are_replaced_and_unlisted_ones_are_left_alone() {
 
     let out = p.process_for_engine(
         "старого замка и замке нет, а замки стоят",
-        &crate::profiles::SILERO_NATIVE_PROFILE,
+        &profiles::SILERO_NATIVE_PROFILE,
     );
     assert_eq!(out.text, "старого зам+ок и зам+ок нет, а замки стоят");
     assert_eq!(out.spans.len(), 2, "spans: {:?}", out.spans);
@@ -1378,7 +1336,7 @@ fn listed_inflected_forms_are_replaced_and_unlisted_ones_are_left_alone() {
 fn a_cyrillic_entry_strips_the_mark_without_stress_support() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_cyrillic_mark());
-    let out = p.process_for_engine("старый замок стоит", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("старый замок стоит", &profiles::SILERO_PROFILE);
     // Stripping a mark from the entry's own word yields the input text, so
     // the recorded span is what proves the entry fired at all.
     assert_eq!(out.text, "старый замок стоит");
@@ -1400,7 +1358,7 @@ fn a_latin_only_dictionary_leaves_russian_words_alone() {
         forms: Vec::new(),
     });
     p.set_user_dictionary(dict);
-    let out = p.process_for_engine("Запусти docker и замок", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("Запусти docker и замок", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "Запусти доккер и замок");
 }
 
@@ -1422,16 +1380,12 @@ fn entries_of_both_scripts_apply_in_text_order() {
     });
     p.set_user_dictionary(dict);
 
-    let cyrillic_first = p.process_for_engine(
-        "старый замок и docker",
-        &crate::profiles::SILERO_NATIVE_PROFILE,
-    );
+    let cyrillic_first =
+        p.process_for_engine("старый замок и docker", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(cyrillic_first.text, "старый зам+ок и доккер");
 
-    let latin_first = p.process_for_engine(
-        "docker и старый замок",
-        &crate::profiles::SILERO_NATIVE_PROFILE,
-    );
+    let latin_first =
+        p.process_for_engine("docker и старый замок", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(latin_first.text, "доккер и старый зам+ок");
 }
 
@@ -1488,7 +1442,7 @@ fn a_hyphenated_entry_replaces_the_whole_token() {
     // the whole-token pass has to resolve it first.
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_hyphenated(&[("UTF-8", "у тэф восемь")]));
-    let out = p.process_for_engine("Вызови UTF-8 сейчас", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("Вызови UTF-8 сейчас", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "Вызови у тэф восемь сейчас");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(out.spans[0].kind, SpanKind::DictionaryOverride);
@@ -1500,11 +1454,11 @@ fn a_hyphenated_entry_replaces_the_whole_token() {
 fn a_hyphenated_entry_matches_case_insensitively() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_hyphenated(&[("UTF-8", "у тэф восемь")]));
-    let upper = p.process_for_engine("UTF-8", &crate::profiles::SILERO_PROFILE);
+    let upper = p.process_for_engine("UTF-8", &profiles::SILERO_PROFILE);
     assert_eq!(upper.text, "у тэф восемь");
-    let lower = p.process_for_engine("utf-8", &crate::profiles::SILERO_PROFILE);
+    let lower = p.process_for_engine("utf-8", &profiles::SILERO_PROFILE);
     assert_eq!(lower.text, "у тэф восемь");
-    let mixed = p.process_for_engine("Utf-8", &crate::profiles::SILERO_PROFILE);
+    let mixed = p.process_for_engine("Utf-8", &profiles::SILERO_PROFILE);
     assert_eq!(mixed.text, "у тэф восемь");
 }
 
@@ -1516,7 +1470,7 @@ fn a_whole_token_entry_outranks_its_parts() {
         ("mail", "мэйл"),
         ("e-mail", "имейл"),
     ]));
-    let out = p.process_for_engine("напиши e-mail", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("напиши e-mail", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "напиши имейл");
 }
 
@@ -1524,7 +1478,7 @@ fn a_whole_token_entry_outranks_its_parts() {
 fn part_entries_still_apply_without_a_whole_token_entry() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_hyphenated(&[("utf", "у тэф")]));
-    let out = p.process_for_engine("UTF-8", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("UTF-8", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "у тэф восемь");
 }
 
@@ -1534,7 +1488,7 @@ fn a_hyphenated_entry_does_not_rewrite_a_longer_identifier() {
     // ("имейл-signature") that no later phase owns.
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_hyphenated(&[("e-mail", "имейл")]));
-    let out = p.process_for_engine("e-mail-signature", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("e-mail-signature", &profiles::SILERO_PROFILE);
     assert!(!out.text.contains("имейл"), "text: {:?}", out.text);
     assert!(
         out.spans
@@ -1573,7 +1527,7 @@ fn a_hyphenated_entry_applies_under_a_native_identifier_route() {
 fn a_hyphenated_cyrillic_entry_replaces_the_whole_word() {
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_hyphenated(&[("по-русски", "по русски")]));
-    let out = p.process_for_engine("говори по-русски", &crate::profiles::SILERO_NATIVE_PROFILE);
+    let out = p.process_for_engine("говори по-русски", &profiles::SILERO_NATIVE_PROFILE);
     assert_eq!(out.text, "говори по русски");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(span_text(&out.text, &out.spans[0]), "по русски");
@@ -1585,7 +1539,7 @@ fn inline_code_resolves_a_hyphenated_entry_on_the_whole_token() {
     // the kebab normalizer has to carry the same whole-token lookup.
     let mut p = TTSPipeline::new();
     p.set_user_dictionary(dictionary_with_hyphenated(&[("e-mail", "имейл")]));
-    let out = p.process_for_engine("поле `e-mail` пустое", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("поле `e-mail` пустое", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "поле имейл пустое");
 }
 
@@ -1712,10 +1666,7 @@ fn pipeline_operator_phase_owns_multi_character_brackets() {
 #[test]
 fn english_context_numbers_read_in_english_when_narrated() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine(
-        "In 2024 we shipped 3 releases.",
-        &crate::profiles::SILERO_PROFILE,
-    );
+    let out = p.process_for_engine("In 2024 we shipped 3 releases.", &profiles::SILERO_PROFILE);
     assert!(
         out.text.contains("ту саузенд твенти-фо"),
         "narrated reading: {}",
@@ -1728,10 +1679,7 @@ fn english_context_numbers_read_in_english_when_narrated() {
 #[test]
 fn english_context_numbers_are_spelled_on_the_native_route() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine(
-        "In 2024 we shipped 3 releases.",
-        &crate::profiles::TERATTS_PROFILE,
-    );
+    let out = p.process_for_engine("In 2024 we shipped 3 releases.", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "In twenty twenty-four we shipped three releases.");
     let texts: Vec<String> = out
         .spans
@@ -1754,7 +1702,7 @@ fn english_context_numbers_are_spelled_on_the_native_route() {
 #[test]
 fn english_context_number_at_the_sentence_start_is_english() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("2024 was the year.", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("2024 was the year.", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "twenty twenty-four was the year.");
     assert!(
         out.spans
@@ -1768,7 +1716,7 @@ fn english_context_number_at_the_sentence_start_is_english() {
 #[test]
 fn digits_are_transparent_behind_a_comma() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 2024, 3 releases.", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("In 2024, 3 releases.", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "In twenty twenty-four, three releases.");
     let texts: Vec<String> = out
         .spans
@@ -1785,7 +1733,7 @@ fn digits_are_transparent_behind_a_comma() {
 #[test]
 fn cyrillic_sentence_keeps_the_number_russian() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("Установи Python 3.", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("Установи Python 3.", &profiles::SILERO_PROFILE);
     assert!(
         out.text.ends_with(" три."),
         "narrated reading: {}",
@@ -1797,7 +1745,7 @@ fn cyrillic_sentence_keeps_the_number_russian() {
 #[test]
 fn identifier_beside_a_number_is_not_english_prose() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("getUserData 3", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("getUserData 3", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "getUserData три");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     assert_eq!(span_text(&out.text, &out.spans[0]), "getUserData");
@@ -1806,17 +1754,17 @@ fn identifier_beside_a_number_is_not_english_prose() {
 #[test]
 fn constructs_read_in_english_in_english_prose() {
     let mut p = TTSPipeline::new();
-    let percent = p.process_for_engine("In 5% we trust", &crate::profiles::SILERO_PROFILE);
+    let percent = p.process_for_engine("In 5% we trust", &profiles::SILERO_PROFILE);
     assert!(percent.text.contains("файв пёрсэнт"), "{}", percent.text);
 
-    let money = p.process_for_engine("In $5 we trust", &crate::profiles::SILERO_PROFILE);
+    let money = p.process_for_engine("In $5 we trust", &profiles::SILERO_PROFILE);
     assert!(money.text.contains("файв долларс"), "{}", money.text);
 }
 
 #[test]
 fn a_bare_approximated_number_keeps_the_russian_reading() {
     let mut p = TTSPipeline::new();
-    let approx = p.process_for_engine("In ~5 we trust", &crate::profiles::SILERO_PROFILE);
+    let approx = p.process_for_engine("In ~5 we trust", &profiles::SILERO_PROFILE);
     assert!(approx.text.contains("около"), "{}", approx.text);
     assert!(!approx.text.contains("файв"), "{}", approx.text);
 }
@@ -1825,7 +1773,7 @@ fn a_bare_approximated_number_keeps_the_russian_reading() {
 fn function_words_use_the_curated_readings() {
     let mut p = TTSPipeline::new();
     for input in ["The API and the cache", "THE API AND the cache"] {
-        let out = p.process_for_engine(input, &crate::profiles::SILERO_PROFILE);
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
         assert!(
             out.text.contains("зэ эй пи ай энд зэ кэш"),
             "{input}: {}",
@@ -1837,14 +1785,14 @@ fn function_words_use_the_curated_readings() {
 #[test]
 fn a_construct_in_a_cyrillic_sentence_keeps_the_russian_reading() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("Установи 5 кг.", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("Установи 5 кг.", &profiles::SILERO_PROFILE);
     assert!(out.text.contains("пять килограммов"), "{}", out.text);
 }
 
 #[test]
 fn the_native_route_spells_the_construct() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 5% we trust", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("In 5% we trust", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "In five percent we trust");
     let spans: Vec<_> = out
         .spans
@@ -1859,7 +1807,7 @@ fn the_native_route_spells_the_construct() {
 #[test]
 fn a_spelled_construct_maps_back_to_the_source_span() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 5% we trust", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("In 5% we trust", &profiles::TERATTS_PROFILE);
     let reading = "five percent";
     let start = out.text.find(reading).expect("the construct is spelled");
     let reading_chars = out.text[..start].chars().count();
@@ -1876,7 +1824,7 @@ fn a_spelled_construct_maps_back_to_the_source_span() {
 #[test]
 fn a_russian_context_construct_keeps_the_russian_reading_on_the_native_route() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("Установи 5 кг.", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("Установи 5 кг.", &profiles::TERATTS_PROFILE);
     assert!(out.text.contains("пять килограммов"), "{}", out.text);
 }
 
@@ -1920,7 +1868,7 @@ fn the_native_route_spells_every_construct_family() {
     ];
     for (input, expected, reading) in cases {
         let mut p = TTSPipeline::new();
-        let out = p.process_for_engine(input, &crate::profiles::TERATTS_PROFILE);
+        let out = p.process_for_engine(input, &profiles::TERATTS_PROFILE);
         assert_eq!(out.text, expected, "{input}");
         let spans: Vec<_> = out
             .spans
@@ -1942,7 +1890,7 @@ fn a_native_sentence_with_several_constructs_gets_one_span_each() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine(
         "Version 1.2.3 shipped on 12.05.2024 in 10-20 builds.",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
     assert_eq!(
         out.text,
@@ -1971,7 +1919,7 @@ fn a_spelled_date_is_not_relabelled_as_an_identifier() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine(
         "The release landed on 12.05.2024.",
-        &crate::profiles::TERATTS_PROFILE,
+        &profiles::TERATTS_PROFILE,
     );
     assert!(out.text.contains("twenty twenty-four"), "{}", out.text);
     assert!(
@@ -1986,14 +1934,14 @@ fn a_spelled_date_is_not_relabelled_as_an_identifier() {
 #[test]
 fn an_english_ordinal_reads_on_the_narrated_route() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In the 1st release", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("In the 1st release", &profiles::SILERO_PROFILE);
     assert_eq!(out.text, "ин зэ фёст релиз");
 }
 
 #[test]
 fn an_identifier_in_the_sentence_does_not_veto_a_construct() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 100 MB of getUserData", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("In 100 MB of getUserData", &profiles::SILERO_PROFILE);
     assert!(out.text.contains("уан хандрэд мегабайтс"), "{}", out.text);
     assert!(!out.text.contains("100"), "{}", out.text);
 }
@@ -2001,10 +1949,10 @@ fn an_identifier_in_the_sentence_does_not_veto_a_construct() {
 #[test]
 fn zero_padded_pair_is_still_a_cardinal() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 07 we trust", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("In 07 we trust", &profiles::SILERO_PROFILE);
     assert!(out.text.contains("сэвен"), "{}", out.text);
 
-    let native = p.process_for_engine("In 07 we trust", &crate::profiles::TERATTS_PROFILE);
+    let native = p.process_for_engine("In 07 we trust", &profiles::TERATTS_PROFILE);
     assert_eq!(native.text, "In seven we trust");
     assert!(
         native
@@ -2019,14 +1967,14 @@ fn zero_padded_pair_is_still_a_cardinal() {
 #[test]
 fn grouped_cardinal_reads_in_english() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 10 000 words", &crate::profiles::SILERO_PROFILE);
+    let out = p.process_for_engine("In 10 000 words", &profiles::SILERO_PROFILE);
     assert!(out.text.contains("тен саузенд"), "{}", out.text);
 }
 
 #[test]
 fn a_list_marker_does_not_veto_the_item_number() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("1. 2024 was the year.", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("1. 2024 was the year.", &profiles::TERATTS_PROFILE);
     assert!(out.text.contains("первое"), "marker: {}", out.text);
     assert_eq!(out.text, "первое:twenty twenty-four was the year.");
     assert!(
@@ -2043,7 +1991,7 @@ fn a_url_reading_is_not_english_prose() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine(
         "Check https://example.com 2024 now",
-        &crate::profiles::SILERO_PROFILE,
+        &profiles::SILERO_PROFILE,
     );
     assert!(
         out.text.contains("две тысячи двадцать четыре"),
@@ -2055,7 +2003,7 @@ fn a_url_reading_is_not_english_prose() {
 #[test]
 fn a_spelled_reading_maps_back_to_the_digits() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 2024 we shipped.", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("In 2024 we shipped.", &profiles::TERATTS_PROFILE);
     let reading = "twenty twenty-four";
     let start = out.text.find(reading).expect("the number is spelled");
     let reading_chars = out.text[..start].chars().count();
@@ -2079,7 +2027,7 @@ fn a_spelled_reading_maps_back_to_the_digits() {
 #[test]
 fn a_number_glued_to_a_hyphenated_word_is_not_an_identifier() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("In 2024-only builds.", &crate::profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("In 2024-only builds.", &profiles::TERATTS_PROFILE);
     assert_eq!(out.text, "In twenty twenty-four-only builds.");
     assert!(
         out.spans.iter().any(|span| {

@@ -3,14 +3,21 @@
 ## Purpose
 TBD - created by archiving change normalize-per-engine-blocks. Update Purpose after archive.
 ## Requirements
-### Requirement: Profile-declared synthesis limits
+### Requirement: Engine-declared synthesis limits
 
-Every engine SHALL obtain its per-call limit and its pause policy from its text
-profile; no engine SHALL carry a chunk limit of its own. The limit SHALL be
-expressed either in codepoints of normalized text (`Chars(n)`) or in seconds of
-produced audio (`Secs(n)`). The pause policy SHALL declare, in milliseconds,
-the silence inserted at a paragraph break and the silence inserted at a
-language-segment boundary, where `0` means "no inserted silence".
+Every engine SHALL declare its per-call limit and its pause policy next to its
+text code — in the engine crate's planning module, or in the application
+adapter module for an engine without a Rust crate (the `ttsd` sidecar). The
+`tts-contract` text profile SHALL NOT carry them: it describes what the engine
+reads, not how the engine plans a call. No other module SHALL re-declare an
+engine's limit or pause policy; a host that drives an engine without planning
+data (the Python sidecar) SHALL pass the declared limit into the call.
+
+The limit SHALL be expressed either in codepoints of normalized text
+(`Chars(n)`) or in seconds of produced audio (`Secs(n)`). The pause policy
+SHALL declare, in milliseconds, the silence inserted at a paragraph break and
+the silence inserted at a language-segment boundary, where `0` means "no
+inserted silence".
 
 A `Chars(n)` limit SHALL be passed to the shared splitter directly. A `Secs(n)`
 limit SHALL be honored by the engine that declares it, because converting
@@ -24,28 +31,29 @@ seconds conversion is engine-side behavior, not a second splitter.
 
 #### Scenario: Engines with different limits split by their own numbers
 
-- GIVEN two engines whose profiles declare `Chars(900)` and `Chars(500)`
+- GIVEN two engines whose planning modules declare `Chars(900)` and
+  `Chars(500)`
 - WHEN each splits the same long text
 - THEN every chunk of the first stays within 900 codepoints and every chunk of
   the second within 500, with no constant shared between them
 
-#### Scenario: No engine-local constant remains
+#### Scenario: The limit comes from the engine's planning data
 
 - GIVEN the engine implementations
 - WHEN a chunk limit or a pause is read
-- THEN it originates from a profile field, and no engine module declares a
-  chunk-size or pause constant
+- THEN it originates from that engine's planning module, and no other module
+  re-declares it
 
 #### Scenario: A second-based limit is data, not behavior yet
 
 - GIVEN the shared codepoint splitter
-- WHEN it receives a profile limit
+- WHEN it receives a limit
 - THEN a `Secs(n)` limit is still data the splitter does not interpret; the
   engine that declares it converts it into a codepoint budget
 
 #### Scenario: A second-based limit is honored with a measured budget
 
-- GIVEN a profile that declares `Secs(20)`
+- GIVEN an engine that declares `Secs(20)`
 - WHEN its engine splits a long text
 - THEN the engine derives a codepoint budget from its measured
   chars-per-second constant, splits with the shared splitter, and validates
@@ -121,7 +129,7 @@ rather than from a constant declared in the sidecar.
 - GIVEN the Piper and Silero-native engines
 - WHEN either synthesizes a long text
 - THEN the split comes from the shared implementation parameterized by that
-  engine's profile
+  engine's declared chunk bound
 
 #### Scenario: Sidecar applies the caller's limit
 

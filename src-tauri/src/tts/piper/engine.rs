@@ -36,7 +36,7 @@ use tracing::{info, warn};
 use super::chunked::{ChunkedTimeline, synthesize_chunked};
 use super::timestamps::estimate_timestamps_chunked;
 use crate::tts::engine::{EngineKind, TtsEngine};
-use crate::tts::profiles::PIPER_PROFILE;
+use crate::tts::piper::profile::CHUNK;
 use crate::tts::supervisor::Emitter;
 use crate::tts::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError};
 
@@ -46,18 +46,17 @@ use crate::tts::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError};
 /// model's own duration prediction, not a post-process resample).
 const PIPER_LENGTH_SCALE: f32 = 0.8;
 
-/// Maximum codepoints per synthesis chunk, from the Piper text profile. Piper's
+/// Maximum codepoints per synthesis chunk, from the engine's declared chunk bound.
 /// VITS encoder grows activation memory quadratically with input length (#155):
 /// a single unchunked inference over ~22 KB of text requests multi-GB tensors
 /// and can freeze the machine. Measured peak process RSS per single-chunk
 /// inference (`piper_chunk_limit_probe`, ruslan voice): 300 cp → ~0.5 GB,
 /// 600 cp → ~0.9 GB, 1800 cp → ~3 GB, while per-codepoint synthesis time is
-/// nearly flat across that range. The profile's 500 cp (≈3-5 sentences) sits
+/// nearly flat across that range. The declared 500 cp (≈3-5 sentences) sits
 /// safely below the 600-point ~0.9 GB peak while keeping chunks big enough for
 /// natural sentence grouping.
 fn max_chunk_chars() -> usize {
-    PIPER_PROFILE
-        .chunk
+    CHUNK
         .char_limit()
         .expect("piper profile declares a codepoint chunk limit")
 }

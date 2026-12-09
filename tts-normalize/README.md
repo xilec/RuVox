@@ -3,7 +3,9 @@
 The text layer shared by RuVox and any other consumer of the same narration
 behaviour: the normalization pipeline (numbers, units, dates, URLs, code,
 English reading, stress), the user dictionary with its TOML file format, the
-per-engine `TextProfile` tables and the `EngineKind` they are keyed by.
+`EngineKind` engine identity, and the strict reference profile behind the
+compatibility entry points; every engine declares its own `TextProfile` next
+to its text code.
 
 Scope: text in, text out. Synthesis, timings, bundle loading and audio belong to
 the engine crates. The only filesystem access is the dictionary store, so a
