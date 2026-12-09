@@ -12,36 +12,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tts_contract::TextProfile;
-use tts_engine::{
-    CancelToken, Error as ContractError, SampleRate, StreamingEngine, Summary, SynthesisInput,
-};
+use tts_engine::{CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput};
 
 use crate::engine::Engine;
-use crate::error::Error;
 use crate::plan::{neutralize_code_markup, segments_for};
 use crate::profile::CHUNK;
 
-impl From<Error> for ContractError {
-    fn from(error: Error) -> Self {
-        match error {
-            Error::BundleNotInstalled(path) => Self::BundleNotInstalled(path),
-            Error::BundleCorrupt(message) => Self::BundleCorrupt(message),
-            Error::BundleIncompatible { found, expected } => {
-                Self::BundleIncompatible { found, expected }
-            }
-            Error::VoiceUnknown { voice, available } => Self::VoiceUnknown { voice, available },
-            Error::InvalidText(message) => Self::InvalidText(message),
-            Error::Synthesis(message) => Self::Synthesis(message),
-            Error::Cancelled => Self::Cancelled,
-        }
-    }
-}
-
 impl StreamingEngine for Engine {
-    fn load(bundle: &Path) -> Result<Self, ContractError> {
+    fn load(bundle: &Path) -> Result<Self, Error> {
         // The plain constructor opens the default lane pool; `load_with_lanes`
         // stays available for tools that must pin the thread count.
-        Engine::load(bundle).map_err(ContractError::from)
+        Engine::load(bundle)
     }
 
     fn engine_id(&self) -> &'static str {
@@ -60,6 +41,10 @@ impl StreamingEngine for Engine {
         &crate::profile::PROFILE
     }
 
+    /// Silence the chunker inserts after a paragraph break inside one
+    /// language segment. A paragraph break that also crosses a span boundary
+    /// currently falls back to the 200 ms segment pause; the declared value
+    /// stays the engine's paragraph model either way.
     fn paragraph_pause(&self) -> Duration {
         Duration::from_millis(u64::from(CHUNK.pauses.paragraph_ms))
     }
@@ -70,7 +55,7 @@ impl StreamingEngine for Engine {
         voice: &str,
         cancel: &CancelToken,
         sink: &mut dyn FnMut(&[f32]),
-    ) -> Result<Summary, ContractError> {
+    ) -> Result<Summary, Error> {
         // Validation order: voice, then text, then cancellation. Nothing may
         // reach the sink before all three pass.
         let available = self
@@ -84,18 +69,18 @@ impl StreamingEngine for Engine {
             .iter()
             .any(|advertised| advertised.id == voice)
         {
-            return Err(ContractError::VoiceUnknown {
+            return Err(Error::VoiceUnknown {
                 voice: voice.to_string(),
                 available,
             });
         }
         if input.text.trim().is_empty() {
-            return Err(ContractError::InvalidText(
+            return Err(Error::InvalidText(
                 "the text is empty after trimming".to_string(),
             ));
         }
         if !input.text.chars().any(char::is_alphanumeric) {
-            return Err(ContractError::InvalidText(
+            return Err(Error::InvalidText(
                 "the text has no words to speak".to_string(),
             ));
         }
@@ -135,8 +120,8 @@ impl StreamingEngine for Engine {
                 sample_rate: self.contract_rate,
                 samples,
             }),
-            Err(Error::Cancelled) => Err(ContractError::Cancelled),
-            Err(error) => Err(error.into()),
+            Err(Error::Cancelled) => Err(Error::Cancelled),
+            Err(error) => Err(error),
         }
     }
 }

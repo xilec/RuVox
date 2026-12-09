@@ -24,7 +24,7 @@ use crate::indexer::Indexer;
 
 static WORD_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-zА-Яа-яЁё+]+").expect("word regex"));
-/// Characters that may not appear in the input: the adapter owns the only tags.
+/// Characters that may not appear in the input: the engine owns the only tags.
 const MARKUP: [char; 2] = ['<', '>'];
 
 /// Deterministic RUAccent dictionary mode.
@@ -162,7 +162,7 @@ pub struct PreparedText {
 
 /// Validate that the input carries no markup of its own.
 ///
-/// The adapter is the only place that emits `<ru>` tags. A stray `<` or `>`
+/// The engine is the only place that emits `<ru>` tags. A stray `<` or `>`
 /// would either be read as a broken tag by the model or silently dropped; both
 /// are worse than a clear error the user can act on.
 pub fn validate_no_markup(text: &str) -> Result<()> {

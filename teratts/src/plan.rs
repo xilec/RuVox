@@ -239,6 +239,27 @@ mod tests {
     }
 
     #[test]
+    fn multibyte_code_markup_keeps_later_offsets() {
+        let text = "Привет <мир>, world";
+        // "<мир>" is codepoints 7..12 and "world" is 14..19; replacing the
+        // two ASCII delimiters must not move either coordinate.
+        let neutralized =
+            neutralize_code_markup(text.to_string(), &[span(SpanKind::CodeBlock, None, 7, 12)]);
+        assert_eq!(neutralized, "Привет  мир , world");
+        assert_eq!(neutralized.chars().count(), text.chars().count());
+
+        let segments = segments_for(
+            &neutralized,
+            &[span(SpanKind::ProseLatin, Some("en"), 14, 19)],
+        );
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].language, Language::Ru);
+        assert_eq!(segments[0].text_start, 0);
+        assert_eq!(segments[1].text, "world");
+        assert_eq!(segments[1].text_start, 14);
+    }
+
+    #[test]
     fn malformed_spans_do_not_panic() {
         let text = "Привет, world!";
         let segments = segments_for(

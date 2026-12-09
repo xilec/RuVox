@@ -277,6 +277,16 @@ impl Engine {
             model = %bundle.manifest().model_id,
             "teratts engine loaded"
         );
+        // The manifest is the source of truth for the output rate; a bundle
+        // whose declared rate differs from the model's would make the contract
+        // advertise a rate the samples do not have.
+        let manifest_rate = bundle.manifest().sample_rate;
+        if manifest_rate != synth::SAMPLE_RATE {
+            return Err(Error::BundleCorrupt(format!(
+                "manifest sample rate {manifest_rate} does not match the model rate {}",
+                synth::SAMPLE_RATE
+            )));
+        }
         let contract_voices = bundle
             .manifest()
             .voices
@@ -286,7 +296,7 @@ impl Engine {
                 language: voice.language.clone(),
             })
             .collect();
-        let contract_rate = tts_engine::SampleRate::try_from(synth::SAMPLE_RATE)
+        let contract_rate = tts_engine::SampleRate::try_from(manifest_rate)
             .map_err(|_| Error::Synthesis("the engine sample rate is zero".to_string()))?;
         Ok(Self {
             bundle,

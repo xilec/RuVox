@@ -25,7 +25,18 @@ fn identity_and_pauses_come_from_the_engine_data() {
     let engine = Engine::load(&dir).expect("load");
     assert_eq!(engine.engine_id(), "terattsv2-distilled");
     assert_eq!(StreamingEngine::sample_rate(&engine).get(), 44_100);
-    assert!(!engine.voices().is_empty());
+    assert_eq!(
+        StreamingEngine::voices(&engine).len(),
+        engine.manifest().voices.len()
+    );
+    assert_eq!(
+        StreamingEngine::voices(&engine)[0].id,
+        engine.manifest().voices[0].id
+    );
+    assert_eq!(
+        StreamingEngine::voices(&engine)[0].language,
+        engine.manifest().voices[0].language
+    );
     assert_eq!(engine.paragraph_pause(), Duration::from_millis(250));
 }
 
