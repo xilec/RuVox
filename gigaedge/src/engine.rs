@@ -6,6 +6,8 @@
 
 use std::path::Path;
 
+use tts_engine::{SampleRate, Voice};
+
 use crate::acoustic::{AcousticModel, AcousticParams};
 use crate::bundle::Bundle;
 use crate::error::{Error, Result};
@@ -53,12 +55,15 @@ impl Synthesis {
 
 /// A loaded bundle and the acoustic model over it.
 pub struct Engine {
-    bundle: Bundle,
-    model: AcousticModel,
-    stresser: Stresser,
-    alphabet: String,
-    sentence_params: SentenceParams,
-    sample_rate: u32,
+    pub(crate) bundle: Bundle,
+    pub(crate) model: AcousticModel,
+    pub(crate) stresser: Stresser,
+    pub(crate) alphabet: String,
+    pub(crate) sentence_params: SentenceParams,
+    /// Output rate, validated against the manifest at load.
+    pub(crate) contract_rate: SampleRate,
+    /// Voices advertised through the shared engine contract.
+    pub(crate) voices: Vec<Voice>,
 }
 
 impl Engine {
@@ -80,6 +85,17 @@ impl Engine {
                 expected: voice.model_sample_rate,
             });
         }
+        let contract_rate = SampleRate::try_from(sample_rate)
+            .map_err(|_| Error::BundleCorrupt("the manifest sample rate is zero".to_string()))?;
+        let voices = bundle
+            .manifest()
+            .voice_ids()
+            .into_iter()
+            .map(|id| Voice {
+                id: id.to_string(),
+                language: "ru".to_string(),
+            })
+            .collect();
         let model = AcousticModel::load(&models, voice, &params.acoustic)?;
         Ok(Self {
             bundle,
@@ -87,12 +103,13 @@ impl Engine {
             stresser,
             alphabet,
             sentence_params: SentenceParams::default(),
-            sample_rate,
+            contract_rate,
+            voices,
         })
     }
 
     pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
+        self.contract_rate.get()
     }
 
     pub fn voice_ids(&self) -> Vec<String> {
@@ -172,13 +189,15 @@ impl Engine {
             }
             let last = index + 1 == sentences.len();
             if !last && sentence.pause_after_ms > 0 {
-                let pause = u64::from(sentence.pause_after_ms) * u64::from(self.sample_rate) / 1000;
+                let pause =
+                    u64::from(sentence.pause_after_ms) * u64::from(self.contract_rate.get()) / 1000;
                 samples.resize(samples.len() + pause as usize, 0.0);
                 pause_ms_before += u64::from(sentence.pause_after_ms);
             }
         }
         let ms_per_frame = if model_frames > 0 {
-            model_samples as f64 / model_frames as f64 * 1000.0 / f64::from(self.sample_rate)
+            model_samples as f64 / model_frames as f64 * 1000.0
+                / f64::from(self.contract_rate.get())
         } else {
             0.0
         };
@@ -201,10 +220,11 @@ impl Engine {
         if let Some(last) = words.last_mut() {
             // The model keeps a little trailing silence for the final mark; the
             // last spoken word still ends at the last sample of the audio.
-            last.end_ms = (samples.len() as u64 * 1000 / u64::from(self.sample_rate)) as u32;
+            last.end_ms =
+                (samples.len() as u64 * 1000 / u64::from(self.contract_rate.get())) as u32;
         }
         Ok(Synthesis {
-            sample_rate: self.sample_rate,
+            sample_rate: self.contract_rate.get(),
             samples,
             words,
         })
