@@ -87,4 +87,32 @@ ONNX Runtime 1.27, `load-dynamic`, default four threads):
 | 3 sentences | 4.31 s | 0.260 s | 0.06 |
 | 24 words, 5 sentences | 13.21 s | 0.717 s | 0.05 |
 
+### Thread count
+
+`AcousticParams::threads` is the intra-op thread count of all seven ONNX
+sessions. More threads do not help here: the graphs are small, and every
+session call pays a thread-pool barrier, so past four threads the barrier cost
+grows faster than the work. Median of five runs after a warmup, release
+profile, seconds of synthesis wall time:
+
+| Threads | 44 words, 21.7 s audio | one 81-word sentence, 29.0 s audio |
+|---------|------------------------|-----------------------------------|
+| 1 | 2.16 | 3.33 |
+| 2 | 1.36 | 2.10 |
+| 3 | 1.12 | 1.65 |
+| 4 | 1.10 | 1.68 |
+| 6 | 1.21 | 1.75 |
+| 8 | 1.49 | 2.05 |
+| 12 | 1.99 | 2.58 |
+| 16 | 2.92 | 4.75 |
+
+Three or four threads are within noise of each other and about 1.8 times
+faster than one; the default formula (`available / 4`, clamped to 1..=4) lands
+there on every machine with four or more logical cores. Reproduce with:
+
+```bash
+GIGAEDGE_BUNDLE=/path/to/bundle RUNS=5 \
+  cargo run --release --example threads -- voice_2 "$(cat text.txt)"
+```
+
 Behavior is specified in `openspec/specs/gigaedge-engine/`.
