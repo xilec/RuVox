@@ -11,36 +11,17 @@ use std::path::Path;
 use std::time::Duration;
 
 use tts_contract::TextProfile;
-use tts_engine::{
-    CancelToken, Error as ContractError, SampleRate, StreamingEngine, Summary, SynthesisInput,
-};
+use tts_engine::{CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput};
 
 use crate::engine::{Engine, EngineParams};
-use crate::error::Error;
 use crate::format::format;
 use crate::text::split_sentences;
 
-impl From<Error> for ContractError {
-    fn from(error: Error) -> Self {
-        match error {
-            Error::BundleNotInstalled(path) => Self::BundleNotInstalled(path),
-            Error::BundleCorrupt(message) => Self::BundleCorrupt(message),
-            Error::BundleIncompatible { found, expected } => {
-                Self::BundleIncompatible { found, expected }
-            }
-            Error::VoiceUnknown { voice, available } => Self::VoiceUnknown { voice, available },
-            Error::InvalidText(message) => Self::InvalidText(message),
-            Error::Synthesis(message) => Self::Synthesis(message),
-            Error::Cancelled => Self::Cancelled,
-        }
-    }
-}
-
 impl StreamingEngine for Engine {
-    fn load(bundle: &Path) -> Result<Self, ContractError> {
+    fn load(bundle: &Path) -> Result<Self, Error> {
         // `load_with` keeps the plain constructor and the parameterized one on
         // the same verified path.
-        Engine::load_with(bundle, &EngineParams::default()).map_err(ContractError::from)
+        Engine::load_with(bundle, &EngineParams::default())
     }
 
     fn engine_id(&self) -> &'static str {
@@ -69,7 +50,7 @@ impl StreamingEngine for Engine {
         voice: &str,
         cancel: &CancelToken,
         sink: &mut dyn FnMut(&[f32]),
-    ) -> Result<Summary, ContractError> {
+    ) -> Result<Summary, Error> {
         // Validation order: voice, then text, then cancellation. Nothing may
         // reach the sink before all three pass.
         let available = self.voice_ids();
@@ -78,37 +59,37 @@ impl StreamingEngine for Engine {
             .manifest()
             .voice(voice)
             .map(|voice| i64::from(voice.speaker))
-            .ok_or_else(|| ContractError::VoiceUnknown {
+            .ok_or_else(|| Error::VoiceUnknown {
                 voice: voice.to_string(),
                 available: available.join(", "),
             })?;
         if input.text.trim().is_empty() {
-            return Err(ContractError::InvalidText(
+            return Err(Error::InvalidText(
                 "the text is empty after trimming".to_string(),
             ));
         }
 
         let formatted = format(input.text);
         if formatted.text().trim().is_empty() {
-            return Err(ContractError::InvalidText(
+            return Err(Error::InvalidText(
                 "the text has no readable characters".to_string(),
             ));
         }
         let sentences = split_sentences(formatted.text(), &self.sentence_params);
         if sentences.is_empty() {
-            return Err(ContractError::InvalidText(
+            return Err(Error::InvalidText(
                 "the text has no words to speak".to_string(),
             ));
         }
         if cancel.is_cancelled() {
-            return Err(ContractError::Cancelled);
+            return Err(Error::Cancelled);
         }
 
         let rate = u64::from(self.contract_rate.get());
         let mut samples = 0u64;
         for (index, sentence) in sentences.iter().enumerate() {
             if cancel.is_cancelled() {
-                return Err(ContractError::Cancelled);
+                return Err(Error::Cancelled);
             }
             if sentence.range.is_empty() || sentence.range.end() > formatted.len() {
                 continue;
@@ -122,13 +103,13 @@ impl StreamingEngine for Engine {
                 let pause = u64::from(sentence.pause_after_ms) * rate / 1000;
                 if pause > 0 {
                     if cancel.is_cancelled() {
-                        return Err(ContractError::Cancelled);
+                        return Err(Error::Cancelled);
                     }
                     let silence = vec![0.0f32; pause as usize];
                     sink(&silence);
                     samples += silence.len() as u64;
                     if cancel.is_cancelled() {
-                        return Err(ContractError::Cancelled);
+                        return Err(Error::Cancelled);
                     }
                 }
             }

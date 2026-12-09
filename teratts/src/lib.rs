@@ -11,10 +11,12 @@
 pub(crate) mod accent;
 pub mod bundle;
 pub mod chunk;
+mod contract;
 pub mod engine;
 pub mod error;
 pub mod indexer;
 pub mod npy;
+pub mod plan;
 pub mod profile;
 pub mod styles;
 pub mod synth;
