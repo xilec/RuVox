@@ -266,6 +266,10 @@ impl Engine {
     pub fn load_with_lanes(dir: &Path, lanes: usize, threads: usize) -> Result<Self> {
         let started = std::time::Instant::now();
         let bundle = Bundle::load(dir)?;
+        // The manifest is the source of truth for the output rate; reject a
+        // bundle whose declared rate differs from the model's before opening
+        // any ONNX session.
+        let contract_rate = contract_sample_rate(bundle.manifest().sample_rate)?;
         let indexer = Indexer::load(&bundle.file("unicode_indexer.json"))?;
         let accentizer = Accentizer::load(&bundle.dir().join("ruaccent/dictionary"))?;
         let sessions = SessionPool::open(&bundle, lanes, threads)?;
@@ -277,16 +281,6 @@ impl Engine {
             model = %bundle.manifest().model_id,
             "teratts engine loaded"
         );
-        // The manifest is the source of truth for the output rate; a bundle
-        // whose declared rate differs from the model's would make the contract
-        // advertise a rate the samples do not have.
-        let manifest_rate = bundle.manifest().sample_rate;
-        if manifest_rate != synth::SAMPLE_RATE {
-            return Err(Error::BundleCorrupt(format!(
-                "manifest sample rate {manifest_rate} does not match the model rate {}",
-                synth::SAMPLE_RATE
-            )));
-        }
         let contract_voices = bundle
             .manifest()
             .voices
@@ -296,8 +290,6 @@ impl Engine {
                 language: voice.language.clone(),
             })
             .collect();
-        let contract_rate = tts_engine::SampleRate::try_from(manifest_rate)
-            .map_err(|_| Error::Synthesis("the engine sample rate is zero".to_string()))?;
         Ok(Self {
             bundle,
             indexer,
@@ -1024,6 +1016,22 @@ fn original_char_offset(original: &str, map: &[Option<usize>], start: usize) -> 
     }
 }
 
+/// The contract output rate, taken from the verified bundle manifest.
+///
+/// The manifest rate must match the rate the model's WAV encoder uses; a
+/// bundle that declares anything else is corrupt rather than merely
+/// incompatible, because the samples and the declared rate would disagree.
+fn contract_sample_rate(manifest_rate: u32) -> Result<tts_engine::SampleRate> {
+    if manifest_rate != synth::SAMPLE_RATE {
+        return Err(Error::BundleCorrupt(format!(
+            "manifest sample rate {manifest_rate} does not match the model rate {}",
+            synth::SAMPLE_RATE
+        )));
+    }
+    tts_engine::SampleRate::new(manifest_rate)
+        .ok_or_else(|| Error::BundleCorrupt("the manifest sample rate is zero".to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1250,5 +1258,23 @@ mod tests {
             Some((0.12, false)),
             "between segments the caller's pause wins"
         );
+    }
+
+    #[test]
+    fn the_contract_rate_follows_the_manifest() {
+        assert_eq!(
+            contract_sample_rate(synth::SAMPLE_RATE)
+                .expect("the model rate is valid")
+                .get(),
+            synth::SAMPLE_RATE
+        );
+        assert!(matches!(
+            contract_sample_rate(24_000),
+            Err(Error::BundleCorrupt(_))
+        ));
+        assert!(matches!(
+            contract_sample_rate(0),
+            Err(Error::BundleCorrupt(_))
+        ));
     }
 }

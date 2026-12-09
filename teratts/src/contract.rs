@@ -115,13 +115,9 @@ impl StreamingEngine for Engine {
                 Ok(())
             },
         );
-        match emitted {
-            Ok(_) => Ok(Summary {
-                sample_rate: self.contract_rate,
-                samples,
-            }),
-            Err(Error::Cancelled) => Err(Error::Cancelled),
-            Err(error) => Err(error),
-        }
+        emitted.map(|_| Summary {
+            sample_rate: self.contract_rate,
+            samples,
+        })
     }
 }

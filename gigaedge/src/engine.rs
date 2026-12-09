@@ -85,10 +85,10 @@ impl Engine {
             ));
         }
         if sample_rate != voice.model_sample_rate {
-            return Err(Error::BundleIncompatible {
-                found: sample_rate,
-                expected: voice.model_sample_rate,
-            });
+            return Err(Error::BundleCorrupt(format!(
+                "manifest sample rate {sample_rate} does not match the model rate {}",
+                voice.model_sample_rate
+            )));
         }
         let contract_rate = SampleRate::try_from(sample_rate)
             .map_err(|_| Error::BundleCorrupt("the manifest sample rate is zero".to_string()))?;

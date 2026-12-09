@@ -21,7 +21,6 @@ tts-engine = { path = "../tts-engine" }
 # as teratts/Cargo.toml and silero-native/Cargo.toml).
 ort = { version = "=2.0.0-rc.12", features = ["load-dynamic"] }
 ort-sys = { version = "=2.0.0-rc.12", default-features = false, features = ["disable-linking"] }
-thiserror = "2"
 tracing = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
