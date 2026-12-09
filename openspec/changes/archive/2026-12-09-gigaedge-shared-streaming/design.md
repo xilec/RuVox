@@ -13,6 +13,10 @@ The engine stores the validated `SampleRate` and the `Voice` list at load, so
 the contract accessors are cheap and cannot fail after a successful load. The
 manifest rate is rejected as a zero-rate bundle at load, which keeps
 `sample_rate()` infallible.
+`paragraph_pause()` reports the sentence pause its splitter actually inserts;
+`the_splitter_pauses_follow_the_planning_data` pins that value to
+`gigaedge::profile::CHUNK.pauses`, so the accessor and the emitted silence
+cannot drift apart.
 
 ## Incremental emission
 

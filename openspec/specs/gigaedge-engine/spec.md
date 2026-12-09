@@ -326,7 +326,8 @@ missing, corrupt or incompatible bundle as the shared typed error variants.
 The contract accessors SHALL report the engine identity `gigaedge-tts`, the
 manifest sample rate, the manifest voices in manifest order with language
 `ru`, the engine text profile `gigaedge::profile::PROFILE`, and the 500 ms
-paragraph pause declared in `gigaedge::profile::CHUNK.pauses`.
+paragraph pause its sentence splitter inserts, pinned to
+`gigaedge::profile::CHUNK.pauses.paragraph_ms` by a unit test.
 
 `synthesize` SHALL validate in order: the voice (an unknown id returns
 `VoiceUnknown` with the requested id and the available ids), the text (empty,
@@ -334,7 +335,8 @@ whitespace-only or unreadable text returns `InvalidText`), then the
 cancellation token. Nothing SHALL reach the sink before those checks pass.
 
 After validation the engine SHALL own the text plan: it splits the normalized
-text into sentences under its own 400-codepoint limit, stresses and prepares
+text into sentences under its own limit (180 codepoints by default, never
+above the 400-codepoint acoustic ceiling), stresses and prepares
 each phrase, and emits every decoded acoustic window through the sink as soon
 as the model returns it, instead of accumulating the utterance. Silence between
 sentences SHALL be emitted as zero samples of the declared length. The input
@@ -376,6 +378,8 @@ number of samples emitted, and `Summary::sample_rate` SHALL equal
 - WHEN the request is validated
 - THEN `VoiceUnknown` wins over `InvalidText` and no sink call happens
 - AND whitespace-only text with a known voice returns `InvalidText` with no
+  sink call
+- AND text without words (for example `!!!`) returns `InvalidText` with no
   sink call
 
 #### Scenario: Spans are ignored without misrendering

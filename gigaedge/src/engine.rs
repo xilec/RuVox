@@ -79,6 +79,11 @@ impl Engine {
         let stresser = Stresser::load(&dir.join("text").join("ru"), &StressParams::default())?;
         let alphabet = voice.supported_characters.clone();
         let sample_rate = bundle.manifest().sample_rate;
+        if sample_rate == 0 {
+            return Err(Error::BundleCorrupt(
+                "the manifest sample rate is zero".to_string(),
+            ));
+        }
         if sample_rate != voice.model_sample_rate {
             return Err(Error::BundleIncompatible {
                 found: sample_rate,
@@ -121,6 +126,52 @@ impl Engine {
             .collect()
     }
 
+    /// Stress and prepare one sentence slice, then emit every decoded acoustic
+    /// window through `sink` as soon as the model returns it. `cancel` is polled
+    /// before the first window, before each window and after each sink call.
+    /// This is the single streaming loop: the buffered inherent API collects the
+    /// chunks and the shared contract forwards them to its host, so the two
+    /// paths cannot drift.
+    pub(crate) fn stream_phrase(
+        &mut self,
+        slice: &str,
+        speaker: i64,
+        cancel: &dyn Fn() -> bool,
+        sink: &mut dyn FnMut(&[f32]),
+    ) -> Result<StreamedPhrase> {
+        let items = self.stresser.stress(slice)?;
+        let (prepared, dropped) = self.stresser.prepare(&items, &self.alphabet)?;
+        if !dropped.is_empty() {
+            tracing::warn!(
+                dropped = ?dropped,
+                "the voice alphabet does not contain these codepoints; a separator became a space"
+            );
+        }
+        self.model.start(&prepared, speaker)?;
+        let mut samples = 0usize;
+        if !self.model.finished() {
+            loop {
+                if cancel() {
+                    return Err(Error::Cancelled);
+                }
+                let chunk = self.model.next_chunk()?;
+                if chunk.is_empty() {
+                    break;
+                }
+                sink(&chunk);
+                samples += chunk.len();
+                if cancel() {
+                    return Err(Error::Cancelled);
+                }
+            }
+        }
+        Ok(StreamedPhrase {
+            samples,
+            audio_frames: self.model.audio_frames(),
+            word_frames: self.model.word_frames().to_vec(),
+        })
+    }
+
     /// Synthesize `text` in `voice`; `cancel` is polled between sentences and
     /// audio chunks.
     pub fn synthesize(
@@ -154,38 +205,19 @@ impl Engine {
                 continue;
             }
             let slice = &formatted.text()[sentence.range.begin..sentence.range.end()];
-            let items = self.stresser.stress(slice)?;
-            let (prepared, dropped) = self.stresser.prepare(&items, &self.alphabet)?;
-            if !dropped.is_empty() {
-                tracing::warn!(
-                    dropped = ?dropped,
-                    "the voice alphabet does not contain these codepoints; a separator became a space"
-                );
-            }
-            self.model.start(&prepared, speaker)?;
             let base_frames = model_frames;
-            if !self.model.finished() {
-                let base_samples = samples.len();
-                loop {
-                    if cancel() {
-                        return Err(Error::Cancelled);
-                    }
-                    let chunk = self.model.next_chunk()?;
-                    if chunk.is_empty() {
-                        break;
-                    }
-                    samples.extend_from_slice(&chunk);
-                }
-                model_samples += samples.len() - base_samples;
-                model_frames += self.model.audio_frames();
-                for word in self.model.word_frames() {
-                    pending.push(PendingWord {
-                        source: shift(sentence.range, word.source),
-                        start: base_frames as f64 + word.start,
-                        end: base_frames as f64 + word.end,
-                        pause_ms: pause_ms_before,
-                    });
-                }
+            let phrase = self.stream_phrase(slice, speaker, cancel, &mut |chunk| {
+                samples.extend_from_slice(chunk);
+            })?;
+            model_samples += phrase.samples;
+            model_frames += phrase.audio_frames;
+            for word in phrase.word_frames {
+                pending.push(PendingWord {
+                    source: shift(sentence.range, word.source),
+                    start: base_frames as f64 + word.start,
+                    end: base_frames as f64 + word.end,
+                    pause_ms: pause_ms_before,
+                });
             }
             let last = index + 1 == sentences.len();
             if !last && sentence.pause_after_ms > 0 {
@@ -229,6 +261,14 @@ impl Engine {
             words,
         })
     }
+}
+
+/// What one sentence contributed to the audio: the samples emitted through
+/// the sink, the model's frame count, and the word frames for timing.
+pub(crate) struct StreamedPhrase {
+    pub(crate) samples: usize,
+    pub(crate) audio_frames: usize,
+    word_frames: Vec<WordFrames>,
 }
 
 struct PendingWord {

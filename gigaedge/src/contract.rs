@@ -60,7 +60,7 @@ impl StreamingEngine for Engine {
     }
 
     fn paragraph_pause(&self) -> Duration {
-        Duration::from_millis(u64::from(crate::profile::CHUNK.pauses.paragraph_ms))
+        Duration::from_millis(u64::from(self.sentence_params.sentence_pause_ms))
     }
 
     fn synthesize(
@@ -87,9 +87,6 @@ impl StreamingEngine for Engine {
                 "the text is empty after trimming".to_string(),
             ));
         }
-        if cancel.is_cancelled() {
-            return Err(ContractError::Cancelled);
-        }
 
         let formatted = format(input.text);
         if formatted.text().trim().is_empty() {
@@ -97,11 +94,18 @@ impl StreamingEngine for Engine {
                 "the text has no readable characters".to_string(),
             ));
         }
-
         let sentences = split_sentences(formatted.text(), &self.sentence_params);
+        if sentences.is_empty() {
+            return Err(ContractError::InvalidText(
+                "the text has no words to speak".to_string(),
+            ));
+        }
+        if cancel.is_cancelled() {
+            return Err(ContractError::Cancelled);
+        }
+
         let rate = u64::from(self.contract_rate.get());
         let mut samples = 0u64;
-
         for (index, sentence) in sentences.iter().enumerate() {
             if cancel.is_cancelled() {
                 return Err(ContractError::Cancelled);
@@ -110,37 +114,16 @@ impl StreamingEngine for Engine {
                 continue;
             }
             let slice = &formatted.text()[sentence.range.begin..sentence.range.end()];
-            let items = self.stresser.stress(slice)?;
-            let (prepared, dropped) = self.stresser.prepare(&items, &self.alphabet)?;
-            if !dropped.is_empty() {
-                tracing::debug!(
-                    dropped = ?dropped,
-                    "the voice alphabet does not contain these codepoints; a separator became a space"
-                );
-            }
-            self.model.start(&prepared, speaker)?;
-            if !self.model.finished() {
-                loop {
-                    if cancel.is_cancelled() {
-                        return Err(ContractError::Cancelled);
-                    }
-                    let chunk = self.model.next_chunk()?;
-                    if chunk.is_empty() {
-                        break;
-                    }
-                    sink(&chunk);
-                    samples += chunk.len() as u64;
-                    // Poll after the sink as well: a sink is allowed to cancel
-                    // the token from inside its own call (G9).
-                    if cancel.is_cancelled() {
-                        return Err(ContractError::Cancelled);
-                    }
-                }
-            }
+            let phrase =
+                self.stream_phrase(slice, speaker, &|| cancel.is_cancelled(), &mut *sink)?;
+            samples += phrase.samples as u64;
             let last = index + 1 == sentences.len();
             if !last && sentence.pause_after_ms > 0 {
                 let pause = u64::from(sentence.pause_after_ms) * rate / 1000;
                 if pause > 0 {
+                    if cancel.is_cancelled() {
+                        return Err(ContractError::Cancelled);
+                    }
                     let silence = vec![0.0f32; pause as usize];
                     sink(&silence);
                     samples += silence.len() as u64;
@@ -150,7 +133,6 @@ impl StreamingEngine for Engine {
                 }
             }
         }
-
         Ok(Summary {
             sample_rate: self.contract_rate,
             samples,
