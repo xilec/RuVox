@@ -4,5 +4,6 @@
   "bundle_version": "1",
   "manifest_url": "https://github.com/xilec/RuVox/releases/download/gigaedge-models-v1/manifest.json",
   "manifest_sha256": "9374360caff52ccbe4a7f102933bc3aae6d041d8c0dc78fa4657ad01e528fb3a",
-  "size_bytes": 219647174
+  "size_bytes": 219647174,
+  "published_at": "2026-12-09T02:58:17Z"
 }
