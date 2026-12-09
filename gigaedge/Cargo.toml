@@ -14,6 +14,7 @@ rust-version = "1.85"
 # which does not work inside the nix sandbox. Feature unification with
 # src-tauri (which depends on this crate by path) requires identical flags.
 [dependencies]
+tts-contract = { path = "../tts-contract" }
 # NOTE: do not add `default-features = false` here — with ort rc.12 the
 # minimal feature set miscompiles against the ort-sys bindings (same reason
 # as teratts/Cargo.toml and silero-native/Cargo.toml).

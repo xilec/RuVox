@@ -3,8 +3,8 @@
 //!
 //! Owns the normalization pipeline (numbers, units, dates, URLs, code, English
 //! reading, stress), the user dictionary that overrides the built-in tables,
-//! the per-engine text profiles that state what each engine reads itself, and
-//! the engine identity both are keyed by.
+//! the strict reference profile behind the compatibility entry points, and
+//! `EngineKind`, the engine identity the per-engine behavior is keyed by.
 //!
 //! Scope: text in, text out. Synthesis, timings, bundle loading and audio belong
 //! to the engine crates; nothing in that list fits this name, which is the
@@ -19,6 +19,7 @@
 pub mod dictionary;
 mod engine_kind;
 pub mod pipeline;
-pub mod profiles;
+pub mod reference;
 
 pub use engine_kind::EngineKind;
+pub use reference::REFERENCE_PROFILE;

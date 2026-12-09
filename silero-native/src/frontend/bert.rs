@@ -197,7 +197,7 @@ impl<'a> WordpieceTokenizer<'a> {
     }
 }
 
-/// Port of `SimpleBertTokenizer.encode` (Basic → WordPiece → [CLS] … [SEP]).
+/// Port of `SimpleBertTokenizer.encode` (Basic → WordPiece → \[CLS\] … \[SEP\]).
 pub struct BertTokenizer {
     vocab: HashMap<String, i64>,
     basic: BasicTokenizer,
@@ -245,7 +245,7 @@ impl BertTokenizer {
         wordpiece.tokenize(&basic_tokens.join(" "))
     }
 
-    /// `encode` = tokenize + convert to ids, wrapped in [CLS]/[SEP].
+    /// `encode` = tokenize + convert to ids, wrapped in \[CLS\]/\[SEP\].
     pub fn encode(&self, text: &str) -> Vec<i64> {
         let tokens = self.tokenize(text);
         let mut ids = Vec::with_capacity(tokens.len() + 2);

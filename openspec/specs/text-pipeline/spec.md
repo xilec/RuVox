@@ -1829,18 +1829,21 @@ profile containing: the language codes the engine accepts natively; whether the
 engine reads Latin prose natively (`reads_latin_natively`); the fragment route
 for identifiers and fenced code blocks (see the next requirement); whether the
 engine reads digits natively; whether it reads units natively; its stress
-support (`None`, `Auto`, `Manual`); the codepoints it accepts (`Any` or an
-explicit alphabet); its chunking limit and pause policy (see `text-chunking`);
-and the markup syntax it wants around native spans (`None`, `RuEnTags`,
-`LangTag`).
+support (`None`, `Auto`, `Manual`); and the codepoints it accepts (`Any` or an
+explicit alphabet).
 
 The profile SHALL contain no behavior — no callbacks, no trait objects — and
 SHALL be reachable two ways: from an engine instance through
-`TtsEngine::text_profile()`, and from the static per-engine registry keyed by
-`EngineKind` that the pipeline and tests use without an engine in hand. The
-registry SHALL declare a profile for every `EngineKind` variant, and the
-definition SHALL live outside the application crate so that an engine crate can
-share it.
+`TtsEngine::text_profile()`, and from the static per-engine registry that the
+application owns and that the pipeline and tests use without an engine in hand.
+Each profile SHALL be declared next to the engine's text code — in the engine
+crate, or in the application adapter module for an engine without a Rust crate
+(the Piper adapter and the `ttsd` sidecar) — and the registry SHALL declare a
+profile for every `EngineKind` variant by re-exporting those declarations.
+
+Chunking limits, pause policy and markup syntax SHALL NOT be fields of
+`TextProfile`: the engine owns how it splits and tags the text it receives, and
+declares that planning data next to the same text code (see `text-chunking`).
 
 Invariant: `reads_latin_natively` SHALL require `"en"` among the profile's
 languages — the flag promises a native English reading, and a profile that

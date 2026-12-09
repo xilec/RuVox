@@ -18,6 +18,11 @@
 //! sample assembled from the corpus (256 KB by default, overridable through
 //! `RUVOX_CORPUS_SAMPLE_BYTES` for branch comparison) must stay inside a
 //! debug-build budget the pipeline performance lock also uses.
+//!
+//! The harness normalizes under [`tts_normalize::REFERENCE_PROFILE`]: the corpus
+//! sets no user dictionary, and `profile.stress` only gates dictionary marks, so
+//! the stricter `Stress::None` reads exactly like the native Silero contract the
+//! corpus was built against.
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +32,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tts_normalize::pipeline::TTSPipeline;
-use tts_normalize::profiles::SILERO_NATIVE_PROFILE;
 
 /// One corpus file per category; the file stem is the category name.
 const CORPUS_DIR: &str = "tests/corpus";
@@ -37,6 +41,7 @@ const CORPUS_DIR: &str = "tests/corpus";
 /// `RUVOX_CORPUS_SAMPLE_BYTES` for the branch comparison on a fixed machine.
 const DEFAULT_SAMPLE_BYTES: usize = 256_000;
 const SAMPLE_BYTES_ENV: &str = "RUVOX_CORPUS_SAMPLE_BYTES";
+
 /// Twice the 256 KB dense-markup budget in `src-tauri/tests/perf.rs`: the
 /// corpus sample is numbers-heavy, and the ceiling still catches quadratic or
 /// allocation-heavy regressions.
@@ -172,7 +177,7 @@ fn load_corpus() -> Vec<LoadedCase> {
 /// Run one case through the pipeline under the default Russian engine profile.
 fn normalize(pipeline: &mut TTSPipeline, input: &str) -> String {
     pipeline
-        .process_for_engine(input, &SILERO_NATIVE_PROFILE)
+        .process_for_engine(input, &tts_normalize::REFERENCE_PROFILE)
         .text
 }
 
@@ -373,7 +378,7 @@ fn corpus_runtime_within_budget() {
 
     let mut pipeline = TTSPipeline::new();
     let start = Instant::now();
-    let processed = pipeline.process_for_engine(&sample, &SILERO_NATIVE_PROFILE);
+    let processed = pipeline.process_for_engine(&sample, &tts_normalize::REFERENCE_PROFILE);
     let elapsed = start.elapsed();
     let megabytes = sample.len() as f64 / 1_000_000.0;
     println!(

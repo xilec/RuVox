@@ -21,13 +21,13 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::tts::TtsError;
-use crate::tts::profiles::PIPER_PROFILE;
+use crate::tts::piper::profile::CHUNK;
 use tts_contract::chunk::split_with_limit;
 
 /// Silence inserted before a chunk that follows a paragraph break (blank
-/// line) in the source text, in seconds — declared by the Piper text profile.
+/// line) in the source text, in seconds — declared by the Piper chunk bound.
 fn paragraph_pause_sec() -> f64 {
-    PIPER_PROFILE.chunk.paragraph_pause_sec()
+    CHUNK.paragraph_pause_sec()
 }
 
 /// Per-chunk timeline: `(norm_start, norm_end, duration_sec)` in order —

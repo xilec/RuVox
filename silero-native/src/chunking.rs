@@ -16,11 +16,11 @@
 //! was loaded with: the model degrades on very long inputs, so each chunk is
 //! synthesized on its own and the audio concatenated. [`MAX_CHUNK_SIZE`] is
 //! the crate's default for direct users (examples, tests); the app passes the
-//! value from the engine's text profile.
+//! value from [`crate::profile::CHUNK`].
 
 /// Default characters per synthesis chunk (Silero limit is ~1000-1500).
 ///
-/// The app takes its limit from the text profile and never falls back to this
+/// The app takes its limit from [`crate::profile::CHUNK`] and never falls back to this
 /// constant; it stays here for direct users of the crate and as the reference
 /// the ttsd parity fixture is checked against.
 pub const MAX_CHUNK_SIZE: usize = 900;

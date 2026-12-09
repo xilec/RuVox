@@ -7,14 +7,14 @@ before inference so long text never requests an unbounded ONNX allocation,
 paragraph pauses, word timestamps estimated per chunk over the concatenated
 audio, and cancellation between chunks.
 ## Requirements
-### Requirement: Bounded chunking before synthesis
+### Requirement: Bounded chunking by the engine's declared limit
 
-The engine SHALL split the normalized text before inference using the limit
-declared by the Piper text profile — currently 500 codepoints, chosen from
-peak-memory measurements because Piper's VITS encoder grows activation memory
-quadratically with input length. The split SHALL be performed by the shared
-splitter (see `text-chunking`), not by an engine-local copy, and the engine
-SHALL NOT declare a chunk limit of its own.
+The engine SHALL split the normalized text before inference using the limit it
+declares next to its text code (`src-tauri/src/tts/piper/profile.rs`, `CHUNK`)
+— currently 500 codepoints, chosen from peak-memory measurements because
+Piper's VITS encoder grows activation memory quadratically with input length.
+The split SHALL be performed by the shared splitter (see `text-chunking`), not
+by an engine-local copy.
 
 The split SHALL prefer, in order: sentence-ending punctuation (`.`, `!`, `?`)
 followed by whitespace, then clause punctuation (`,`, `;`, `:`) followed by
@@ -58,16 +58,16 @@ synthesized SHALL be discarded.
 - WHEN the engine synthesizes the text
 - THEN the synthesis fails with that chunk's error and no WAV is written
 
-#### Scenario: limit comes from the profile, not the engine
+#### Scenario: limit comes from the engine's declaration
 
-- GIVEN the Piper profile declares a different codepoint limit
+- GIVEN the engine declares a different codepoint limit
 - WHEN the engine synthesizes a long text
-- THEN the chunks honour the profile's limit without editing engine code
+- THEN the chunks honour the declared limit without editing engine code
 
-### Requirement: Paragraph pauses
+### Requirement: Paragraph pauses by the engine's declared silence
 
-The engine SHALL insert the silence declared by the Piper text profile
-(currently 450 ms) into the audio between two chunks separated by a paragraph
+The engine SHALL insert the silence it declares (`CHUNK.pauses.paragraph_ms`,
+currently 450 ms) into the audio between two chunks separated by a paragraph
 break in the source text (espeak-ng reads blank lines as plain spaces, so the
 model alone produces no paragraph pause). The pause SHALL be reflected in the
 synthesis duration and in word timestamps, so the audio, the reported duration
@@ -89,11 +89,11 @@ while the profile routes every fragment `Narrate`.
 - WHEN the engine synthesizes it
 - THEN no silence is inserted at those chunk boundaries
 
-#### Scenario: pause value comes from the profile
+#### Scenario: pause value comes from the declaration
 
-- GIVEN the Piper profile declares a different `paragraph_ms`
+- GIVEN the engine declares a different `paragraph_ms`
 - WHEN the engine synthesizes two paragraphs
-- THEN the inserted silence equals the profile's value
+- THEN the inserted silence equals the declared value
 
 ### Requirement: Chunked word timestamps
 

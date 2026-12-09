@@ -67,10 +67,12 @@ Craft rules (layout, test quality, duplication, idiom, correctness) live in
   Piper is the zero-dependency, zero-download fallback; Silero via ttsd is
   the opt-in fallback (flake flag `withSilero`). Slim `.#ruvox` must not pull
   in ttsd — gated in CI.
-- **Per-engine text contract:** the text profile and the shared splitter live
-  in the `tts-contract` crate (data only, no engine identity, no behavior
-  beyond the splitter), so the application and an engine crate can share them
-  without either depending on the other.
+- **Per-engine text contract:** `TextProfile`, the chunker and the chunk
+  planning types live in the `tts-contract` crate (data only, no engine
+  identity, no behavior beyond the splitter). Each engine declares its own
+  profile next to its text code, and the application maps `EngineKind` to it in
+  `src-tauri/src/tts/profiles.rs`; `tts-normalize` keeps only the reference
+  profile behind its compatibility entry points.
 
 ## Crates
 

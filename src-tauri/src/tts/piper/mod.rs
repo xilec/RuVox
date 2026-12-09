@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod chunked;
 pub mod download;
 pub mod engine;
+pub mod profile;
 pub mod timestamps;
 
 pub use engine::PiperEngine;

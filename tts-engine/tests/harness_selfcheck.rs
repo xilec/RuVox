@@ -51,3 +51,17 @@ fn every_guarantee_fails_for_a_stub_engine() {
     expect_failure(g11_bundle_integrity::<Stub>, "G11");
     expect_failure(g12_no_panics::<Stub>, "G12");
 }
+
+/// G3 has two scenarios; the stub fails both, and the pause scenario must stay
+/// one of them — otherwise a rule that silently skipped the pause check would
+/// pass this test.
+#[test]
+fn g3_reports_the_paragraph_pause_scenario() {
+    let mut engine = Stub;
+    let report = g3_engine_owned_processing(&mut engine).expect_err("the stub inserts no pause");
+    let rendered = report.render();
+    assert!(
+        rendered.contains("scenario \"paragraph pause\""),
+        "G3 must fail the pause scenario, not only the markup one: {rendered}"
+    );
+}

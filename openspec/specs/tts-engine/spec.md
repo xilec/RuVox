@@ -12,7 +12,9 @@ suite that proves guarantees G1–G12 against a real bundle.
 Every in-process TTS engine SHALL implement `tts_engine::StreamingEngine`:
 `load(&Path)` (static, verifying and never downloading), `engine_id()`,
 `sample_rate() -> SampleRate`, `voices() -> &[Voice]`,
-`text_profile() -> &'static TextProfile`, and
+`text_profile() -> &'static TextProfile`, `paragraph_pause() -> Duration`
+(silence the engine inserts after a paragraph break, emitted as zero samples;
+`Duration::ZERO` means the engine narrates the break instead), and
 `synthesize(&mut self, input: &SynthesisInput, voice: &str, cancel: &CancelToken, sink: &mut dyn FnMut(&[f32])) -> Result<Summary>`.
 
 The contract SHALL be streaming-first: the sink call is the only synthesis
@@ -104,8 +106,9 @@ guarantees, each as one named rule:
   the complete audio; `Summary::samples` equals their total length and
   `Summary::sample_rate == sample_rate()`.
 - **G3 — Engine-owned text processing.** The engine alone decides sentence and
-  chunk boundaries, span rendering, markup and pauses; silence is emitted as
-  zero samples.
+  chunk boundaries, span rendering, markup and pauses, and declares the
+  paragraph pause it inserts via `paragraph_pause()`; silence is emitted as zero
+  samples.
 - **G4 — Progressive emission.** A text longer than one internal chunk produces
   at least three sink calls with the first carrying less than a third of the
   total samples.

@@ -1,10 +1,12 @@
 //! Data-only description of what a TTS engine can read.
 //!
-//! The profile is the whole per-engine contract for text preparation: the
-//! pipeline reads it to decide which fragments it must rewrite, and the engine
-//! adapter reads it to decide what to do with the fragments the pipeline left
-//! alone. It holds data only — no callbacks, no trait objects — so it can be
-//! shared by two independent crates, copied, logged and asserted in tests.
+//! The profile covers text preparation only: the pipeline reads it to decide
+//! which fragments it must rewrite, and the engine adapter reads it to decide
+//! what to do with the fragments the pipeline left alone. Engine planning data
+//! (chunk bounds, pauses, markup syntax) is declared by the engine next to its
+//! text code and is deliberately not part of this struct. It holds data only —
+//! no callbacks, no trait objects — so it can be shared by two independent
+//! crates, copied, logged and asserted in tests.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -174,7 +176,11 @@ impl Chunk {
     }
 }
 
-/// Everything the pipeline and the adapter need to know about one engine.
+/// What the pipeline and the adapter need to know about one engine's text.
+///
+/// Engine planning data (chunk bounds, pauses, markup syntax) is deliberately
+/// absent: the engine owns how it splits and tags the text it receives, so a
+/// profile states only what the pipeline must rewrite or leave alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextProfile {
     /// Language codes the engine accepts natively. Every voice of the engine
@@ -194,8 +200,6 @@ pub struct TextProfile {
     pub units: Units,
     pub stress: Stress,
     pub charset: Charset,
-    pub chunk: Chunk,
-    pub markup: Markup,
 }
 
 impl TextProfile {
@@ -295,14 +299,6 @@ mod tests {
             units: Units::Native,
             stress: Stress::None,
             charset: Charset::Any,
-            chunk: Chunk {
-                limit: Limit::Chars(300),
-                pauses: Pauses {
-                    paragraph_ms: 0,
-                    segment_ms: 200,
-                },
-            },
-            markup: Markup::RuEnTags,
         }
     }
 

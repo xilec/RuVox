@@ -62,7 +62,7 @@ nix develop -c pnpm tauri dev
 ├── gigaedge/               # GigaEdge TTS engine (ONNX Runtime, 24 kHz) + bundle exporter
 ├── tts-contract/           # Shared text contract: profile types + chunker (data only)
 ├── tts-engine/             # Shared engine contract: StreamingEngine trait, runtime types, conformance
-├── tts-normalize/          # Normalization pipeline, user dictionary, per-engine profiles
+├── tts-normalize/          # Normalization pipeline, user dictionary, reference profile
 ├── Cargo.toml              # Cargo workspace root: app + engine/text crates, one lockfile
 ├── docs/                   # Documentation (this directory)
 ├── scripts/                # Utilities (launch-prod, rebuild_prod)
@@ -100,6 +100,10 @@ Every `tests/fixtures/pipeline/*.input.txt` has an expected text and a char map.
 Shared cases are profile-invariant: they run under every profile listed in
 `RUVOX_GOLDEN_PROFILES` (default: all known ones). A case inside
 `tests/fixtures/pipeline/<profile>/` pins that profile and runs only there.
+Each profile is declared next to its engine's text code — an engine crate, or
+an application adapter module for engines without a Rust crate — and the
+application registry (`src-tauri/src/tts/profiles.rs`) re-exports them for the
+harness.
 When a pipeline change alters a shared case under some profile, the classifier
 reports the split:
 

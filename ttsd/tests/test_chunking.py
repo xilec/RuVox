@@ -83,7 +83,7 @@ class TestSanitizeForSilero:
 
 
 class TestChunkLimit:
-    """The limit is engine data from the Rust text profile, not a constant."""
+    """The limit is engine data from the Rust engine declaration, not a constant."""
 
     def test_custom_limit_splits_earlier(self):
         text = "Это предложение. " * 60

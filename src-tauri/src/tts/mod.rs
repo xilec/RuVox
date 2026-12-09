@@ -18,6 +18,7 @@ pub mod piper;
 pub mod profiles;
 pub mod progress;
 pub mod ruaccent;
+pub mod silero;
 pub mod silero_native;
 pub mod supervisor;
 pub mod switcher;
@@ -100,7 +101,7 @@ pub enum TtsRequest {
         /// Optional char mapping from the Rust pipeline for precise `original_pos` mapping.
         #[serde(skip_serializing_if = "Option::is_none")]
         char_mapping: Option<Arc<[CharMappingEntry]>>,
-        /// Per-chunk char limit from the engine's text profile. Omitted means
+        /// Per-chunk char limit from the engine's declared chunk bound. Omitted
         /// the sidecar's own default, so an older ttsd still works.
         #[serde(skip_serializing_if = "Option::is_none")]
         chunk_limit: Option<u32>,
@@ -286,12 +287,11 @@ struct DriverRequest {
 ///
 /// All calls are async and execute one at a time (Silero is not thread-safe).
 /// The underlying driver task owns the subprocess and serializes all I/O.
-/// The chunk limit the sidecar must split at: the Silero profile owns the
+/// The chunk limit the sidecar must split at: the sidecar profile owns the
 /// number, and the Python constant is only the default for callers without a
 /// profile.
 fn silero_chunk_limit() -> Option<u32> {
-    profiles::SILERO_PROFILE
-        .chunk
+    silero::profile::CHUNK
         .char_limit()
         .map(|limit| limit as u32)
 }

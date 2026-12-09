@@ -139,7 +139,7 @@ chore(deps): bump tauri to 2.10
 ### Checklist
 
 - [ ] `nix develop -c cargo test --manifest-path src-tauri/Cargo.toml` is green.
-- [ ] `nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml` is green (pipeline, dictionary, profiles).
+- [ ] `nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml` is green (pipeline, dictionary, reference profile).
 - [ ] `nix develop -c pnpm typecheck` is green.
 - [ ] `nix develop -c pnpm lint` is green.
 - [ ] If the pipeline was touched — a golden fixture has been added/updated.

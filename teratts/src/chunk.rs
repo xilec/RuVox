@@ -1,12 +1,12 @@
 //! Chunking under the model's seconds limit.
 //!
-//! The profile declares `Secs(20)`; the shared splitter only understands
-//! codepoints, so the engine converts the seconds limit into a conservative
-//! codepoint budget, splits, and then validates every chunk with the model's
-//! own duration predictor. A chunk predicted above the hard 25-second call
-//! limit is split again at an inner sentence boundary (the shared splitter's
-//! preference order) and re-validated. Keeping the estimator here means the
-//! shared crate stays free of inference calls.
+//! [`crate::profile::CHUNK`] declares `Secs(20)`; the shared splitter only
+//! understands codepoints, so the engine converts the seconds limit into a
+//! conservative codepoint budget, splits, and then validates every chunk with
+//! the model's own duration predictor. A chunk predicted above the hard
+//! 25-second call limit is split again at an inner sentence boundary (the shared
+//! splitter's preference order) and re-validated. Keeping the estimator here
+//! means the shared crate stays free of inference calls.
 
 use tts_contract::{Chunk as ChunkPolicy, Limit};
 
@@ -128,9 +128,7 @@ fn paragraph_break_between(chars: &[char], end: usize, next_start: usize) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tts_contract::{
-        Charset, Digits, Markup, Pauses, Reading, Route, Stress, TextProfile, Units,
-    };
+    use tts_contract::Pauses;
 
     fn policy(limit: Limit) -> ChunkPolicy {
         ChunkPolicy {
@@ -208,26 +206,5 @@ mod tests {
     fn a_single_char_still_produces_a_chunk() {
         let chunks = split("а", &policy(Limit::Secs(20)), |_| Ok(30.0)).unwrap();
         assert_eq!(chunks.len(), 1);
-    }
-
-    #[test]
-    fn profile_types_are_constructible() {
-        // Keeps the test imports honest: the policy types come from the shared
-        // contract, not from an engine-local copy.
-        let profile = TextProfile {
-            languages: &["ru"],
-            reads_latin_natively: false,
-            route: Route {
-                identifier: Reading::Narrate,
-                code_block: Reading::Narrate,
-            },
-            digits: Digits::Expanded,
-            units: Units::Expanded,
-            stress: Stress::Manual,
-            charset: Charset::ModelAlphabet,
-            chunk: policy(Limit::Secs(20)),
-            markup: Markup::RuEnTags,
-        };
-        profile.validate().unwrap();
     }
 }

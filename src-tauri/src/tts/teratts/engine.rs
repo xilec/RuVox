@@ -39,7 +39,6 @@ use tracing::{debug, info, warn};
 use crate::pipeline::{Span, SpanKind};
 use crate::tts::engine::{EngineKind, TtsEngine};
 use crate::tts::map_via_spans;
-use crate::tts::profiles;
 use crate::tts::supervisor::Emitter;
 use crate::tts::{
     CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
@@ -176,7 +175,7 @@ impl TeraTtsEngine {
         // crate stops before the next chunk.
         self.cancel.store(false, Ordering::SeqCst);
         let cancel = Arc::clone(&self.cancel);
-        let policy = profiles::profile_for(EngineKind::TeraTts).chunk;
+        let policy = teratts::profile::CHUNK;
         let text = neutralize_code_markup(text, &spans);
         let (summary, words, audio) = tokio::task::spawn_blocking(move || {
             let segments = segments_for(&text, &spans);
@@ -787,7 +786,10 @@ mod tests {
         let mut pipeline = crate::pipeline::TTSPipeline::new();
         pipeline
             .set_code_block_mode(crate::pipeline::normalizers::code_blocks::CodeBlockMode::Full);
-        let out = pipeline.process_for_engine("```rust\nVec<T>\n```", &profiles::TERATTS_PROFILE);
+        let out = pipeline.process_for_engine(
+            "```rust\nVec<T>\n```",
+            &crate::tts::profiles::TERATTS_PROFILE,
+        );
         assert_eq!(out.text, "Vec<T>");
         let span = out
             .spans

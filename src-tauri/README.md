@@ -19,9 +19,10 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --no-deps -- -D 
   `word-highlight`, `storage`, `ttsd-protocol`, `piper-engine`,
   `silero-native-engine`, `text-chunking`).
 - Layout, toolchain, commands: `AGENTS.md` and `docs/development.md`.
-- Per-engine text decisions: `tts-normalize/src/profiles.rs` (this crate's
-  `src/tts/profiles.rs` re-exports it); the contract types come from the
-  `tts-contract` crate.
+- Per-engine text decisions: each engine declares its profile next to its text
+  code (`src/tts/piper/profile.rs` and `src/tts/silero/profile.rs` for the
+  engines driven from this crate); `src/tts/profiles.rs` is the registry, and
+  the contract types come from the `tts-contract` crate.
 
 ## License
 

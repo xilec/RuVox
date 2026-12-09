@@ -1,6 +1,7 @@
 //! The engine trait: streaming-first synthesis behind a shared contract.
 
 use std::path::Path;
+use std::time::Duration;
 
 use tts_contract::TextProfile;
 
@@ -29,8 +30,9 @@ use crate::types::{CancelToken, SampleRate, Summary, SynthesisInput, Voice};
 ///   their total length with `Summary::sample_rate == sample_rate()`.
 /// - **G3 — Engine-owned text processing.** Given normalized text and spans,
 ///   the engine alone decides sentence and chunk boundaries, span rendering,
-///   markup and pauses. Silence between chunks or paragraphs is emitted as zero
-///   samples.
+///   markup and pauses, and declares the paragraph pause it inserts via
+///   [`Self::paragraph_pause`]. Silence between chunks or paragraphs is emitted
+///   as zero samples.
 /// - **G4 — Progressive emission.** For a text longer than one internal chunk
 ///   the engine calls the sink at least once per chunk and never accumulates the
 ///   whole utterance before the first call. Checked concretely: a text of about
@@ -90,6 +92,18 @@ pub trait StreamingEngine: Send {
 
     /// The text contract this engine advertises to the pipeline.
     fn text_profile(&self) -> &'static TextProfile;
+
+    /// Silence the engine inserts after a paragraph break, as zero samples.
+    ///
+    /// Planning data the engine declares rather than reads from a profile: the
+    /// pipeline never inserts silence. [`Duration::ZERO`] means the engine
+    /// narrates the break instead, so the conformance pause check does not
+    /// apply.
+    ///
+    /// An engine that also declares a `Chunk` planning value MUST report the
+    /// same paragraph pause here: the conformance check validates the audio
+    /// against this method, so a mismatch would silently disable G3.
+    fn paragraph_pause(&self) -> Duration;
 
     /// Synthesizes one request, emitting audio through `sink`.
     ///
