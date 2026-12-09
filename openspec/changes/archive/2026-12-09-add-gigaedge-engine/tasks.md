@@ -221,11 +221,19 @@
 - [x] 9.3 Gates: `cargo fmt --check`, `cargo clippy -- -D warnings`, the Rust
   test suites (docker builder per the project memory), `pnpm typecheck`,
   `pnpm test:unit`, `openspec validate add-gigaedge-engine`. Verify: all green.
-- [ ] 9.4 (pending the manual pass) Manual listening pass: start the app on the branch, give the user the
+- [x] 9.4 Manual listening pass: start the app on the branch, give the user the
   checklist (#398 article, code-heavy text, a homograph pair, numbers/dates, an
   English term, both voices) and fix the accepted defects on the branch. Verify:
   the user accepts the sound or names the defect.
-- [ ] 9.5 (review done; archive after the manual pass) Reviewer pass (`ruvox-reviewer` over the branch diff, DeepSeek model),
+  _Done 2026-12-09: UI run on the branch (GigaEdge · Женский, 6.57 s of audio,
+  correct word timings and generation metadata), three WAV samples listened to;
+  the user accepted the sound with no defects. The downloader was also
+  exercised end to end against a local HTTP release (progress, 37/37 files
+  hash-verified, bundle usable by the app)._
+- [x] 9.5 Reviewer pass (`ruvox-reviewer` over the branch diff, DeepSeek model),
   fix loop, archive the change and sync the delta specs. Verify: the reviewer's
   accepted findings are committed, the archive commit contains the synced specs,
   and `openspec validate --all` passes.
+  _Review: four shards (backend, frontend, spec, core), fixes in `87e6d49`,
+  manifest-parser tests in `37aeb09`; validate --all green. Archive commit
+  follows this edit._
