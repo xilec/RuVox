@@ -7,10 +7,14 @@
 //! normalization stays in `tts-normalize`. The application adapter
 //! (`src-tauri/src/tts/gigaedge/`) maps the engine to `TtsEngine`.
 //!
+//! The engine also implements [`tts_engine::StreamingEngine`]: the contract
+//! module emits every decoded acoustic window through a sink, so a host can
+//! play audio while the model is still synthesizing.
 //! Behavior is specified in `openspec/specs/gigaedge-engine/`.
 
 pub mod acoustic;
 pub mod bundle;
+mod contract;
 pub mod engine;
 pub mod error;
 pub mod format;

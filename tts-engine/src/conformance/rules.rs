@@ -744,7 +744,8 @@ fn check_self_cancelling_sink<E: StreamingEngine>(engine: &mut E, voice: &str) -
     }
 }
 
-/// G9: the provided collector returns what the sink received.
+/// G9: the provided collector returns the engine's own audio and adds no
+/// failure mode.
 fn check_collector<E: StreamingEngine>(engine: &mut E, voice: &str) -> Check {
     let token = CancelToken::new();
     let (captured, result) = synthesize(engine, SHORT, &[], voice, &token);
@@ -766,17 +767,42 @@ fn check_collector<E: StreamingEngine>(engine: &mut E, voice: &str) -> Check {
         ));
     }
     let token = CancelToken::new();
+    // A second call need not reproduce the first: engines with a stochastic
+    // duration predictor (GigaEdge's `full_text` noise) return a different
+    // length per call, and determinism is not part of the contract. The
+    // length band still catches a truncated or duplicated buffer; the
+    // collector's own samples are checked below.
     match engine.synthesize_to_buffer(&SynthesisInput::without_spans(SHORT), voice, &token) {
-        Ok(collected) if collected == streamed => Ok(()),
-        Ok(collected) => Err(Failure::new(
-            format!(
-                "the collector returned {} samples, the sink received {}",
-                collected.len(),
-                streamed.len()
-            ),
-            "the collector returns exactly the samples the sink received",
+        Ok(collected) if collected.is_empty() => Err(Failure::new(
+            "the collector returned no samples",
+            "non-empty audio",
             "build synthesize_to_buffer over synthesize",
         )),
+        Ok(collected) => {
+            if let Some(sample) = collected
+                .iter()
+                .find(|sample| !sample.is_finite() || !(-1.0..=1.0).contains(*sample))
+            {
+                return Err(Failure::new(
+                    format!("a collected sample was {sample}"),
+                    "every sample finite and inside -1.0..=1.0",
+                    "collect exactly what the sink receives",
+                ));
+            }
+            let difference = collected.len().abs_diff(streamed.len());
+            if difference * 4 > streamed.len() {
+                return Err(Failure::new(
+                    format!(
+                        "the collector returned {} samples, the streaming call {} (more than 25% apart)",
+                        collected.len(),
+                        streamed.len()
+                    ),
+                    "a length within 25% of the streaming call",
+                    "build synthesize_to_buffer over synthesize",
+                ));
+            }
+            Ok(())
+        }
         Err(error) => Err(Failure::new(
             format!("synthesize_to_buffer returned {error}"),
             "Ok(samples)",

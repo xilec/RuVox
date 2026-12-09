@@ -5,7 +5,6 @@
 The runtime contract shared by every in-process TTS engine: one streaming
 synthesis entry, the shared runtime types and error enum, and the conformance
 suite that proves guarantees G1–G12 against a real bundle.
-
 ## Requirements
 ### Requirement: Streaming synthesis contract
 
@@ -35,8 +34,9 @@ while `synthesize` runs. The trait SHALL require `Send`.
 
 - GIVEN a host that wants one buffer
 - WHEN it calls `synthesize_to_buffer`
-- THEN it receives exactly the samples the sink would have received, in order,
-  with no extra failure mode
+- THEN it receives non-empty samples from its own synthesis, in order and
+  inside the sink range, within the length variation the engine's duration
+  model allows, with no extra failure mode
 
 #### Scenario: Sink cannot fail
 

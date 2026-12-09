@@ -53,4 +53,11 @@ mod tests {
         assert_eq!(PROFILE.stress, Stress::Auto);
         assert_eq!(PROFILE.charset, Charset::ModelAlphabet);
     }
+
+    #[test]
+    fn the_splitter_pauses_follow_the_planning_data() {
+        let params = crate::text::SentenceParams::default();
+        assert_eq!(params.sentence_pause_ms, CHUNK.pauses.paragraph_ms);
+        assert_eq!(params.clause_pause_ms, CHUNK.pauses.segment_ms);
+    }
 }
