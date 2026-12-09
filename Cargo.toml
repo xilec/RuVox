@@ -22,3 +22,10 @@ opt-level = 3
 
 [profile.dev]
 incremental = true
+
+# The same codec is hot in dev runs: unoptimized it spends ~15 s encoding 58 s
+# of audio (vs ~0.2 s optimized), and that cost sits inside the engine's
+# `synthesize` stage. A dependency is compiled once, so this does not slow
+# incremental rebuilds of the app.
+[profile.dev.package.opus1]
+opt-level = 3
