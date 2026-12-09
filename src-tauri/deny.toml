@@ -65,6 +65,11 @@ allow = ["GPL-3.0-only"]
 crate = "tts-contract"
 allow = ["GPL-3.0-only"]
 
+# Same policy for the shared engine-contract crate (path dependency).
+[[licenses.exceptions]]
+crate = "tts-engine"
+allow = ["GPL-3.0-only"]
+
 # Same policy for the TeraTTSv2 engine crate (path dependency).
 [[licenses.exceptions]]
 crate = "teratts"
