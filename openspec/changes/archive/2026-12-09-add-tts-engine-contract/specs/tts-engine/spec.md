@@ -1,0 +1,216 @@
+# Spec Delta
+
+## Purpose
+
+The runtime contract shared by every in-process TTS engine: one streaming
+synthesis entry, the runtime types hosts and engines agree on, one typed error
+enum, and a conformance suite that turns the contract guarantees into named
+tests. The crate carries no acoustic code and knows no concrete engine.
+
+## ADDED Requirements
+
+### Requirement: Streaming synthesis contract
+
+Every in-process TTS engine SHALL implement `tts_engine::StreamingEngine`:
+`load(&Path)` (static, verifying and never downloading), `engine_id()`,
+`sample_rate() -> SampleRate`, `voices() -> &[Voice]`,
+`text_profile() -> &'static TextProfile`, and
+`synthesize(&mut self, input: &SynthesisInput, voice: &str, cancel: &CancelToken, sink: &mut dyn FnMut(&[f32])) -> Result<Summary>`.
+
+The contract SHALL be streaming-first: the sink call is the only synthesis
+path, and a buffered result SHALL be the provided `synthesize_to_buffer`
+collector rather than a second synthesis mode. The sink SHALL be a synchronous
+callback that cannot fail; a host that must stop SHALL cancel the token. The
+engine MUST NOT retain the slice after the call and MUST call the sink only
+while `synthesize` runs. The trait SHALL require `Send`.
+
+#### Scenario: One call streams through the sink
+
+- GIVEN a loaded engine and a valid request
+- WHEN `synthesize` runs
+- THEN every chunk is delivered to the sink before the call returns and the
+  call returns a `Summary` with the rate and the emitted sample count
+
+#### Scenario: Collector is the buffered mode
+
+- GIVEN a host that wants one buffer
+- WHEN it calls `synthesize_to_buffer`
+- THEN it receives exactly the samples the sink would have received, in order,
+  with no extra failure mode
+
+#### Scenario: Sink cannot fail
+
+- GIVEN a sink that only records samples
+- WHEN the engine synthesizes
+- THEN the engine has no way to observe a sink error and stops only through the
+  cancel token
+
+### Requirement: Shared runtime types
+
+`tts-engine` SHALL own the runtime types hosts and engines agree on:
+`SampleRate` (a `NonZeroU32` newtype), `Voice { id, language }`, a cloneable
+`CancelToken` over `Arc<AtomicBool>`, `SynthesisInput { text, spans }` and
+`Summary { sample_rate, samples }`.
+
+A zero sample rate SHALL be unrepresentable: construction from `u32` SHALL
+fail. The spans in `SynthesisInput` SHALL be documented as sorted,
+non-overlapping codepoint ranges inside the text; an engine SHALL ignore a kind
+it does not render and SHALL NOT panic on a malformed set. `Summary` SHALL
+carry the sample count and the rate, never a floating-point duration.
+
+#### Scenario: Zero rate is rejected
+
+- GIVEN the value `0`
+- WHEN it is converted into a `SampleRate`
+- THEN the conversion fails and no zero-rate value exists
+
+#### Scenario: Cancel token clones share the flag
+
+- GIVEN a token and its clone
+- WHEN the clone is cancelled
+- THEN both report cancellation
+
+### Requirement: Shared engine error
+
+One `tts_engine::Error` enum SHALL carry the seven variants the in-process
+engines already share: `BundleNotInstalled(PathBuf)`,
+`BundleCorrupt(String)`, `BundleIncompatible { found, expected }`,
+`VoiceUnknown { voice, available }`, `InvalidText(String)`,
+`Synthesis(String)` and `Cancelled`. Engines adopting the trait SHALL re-export
+this enum instead of declaring a local copy. Messages SHALL be
+developer-facing English and SHALL carry the concrete file or tensor.
+
+#### Scenario: Bundle states stay distinguishable
+
+- GIVEN a missing directory, an unparseable manifest and an unsupported format
+  version
+- WHEN each is loaded
+- THEN the three failures are `BundleNotInstalled`, `BundleCorrupt` and
+  `BundleIncompatible` respectively, never one catch-all variant
+
+#### Scenario: Unknown voice carries the catalogue
+
+- GIVEN a voice id the bundle does not list
+- WHEN synthesis validates the request
+- THEN the error names the requested id and the available ids
+
+### Requirement: Synthesis guarantees
+
+The trait documentation and the conformance rules SHALL define the same twelve
+guarantees, each as one named rule:
+
+- **G1 — Output format and rate.** Every sink call carries contiguous mono
+  `f32` samples in `-1.0..=1.0` at a rate fixed for the loaded engine and equal
+  to the bundle manifest rate.
+- **G2 — Completeness and accounting.** The concatenation of all sink calls is
+  the complete audio; `Summary::samples` equals their total length and
+  `Summary::sample_rate == sample_rate()`.
+- **G3 — Engine-owned text processing.** The engine alone decides sentence and
+  chunk boundaries, span rendering, markup and pauses; silence is emitted as
+  zero samples.
+- **G4 — Progressive emission.** A text longer than one internal chunk produces
+  at least three sink calls with the first carrying less than a third of the
+  total samples.
+- **G5 — Cancellation.** The token is polled before the first emit and at least
+  once per emitted chunk; after cancellation no sink call follows, the method
+  returns `Error::Cancelled`, and the instance stays usable.
+- **G6 — Validation before audio.** Unknown voice and empty or unusable text
+  fail with their typed variants and nothing emitted, voice before text.
+- **G7 — Voices.** `voices()` is non-empty, ids are unique, every listed id is
+  accepted and no other id is.
+- **G8 — Input contract.** The text is already normalized for the
+  `text_profile`; spans are sorted non-overlapping ranges; unknown kinds are
+  ignored, never misrendered.
+- **G9 — Sink contract.** The sink is synchronous and cannot fail; the engine
+  never retains the slice and calls it only while `synthesize` runs.
+- **G10 — Threading.** The engine is `Send`; one in-flight call per instance,
+  accessors on `&self`, no thread affinity.
+- **G11 — Bundle integrity.** `load` verifies the manifest and every listed
+  file before opening a session, never downloads or repairs, and reports the
+  three bundle states as distinct variants.
+- **G12 — No panics.** Any UTF-8 text, voice id or span set returns audio or a
+  typed error.
+
+#### Scenario: Long text emits progressively
+
+- GIVEN a text of about ten internal chunks
+- WHEN the engine synthesizes it
+- THEN the sink is called at least three times and the first call carries less
+  than a third of the total samples
+
+#### Scenario: Cancel mid-stream stops before the next chunk
+
+- GIVEN a token cancelled from the sink during the first call
+- WHEN the engine reaches the next internal chunk
+- THEN no further sink call happens and the call returns `Error::Cancelled`
+
+#### Scenario: Validation happens before audio
+
+- GIVEN an empty text and an unknown voice
+- WHEN the request is validated
+- THEN the voice error wins, no sink call happens and nothing is emitted
+
+#### Scenario: Adversarial input never panics
+
+- GIVEN NUL, emoji, combining marks, markup characters, a lone carriage return,
+  a 4 KiB run, overlapping spans and an out-of-range span
+- WHEN each is synthesized
+- THEN the call returns audio or a typed error and never panics
+
+### Requirement: Conformance suite
+
+`tts_engine::conformance` SHALL provide one generic rule per guarantee
+(`g1_output_format_and_rate` … `g12_no_panics`) and a `suite!` macro that
+expands to a module `conformance` with one `#[test]` per rule, loading the
+bundle once per test binary from an environment variable. With the variable
+unset every test SHALL print a skip line and pass.
+
+A failing rule SHALL panic with a self-describing report: the guarantee id, how
+many scenarios failed, and for each failure the scenario name, the observed
+behavior, the expectation and the usual fix. A model-free stub engine SHALL
+fail all twelve rules in the crate's own tests, proving the harness exists
+before an engine implements the trait. The documented host use cases (cold
+load, missing or corrupt bundle, voice discovery, unknown voice, short text,
+long progressive text, paragraph pauses, spans, empty text, cancel before and
+mid-stream, reuse after cancel, sequential calls, `Send`, adversarial UTF-8,
+self-cancelling sink) SHALL stay covered by the scenarios at no less than 80%.
+
+#### Scenario: Macro generates the twelve tests
+
+- GIVEN an engine test file with `tts_engine::conformance::suite!(Engine, "BUNDLE_ENV")`
+- WHEN `cargo test` compiles it
+- THEN the binary contains the twelve named tests and no extra test harness
+  dependency is required
+
+#### Scenario: Unset bundle skips
+
+- GIVEN `BUNDLE_ENV` is unset
+- WHEN a generated test runs
+- THEN it prints a skip line and passes
+
+#### Scenario: Failure names the rule and the fix
+
+- GIVEN an engine that emits nothing
+- WHEN G4 runs
+- THEN the panic report starts with `[G4] progressive emission` and carries the
+  observed call count, the expected shape and the hint to emit decoded chunks
+
+### Requirement: Span annotations in the shared contract
+
+`Span` and `SpanKind` SHALL live in `tts-contract` as plain data with no
+dependency on the normalization crate. `tts-normalize` SHALL re-export them at
+`pipeline::{Span, SpanKind}` so existing hosts and tests compile unchanged.
+
+#### Scenario: Pipeline path is unchanged
+
+- GIVEN the pipeline exports used by the application and the golden tests
+- WHEN the span types move
+- THEN `tts_normalize::pipeline::Span` and `tts_normalize::pipeline::SpanKind`
+  remain the same types and every caller compiles without edits
+
+#### Scenario: Contract stays data-only
+
+- GIVEN the `tts-contract` crate
+- WHEN it is built
+- THEN it has no dependency on `tts-normalize`, an engine, ONNX Runtime or a
+  model bundle

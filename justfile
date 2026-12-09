@@ -14,7 +14,7 @@ dev:
     pnpm tauri dev
 
 # Run all tests (Rust + TS + Python)
-test: test-rust test-silero-native test-contract test-normalize test-teratts test-gigaedge test-ts test-python
+test: test-rust test-silero-native test-contract test-engine test-normalize test-teratts test-gigaedge test-ts test-python
 
 # Rust tests (incl. golden pipeline fixtures)
 test-rust:
@@ -23,6 +23,10 @@ test-rust:
 # Shared text contract (profiles + chunker)
 test-contract:
     cargo test --manifest-path tts-contract/Cargo.toml
+
+# Shared engine contract: the streaming trait, shared types and the conformance suite
+test-engine:
+    cargo test --manifest-path tts-engine/Cargo.toml
 
 # Text normalization: pipeline, user dictionary, per-engine profiles
 test-normalize:

@@ -35,6 +35,7 @@ jobs:
               - 'teratts/**'
               - 'gigaedge/**'
               - 'tts-contract/**'
+              - 'tts-engine/**'
               - 'tts-normalize/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -282,6 +283,7 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml --all-features
       - run: cargo test --manifest-path silero-native/Cargo.toml
       - run: cargo test --manifest-path tts-contract/Cargo.toml
+      - run: cargo test --manifest-path tts-engine/Cargo.toml
       - run: cargo test --manifest-path tts-normalize/Cargo.toml
       - run: cargo test --manifest-path teratts/Cargo.toml
       - run: cargo test --manifest-path gigaedge/Cargo.toml

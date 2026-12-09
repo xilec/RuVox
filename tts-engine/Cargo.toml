@@ -1,0 +1,17 @@
+[package]
+name = "tts-engine"
+version = "0.1.0"
+description = "Runtime contract for in-process TTS engines: the streaming synthesis trait, shared types and the conformance suite"
+authors = []
+license = "GPL-3.0-only"
+repository = "https://github.com/xilec/RuVox"
+edition = "2024"
+rust-version = "1.85"
+
+# Data-only dependencies on purpose: this crate sits below every engine, so it
+# must not pull ONNX Runtime, a model bundle or the normalization pipeline.
+# `tts-contract` supplies the span annotations and the text profile; `thiserror`
+# supplies the error messages.
+[dependencies]
+thiserror = "2"
+tts-contract = { path = "../tts-contract" }

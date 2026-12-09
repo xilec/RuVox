@@ -61,6 +61,7 @@ nix develop -c pnpm tauri dev
 ├── teratts/                # TeraTTSv2 engine (ONNX Runtime, 44.1 kHz) + bundle exporter
 ├── gigaedge/               # GigaEdge TTS engine (ONNX Runtime, 24 kHz) + bundle exporter
 ├── tts-contract/           # Shared text contract: profile types + chunker (data only)
+├── tts-engine/             # Shared engine contract: StreamingEngine trait, runtime types, conformance
 ├── tts-normalize/          # Normalization pipeline, user dictionary, per-engine profiles
 ├── Cargo.toml              # Cargo workspace root: app + engine/text crates, one lockfile
 ├── docs/                   # Documentation (this directory)
@@ -84,6 +85,7 @@ nix build .#ruvox && ./result/bin/ruvox     # production binary
 ```bash
 nix develop -c cargo test --manifest-path src-tauri/Cargo.toml                  # all Rust tests
 nix develop -c cargo test --manifest-path tts-contract/Cargo.toml               # shared contract crate
+nix develop -c cargo test --manifest-path tts-engine/Cargo.toml                 # engine contract crate (conformance harness)
 nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml              # normalization pipeline + dictionary
 nix develop -c cargo test --manifest-path teratts/Cargo.toml                   # TeraTTSv2 engine (bundle-gated tests skip without TERATTS_BUNDLE)
 nix develop -c cargo test --manifest-path gigaedge/Cargo.toml                  # GigaEdge engine (bundle-gated tests skip without GIGAEDGE_BUNDLE)

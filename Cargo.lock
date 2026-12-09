@@ -5832,6 +5832,14 @@ name = "tts-contract"
 version = "0.1.0"
 
 [[package]]
+name = "tts-engine"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.18",
+ "tts-contract",
+]
+
+[[package]]
 name = "tts-normalize"
 version = "0.1.0"
 dependencies = [
