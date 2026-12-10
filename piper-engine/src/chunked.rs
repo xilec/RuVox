@@ -497,13 +497,14 @@ mod tests {
     #[test]
     fn progress_reports_every_chunk() {
         let cancelled = || false;
-        let text = "Первое предложение. Второе предложение. Третье предложение.";
+        // The public entry point reads the profile's chunk bound, so the text
+        // has to exceed it to produce several chunks.
+        let text = "Первое предложение. Второе предложение. ".repeat(40);
         let mut fake = FakeSynth::new();
         let mut collected = Collected::default();
         let mut events = Vec::new();
-        synthesize_chunked_with_limit_and_progress(
-            text,
-            25,
+        synthesize_chunked_with_progress(
+            &text,
             rate(),
             &cancelled,
             fake.closure(),
@@ -524,14 +525,14 @@ mod tests {
     #[test]
     fn a_failed_run_does_not_report_completion() {
         let cancelled = || false;
-        let text = "Первое предложение. Второе предложение. Третье предложение.";
+        // Long enough for several chunks through the public profile bound.
+        let text = "Первое предложение. Второе предложение. ".repeat(40);
         let mut fake = FakeSynth::new();
         fake.fail_on_chunk = Some(1);
         let mut collected = Collected::default();
         let mut events = Vec::new();
-        let err = synthesize_chunked_with_limit_and_progress(
-            text,
-            25,
+        let err = synthesize_chunked_with_progress(
+            &text,
             rate(),
             &cancelled,
             fake.closure(),
