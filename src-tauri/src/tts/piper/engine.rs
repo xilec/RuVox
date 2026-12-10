@@ -25,7 +25,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use piper_engine::PiperEngine as VoiceEngine;
 use piper_engine::catalog;
-use piper_engine::chunked::{ChunkedTimeline, synthesize_chunked};
+use piper_engine::chunked::{ChunkedTimeline, synthesize_chunked_with_progress};
 use piper_engine::manifest::Manifest;
 use piper_engine::profile::CHUNK;
 use serde_json::json;
@@ -36,7 +36,9 @@ use tts_engine::Error as EngineError;
 use super::timestamps::estimate_timestamps_chunked;
 use crate::tts::engine::{EngineKind, TtsEngine};
 use crate::tts::supervisor::Emitter;
-use crate::tts::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError};
+use crate::tts::{
+    CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
+};
 
 type LoadedSlot = Arc<RwLock<Option<LoadedVoice>>>;
 
@@ -161,6 +163,136 @@ impl PiperEngine {
         Ok(LoadedHandle {
             engine,
             sample_rate,
+        })
+    }
+
+    /// Shared synthesis path for the plain and span-aware entry points. The
+    /// progress callback reports finished chunks to the queue card; a caller
+    /// with no card passes [`ProgressSink::silent`].
+    async fn run_synthesis(
+        &self,
+        text: String,
+        voice: String,
+        out_wav: String,
+        char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
+    ) -> Result<SynthesizeOutput, TtsError> {
+        let handle = self.ensure_loaded(&voice).await?;
+        let engine = Arc::clone(&handle.engine);
+        let sample_rate = handle.sample_rate;
+        let text_for_blocking = text.clone();
+
+        // A fresh flag per synthesis: a cancel racing a new synthesize can
+        // never leak into it (no shared state to reset). The guard covers the
+        // async side: if this task is aborted while its blocking loop still
+        // waits for the model mutex, the guard drop sets the flag and the
+        // orphaned loop stops before its first chunk.
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_slot = Arc::clone(&self.cancel_current);
+        let _cancel_guard = CancelFlagGuard(Arc::clone(&cancelled));
+
+        let out_path = PathBuf::from(&out_wav);
+        if let Some(parent) = out_path.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(TtsError::Ipc)?;
+        }
+
+        // Samples stream straight into the WAV as each chunk is synthesized —
+        // accumulating the full text's samples would make RSS grow linearly
+        // with input length (manual-pass finding on #155).
+        let out_wav_for_write = out_wav.clone();
+        let progress_for_blocking = progress.clone();
+        let timeline = tokio::task::spawn_blocking(move || -> Result<ChunkedTimeline, TtsError> {
+            let cancel_flag = Arc::clone(&cancelled);
+            *cancel_slot.lock() = Some(Arc::clone(&cancel_flag));
+            let mut writer = hound::WavWriter::create(&out_wav_for_write, wav_spec(sample_rate))
+                .map_err(map_hound_err)?;
+            let probe = || cancelled.load(Ordering::Relaxed);
+            // A disk error must not masquerade as an inference failure: the
+            // driver's error type is the engine error, so the sink stashes the
+            // real `TtsError::Ipc` here and aborts the driver with a marker.
+            let mut wav_failure: Option<TtsError> = None;
+            let chunk_limit = CHUNK
+                .char_limit()
+                .expect("the Piper profile declares a codepoint chunk limit");
+            let result = synthesize_chunked_with_progress(
+                &text_for_blocking,
+                chunk_limit,
+                &probe,
+                |chunk, pause_before| {
+                    if pause_before > 0.0 {
+                        let silence = (pause_before * f64::from(sample_rate)).round() as usize;
+                        for _ in 0..silence {
+                            writer
+                                .write_sample(0.0f32)
+                                .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
+                        }
+                    }
+                    let samples = engine.synthesize_chunk(chunk)?;
+                    for &sample in &samples {
+                        writer
+                            .write_sample(sample.clamp(-1.0, 1.0))
+                            .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
+                    }
+                    Ok(samples.len() as f64 / f64::from(sample_rate))
+                },
+                &mut |done, total| {
+                    progress_for_blocking.report(SynthesisStage::Synthesizing, done, total);
+                },
+            )
+            .map_err(map_synthesis_error);
+            // Unregister only if we still own the slot — a successor may
+            // have installed its own flag after we released the model
+            // mutex, and kill_current must never aim at a stale flag.
+            if cancel_slot
+                .lock()
+                .as_ref()
+                .is_some_and(|f| Arc::ptr_eq(f, &cancel_flag))
+            {
+                *cancel_slot.lock() = None;
+            }
+            match result {
+                Ok(timeline) => {
+                    writer.finalize().map_err(map_hound_err)?;
+                    Ok(timeline)
+                }
+                // Leave no partial WAV behind: a failed or cancelled
+                // synthesis produces no audio at the output path. The
+                // writer is dropped without `finalize`, so the stub file
+                // it already created must be removed explicitly.
+                Err(e) => {
+                    // A stashed disk error wins: the driver's marker only says
+                    // that the sink stopped.
+                    let error = wav_failure.unwrap_or(e);
+                    drop(writer);
+                    if let Err(remove_err) = std::fs::remove_file(&out_wav_for_write)
+                        && remove_err.kind() != std::io::ErrorKind::NotFound
+                    {
+                        warn!(
+                            target: "tts::piper",
+                            "failed to remove partial WAV {}: {remove_err}",
+                            out_wav_for_write
+                        );
+                    }
+                    Err(error)
+                }
+            }
+        })
+        .await
+        .map_err(|e| TtsError::Ttsd {
+            code: "piper_synthesis_panic".to_string(),
+            message: format!("synthesis task panicked: {e}"),
+        })??;
+
+        let duration_sec = timeline.total_duration_sec();
+        let timestamps =
+            estimate_timestamps_chunked(&text, &timeline.chunk_durations, char_mapping.as_deref());
+
+        Ok(SynthesizeOutput {
+            timestamps,
+            duration_sec,
+            ..Default::default()
         })
     }
 }
@@ -310,119 +442,22 @@ impl TtsEngine for PiperEngine {
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
     ) -> Result<SynthesizeOutput, TtsError> {
-        let handle = self.ensure_loaded(&voice).await?;
-        let engine = Arc::clone(&handle.engine);
-        let sample_rate = handle.sample_rate;
-        let text_for_blocking = text.clone();
+        self.run_synthesis(text, voice, out_wav, char_mapping, ProgressSink::silent())
+            .await
+    }
 
-        // A fresh flag per synthesis: a cancel racing a new synthesize can
-        // never leak into it (no shared state to reset). The guard covers the
-        // async side: if this task is aborted while its blocking loop still
-        // waits for the model mutex, the guard drop sets the flag and the
-        // orphaned loop stops before its first chunk.
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let cancel_slot = Arc::clone(&self.cancel_current);
-        let _cancel_guard = CancelFlagGuard(Arc::clone(&cancelled));
-
-        let out_path = PathBuf::from(&out_wav);
-        if let Some(parent) = out_path.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(TtsError::Ipc)?;
-        }
-
-        // Samples stream straight into the WAV as each chunk is synthesized —
-        // accumulating the full text's samples would make RSS grow linearly
-        // with input length (manual-pass finding on #155).
-        let out_wav_for_write = out_wav.clone();
-        let timeline = tokio::task::spawn_blocking(move || -> Result<ChunkedTimeline, TtsError> {
-            let cancel_flag = Arc::clone(&cancelled);
-            *cancel_slot.lock() = Some(Arc::clone(&cancel_flag));
-            let mut writer = hound::WavWriter::create(&out_wav_for_write, wav_spec(sample_rate))
-                .map_err(map_hound_err)?;
-            let probe = || cancelled.load(Ordering::Relaxed);
-            // A disk error must not masquerade as an inference failure: the
-            // driver's error type is the engine error, so the sink stashes the
-            // real `TtsError::Ipc` here and aborts the driver with a marker.
-            let mut wav_failure: Option<TtsError> = None;
-            let chunk_limit = CHUNK
-                .char_limit()
-                .expect("the Piper profile declares a codepoint chunk limit");
-            let result = synthesize_chunked(
-                &text_for_blocking,
-                chunk_limit,
-                &probe,
-                |chunk, pause_before| {
-                    if pause_before > 0.0 {
-                        let silence = (pause_before * f64::from(sample_rate)).round() as usize;
-                        for _ in 0..silence {
-                            writer
-                                .write_sample(0.0f32)
-                                .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
-                        }
-                    }
-                    let samples = engine.synthesize_chunk(chunk)?;
-                    for &sample in &samples {
-                        writer
-                            .write_sample(sample.clamp(-1.0, 1.0))
-                            .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
-                    }
-                    Ok(samples.len() as f64 / f64::from(sample_rate))
-                },
-            )
-            .map_err(map_synthesis_error);
-            // Unregister only if we still own the slot — a successor may
-            // have installed its own flag after we released the model
-            // mutex, and kill_current must never aim at a stale flag.
-            if cancel_slot
-                .lock()
-                .as_ref()
-                .is_some_and(|f| Arc::ptr_eq(f, &cancel_flag))
-            {
-                *cancel_slot.lock() = None;
-            }
-            match result {
-                Ok(timeline) => {
-                    writer.finalize().map_err(map_hound_err)?;
-                    Ok(timeline)
-                }
-                // Leave no partial WAV behind: a failed or cancelled
-                // synthesis produces no audio at the output path. The
-                // writer is dropped without `finalize`, so the stub file
-                // it already created must be removed explicitly.
-                Err(e) => {
-                    // A stashed disk error wins: the driver's marker only says
-                    // that the sink stopped.
-                    let error = wav_failure.unwrap_or(e);
-                    drop(writer);
-                    if let Err(remove_err) = std::fs::remove_file(&out_wav_for_write)
-                        && remove_err.kind() != std::io::ErrorKind::NotFound
-                    {
-                        warn!(
-                            target: "tts::piper",
-                            "failed to remove partial WAV {}: {remove_err}",
-                            out_wav_for_write
-                        );
-                    }
-                    Err(error)
-                }
-            }
-        })
-        .await
-        .map_err(|e| TtsError::Ttsd {
-            code: "piper_synthesis_panic".to_string(),
-            message: format!("synthesis task panicked: {e}"),
-        })??;
-
-        let duration_sec = timeline.total_duration_sec();
-        let timestamps =
-            estimate_timestamps_chunked(&text, &timeline.chunk_durations, char_mapping.as_deref());
-
-        Ok(SynthesizeOutput {
-            timestamps,
-            duration_sec,
-            ..Default::default()
-        })
+    async fn synthesize_spans(
+        &self,
+        text: String,
+        _spans: Vec<crate::pipeline::Span>,
+        voice: String,
+        _sample_rate: u32, // Piper output is fixed by the voice; mpv handles SR mismatch.
+        out_wav: String,
+        char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
+    ) -> Result<SynthesizeOutput, TtsError> {
+        self.run_synthesis(text, voice, out_wav, char_mapping, progress)
+            .await
     }
 
     /// Piper runs in-process, so "killing" the current work means asking the

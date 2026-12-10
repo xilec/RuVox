@@ -58,12 +58,25 @@ pub fn synthesize_chunked(
     text: &str,
     limit: usize,
     cancelled: &dyn Fn() -> bool,
+    synth: impl FnMut(&str, f64) -> Result<f64, Error>,
+) -> Result<ChunkedTimeline, Error> {
+    synthesize_chunked_with_progress(text, limit, cancelled, synth, &mut |_, _| {})
+}
+
+/// Like [`synthesize_chunked`], reporting `(done, total)` chunks so the host
+/// can estimate the remaining time of a long text.
+pub fn synthesize_chunked_with_progress(
+    text: &str,
+    limit: usize,
+    cancelled: &dyn Fn() -> bool,
     mut synth: impl FnMut(&str, f64) -> Result<f64, Error>,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<ChunkedTimeline, Error> {
     let mut out = ChunkedTimeline::default();
     let mut prev_content_end: Option<usize> = None;
     let chunks = split_with_limit(text, limit);
     let total_chunks = chunks.len();
+    progress(0, total_chunks as u64);
     for (chunk_index, (chunk_text, chunk_start)) in chunks.into_iter().enumerate() {
         if cancelled() {
             warn!(
@@ -87,6 +100,7 @@ pub fn synthesize_chunked(
             last.2 += pause;
         }
         let duration_sec = synth(&chunk_text, pause)?;
+        progress((chunk_index + 1) as u64, total_chunks as u64);
         let norm_end = chunk_start + chunk_text.chars().count();
         out.chunk_durations
             .push((chunk_start, norm_end, duration_sec));
@@ -177,6 +191,30 @@ mod tests {
     }
 
     #[test]
+    fn progress_reports_every_chunk() {
+        let cancelled = || false;
+        let text = "Первое предложение. Второе предложение. Третье предложение.";
+        let mut fake = FakeSynth::new();
+        let mut events = Vec::new();
+        synthesize_chunked_with_progress(
+            text,
+            25,
+            &cancelled,
+            fake.closure(),
+            &mut |done, total| events.push((done, total)),
+        )
+        .expect("ok");
+
+        let total = events
+            .first()
+            .expect("progress must start before the first chunk")
+            .1;
+        assert!(total > 1, "the text must be chunked: {events:?}");
+        let expected: Vec<(u64, u64)> = (0..=total).map(|done| (done, total)).collect();
+        assert_eq!(events, expected, "every chunk must report exactly once");
+    }
+
+    #[test]
     fn paragraph_break_gets_a_pause_folded_into_the_previous_chunk() {
         let cancelled = || false;
         let text = "Первая часть.\n\nВторая часть.";
@@ -243,9 +281,22 @@ mod tests {
         let text = "Первое предложение. Второе предложение. Третье предложение.";
         let mut fake = FakeSynth::new();
         fake.fail_on_chunk = Some(1);
-        let err = synthesize_chunked(text, 25, &cancelled, fake.closure()).unwrap_err();
+        let mut events = Vec::new();
+        let err = synthesize_chunked_with_progress(
+            text,
+            25,
+            &cancelled,
+            fake.closure(),
+            &mut |done, total| events.push((done, total)),
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::Synthesis(_)), "got {err:?}");
         assert_eq!(fake.calls.len(), 2, "failed chunk aborts the loop");
+        let total = events.first().expect("the plan must be reported").1;
+        assert!(
+            events.last().is_some_and(|(done, _)| *done < total),
+            "a failed run must not report completion: {events:?}"
+        );
     }
 
     #[test]
