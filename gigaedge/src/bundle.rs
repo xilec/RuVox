@@ -6,13 +6,12 @@
 //! instead of a protobuf or ONNX Runtime crash. The downloader and the
 //! availability probe reuse the same parser; the probe checks sizes only.
 
-use std::fmt::Write;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+use tts_engine::manifest::{ListedFile, check_format_version, sha256_file, verify_files};
 
 use crate::error::{Error, Result};
 
@@ -72,12 +71,7 @@ impl Manifest {
             .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
         let manifest: Self = serde_json::from_slice(&bytes)
             .map_err(|e| Error::BundleCorrupt(format!("{}: {e}", path.display())))?;
-        if manifest.format_version != FORMAT_VERSION {
-            return Err(Error::BundleIncompatible {
-                found: manifest.format_version,
-                expected: FORMAT_VERSION,
-            });
-        }
+        check_format_version(manifest.format_version, FORMAT_VERSION)?;
         Ok(manifest)
     }
 
@@ -139,40 +133,13 @@ impl Bundle {
 
     /// Verify every manifest entry: size first, then the checksum.
     fn verify(&self) -> Result<()> {
-        for file in &self.manifest.files {
-            let path = self.dir.join(&file.path);
-            let meta = fs::metadata(&path)
-                .map_err(|e| Error::BundleCorrupt(format!("missing {}: {e}", file.path)))?;
-            if meta.len() != file.size {
-                return Err(Error::BundleCorrupt(format!(
-                    "{}: size {} != manifest {}",
-                    file.path,
-                    meta.len(),
-                    file.size
-                )));
-            }
-            let mut hasher = Sha256::new();
-            let mut handle = fs::File::open(&path)
-                .map_err(|e| Error::BundleCorrupt(format!("cannot open {}: {e}", file.path)))?;
-            let mut buf = [0u8; 64 * 1024];
-            loop {
-                let read = handle
-                    .read(&mut buf)
-                    .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", file.path)))?;
-                if read == 0 {
-                    break;
-                }
-                hasher.update(&buf[..read]);
-            }
-            let digest = hex(&hasher.finalize());
-            if digest != file.sha256 {
-                return Err(Error::BundleCorrupt(format!(
-                    "{}: sha256 {digest} != manifest {}",
-                    file.path, file.sha256
-                )));
-            }
-        }
-        Ok(())
+        let listed: Vec<ListedFile> = self
+            .manifest
+            .files
+            .iter()
+            .map(|file| ListedFile::new(file.path.as_str(), file.size, file.sha256.as_str()))
+            .collect();
+        verify_files(&self.dir, &listed)
     }
 
     pub fn dir(&self) -> &Path {
@@ -195,35 +162,20 @@ impl Bundle {
     }
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
-    let mut hasher = Sha256::new();
-    let mut handle = fs::File::open(path)
-        .map_err(|e| Error::BundleCorrupt(format!("cannot open {}: {e}", path.display())))?;
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let read = handle
-            .read(&mut buf)
-            .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buf[..read]);
-    }
-    Ok(hex(&hasher.finalize()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
     use std::fs;
+
+    fn hex(bytes: &[u8]) -> String {
+        use std::fmt::Write;
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            let _ = write!(out, "{byte:02x}");
+        }
+        out
+    }
 
     fn write_bundle(dir: &Path, contents: &[(&str, &[u8])]) -> Manifest {
         let mut files = Vec::new();
@@ -345,5 +297,20 @@ mod tests {
         manifest.check_sizes(tmp.path()).unwrap();
         fs::write(tmp.path().join("models/decoder.onnx"), b"broken").unwrap();
         assert!(manifest.check_sizes(tmp.path()).is_err());
+    }
+    #[test]
+    fn malformed_sha256_is_rejected_and_hex_case_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut manifest = write_bundle(tmp.path(), &[("models/decoder.onnx", b"decoder")]);
+        write_manifest(tmp.path(), &manifest);
+        Bundle::load(tmp.path()).expect("bundle loads");
+        manifest.files[0].sha256 = manifest.files[0].sha256.to_uppercase();
+        write_manifest(tmp.path(), &manifest);
+        Bundle::load(tmp.path()).expect("hex case is ignored");
+        manifest.files[0].sha256 = "not-a-hash".to_string();
+        write_manifest(tmp.path(), &manifest);
+        let error = Bundle::load(tmp.path()).unwrap_err();
+        assert!(matches!(error, Error::BundleCorrupt(_)), "{error:?}");
+        assert!(error.to_string().contains("malformed sha256"), "{error}");
     }
 }

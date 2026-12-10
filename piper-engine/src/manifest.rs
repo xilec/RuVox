@@ -2,23 +2,25 @@
 //!
 //! The shared contract (G11) requires `load` to verify the manifest and every
 //! listed file before opening a session, and to report a missing, corrupt or
-//! incompatible bundle as distinct errors. A Piper voice arrives as two
-//! downloaded files, so the manifest is written next to them when the
-//! downloader finishes ([`Manifest::build`] + [`Manifest::write`]) and
-//! backfilled for installs that predate the format.
+//! incompatible bundle as distinct errors. The version gate and the per-file
+//! verification are the shared `tts_engine::manifest` rule; this module owns
+//! the Piper schema. A Piper voice arrives as two downloaded files, so the
+//! manifest is written next to them when the downloader finishes
+//! ([`Manifest::build`] + [`Manifest::write`]) and backfilled for installs that
+//! predate the format.
 //!
 //! The format version is read before the rest of the manifest: a manifest from
 //! a newer exporter may carry fields this crate cannot parse, and "the layout
 //! changed" is a different repair than "the JSON is broken".
 
-use std::fs::File;
-use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use tts_engine::Error;
+use tts_engine::manifest::{
+    ListedFile, check_format_version, sha256_file, verify_files, write_atomic,
+};
 
 /// Bundle layout version this crate reads.
 pub const FORMAT_VERSION: u32 = 1;
@@ -98,12 +100,7 @@ impl Manifest {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
         let header: ManifestHeader = serde_json::from_slice(bytes)
             .map_err(|e| Error::BundleCorrupt(format!("malformed manifest.json: {e}")))?;
-        if header.format_version != FORMAT_VERSION {
-            return Err(Error::BundleIncompatible {
-                found: header.format_version,
-                expected: FORMAT_VERSION,
-            });
-        }
+        check_format_version(header.format_version, FORMAT_VERSION)?;
         let manifest: Self = serde_json::from_slice(bytes)
             .map_err(|e| Error::BundleCorrupt(format!("malformed manifest.json: {e}")))?;
         if manifest.files.is_empty() {
@@ -137,28 +134,12 @@ impl Manifest {
 
     /// Verify every listed file against its recorded size and sha256.
     pub fn verify(&self, bundle_dir: &Path) -> Result<(), Error> {
-        for entry in &self.files {
-            let path = bundle_dir.join(&entry.path);
-            let metadata = std::fs::metadata(&path).map_err(|e| {
-                Error::BundleCorrupt(format!("cannot stat {}: {e}", path.display()))
-            })?;
-            if metadata.len() != entry.size {
-                return Err(Error::BundleCorrupt(format!(
-                    "size mismatch for {}: expected {}, got {}",
-                    entry.path,
-                    entry.size,
-                    metadata.len()
-                )));
-            }
-            let actual = sha256_file(&path)?;
-            if !actual.eq_ignore_ascii_case(&entry.sha256) {
-                return Err(Error::BundleCorrupt(format!(
-                    "sha256 mismatch for {}",
-                    entry.path
-                )));
-            }
-        }
-        Ok(())
+        let listed: Vec<ListedFile> = self
+            .files
+            .iter()
+            .map(|file| ListedFile::new(file.path.as_str(), file.size, file.sha256.as_str()))
+            .collect();
+        verify_files(bundle_dir, &listed)
     }
 
     /// Write the manifest into `bundle_dir`, atomically.
@@ -167,43 +148,10 @@ impl Manifest {
     /// crashed download never leaves a manifest describing files that are not
     /// there.
     pub fn write(&self, bundle_dir: &Path) -> Result<(), Error> {
-        let path = Self::path_in(bundle_dir);
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|e| Error::BundleCorrupt(format!("cannot encode manifest.json: {e}")))?;
-        // The backfill can race with a concurrent load (warmup plus a user
-        // action on the first run after an upgrade), so the partial file
-        // carries a unique suffix: the loser's rename then overwrites the
-        // winner's manifest instead of failing on a vanished temp file.
-        static WRITE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let seq = WRITE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let partial = path.with_extension(format!("json.partial.{}.{seq}", std::process::id()));
-        std::fs::write(&partial, &bytes).map_err(|e| {
-            Error::BundleCorrupt(format!("cannot write {}: {e}", partial.display()))
-        })?;
-        std::fs::rename(&partial, &path).map_err(|e| {
-            let _ = std::fs::remove_file(&partial);
-            Error::BundleCorrupt(format!("cannot rename {}: {e}", partial.display()))
-        })
+        write_atomic(&Self::path_in(bundle_dir), &bytes)
     }
-}
-
-/// Lowercase hex sha256 of one file.
-pub fn sha256_file(path: &Path) -> Result<String, Error> {
-    let file = File::open(path)
-        .map_err(|e| Error::BundleCorrupt(format!("cannot open {}: {e}", path.display())))?;
-    let mut reader = BufReader::with_capacity(1 << 20, file);
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 1 << 20];
-    loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
 }
 
 #[cfg(test)]
@@ -315,5 +263,18 @@ mod tests {
             .expect("one manifest survives")
             .verify(dir.path())
             .expect("verifies");
+    }
+    #[test]
+    fn malformed_sha256_is_rejected_and_hex_case_is_ignored() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("voice.onnx"), b"model bytes").expect("write model");
+        let mut manifest =
+            Manifest::build("ruslan", dir.path(), &["voice.onnx".to_string()]).expect("build");
+        manifest.files[0].sha256 = manifest.files[0].sha256.to_uppercase();
+        manifest.verify(dir.path()).expect("hex case is ignored");
+        manifest.files[0].sha256 = "not-a-hash".to_string();
+        let error = manifest.verify(dir.path()).unwrap_err();
+        assert!(matches!(error, Error::BundleCorrupt(_)), "{error:?}");
+        assert!(error.to_string().contains("malformed sha256"), "{error}");
     }
 }

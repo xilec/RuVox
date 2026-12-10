@@ -3,15 +3,17 @@
 //! The manifest is the root of trust for everything else: the loader verifies
 //! every listed file (size, then sha256) before any ONNX session is opened, so
 //! a truncated download or a partially copied bundle fails with a typed error
-//! instead of a protobuf or ONNX Runtime crash. The downloader and the
-//! availability probe reuse the same parser; the probe checks sizes only.
+//! instead of a protobuf or ONNX Runtime crash. The verification itself is the
+//! shared `tts_engine::manifest` rule; this module owns the teratts schema. The
+//! downloader and the availability probe reuse the same parser; the probe
+//! checks sizes only.
 
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+use tts_engine::manifest::{ListedFile, check_format_version, sha256_file, verify_files};
 
 use crate::error::{Error, Result};
 
@@ -70,12 +72,7 @@ impl Manifest {
             .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
         let manifest: Self = serde_json::from_slice(&bytes)
             .map_err(|e| Error::BundleCorrupt(format!("{}: {e}", path.display())))?;
-        if manifest.format_version != FORMAT_VERSION {
-            return Err(Error::BundleIncompatible {
-                found: manifest.format_version,
-                expected: FORMAT_VERSION,
-            });
-        }
+        check_format_version(manifest.format_version, FORMAT_VERSION)?;
         Ok(manifest)
     }
 
@@ -140,33 +137,13 @@ impl Bundle {
 
     /// Verify every file's size and checksum.
     pub fn verify(&self) -> Result<()> {
-        for file in &self.manifest.files {
-            let path = self.dir.join(&file.path);
-            let meta = fs::metadata(&path)
-                .map_err(|e| Error::BundleCorrupt(format!("missing {}: {e}", file.path)))?;
-            if meta.len() != file.size {
-                return Err(Error::BundleCorrupt(format!(
-                    "{}: size {} != manifest {}",
-                    file.path,
-                    meta.len(),
-                    file.size
-                )));
-            }
-            if file.sha256.len() != 64 || !file.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(Error::BundleCorrupt(format!(
-                    "{}: malformed sha256 in manifest",
-                    file.path
-                )));
-            }
-            let actual = sha256_file(&path)?;
-            if actual != file.sha256.to_ascii_lowercase() {
-                return Err(Error::BundleCorrupt(format!(
-                    "{}: sha256 {} != manifest {}",
-                    file.path, actual, file.sha256
-                )));
-            }
-        }
-        Ok(())
+        let listed: Vec<ListedFile> = self
+            .manifest
+            .files
+            .iter()
+            .map(|file| ListedFile::new(file.path.as_str(), file.size, file.sha256.as_str()))
+            .collect();
+        verify_files(&self.dir, &listed)
     }
 
     /// Bundle root.
@@ -212,27 +189,10 @@ impl Bundle {
     }
 }
 
-/// Streaming sha256 of a file, lowercase hex.
-pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = fs::File::open(path)
-        .map_err(|e| Error::BundleCorrupt(format!("cannot open {}: {e}", path.display())))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 1 << 20];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
 
     fn write_bundle(dir: &Path, content: &[u8]) -> Manifest {
         fs::create_dir_all(dir.join("models")).unwrap();
