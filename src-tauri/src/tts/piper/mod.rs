@@ -1,13 +1,21 @@
-//! Piper TTS engine — in-process ONNX inference via the `piper-rs` crate.
+//! Piper TTS — the application adapter over the `piper-engine` crate.
 //!
-//! See `tmp/issue_42_piper_plan.md` and `tmp/piper_rs_spike/findings.md` for
-//! the design rationale (native runtime, no Python sidecar, voices on demand).
+//! The crate owns the voice catalogue, the text profile and chunk bound, the
+//! voice bundle manifest, the chunked synthesis driver and the streaming
+//! contract. This module keeps the application's side: the [`TtsEngine`]
+//! adapter (WAV streaming, word timestamps, events, cancellation) and the
+//! on-demand voice downloader.
+//!
+//! [`TtsEngine`]: crate::tts::engine::TtsEngine
 
-pub mod catalog;
-pub mod chunked;
 pub mod download;
 pub mod engine;
-pub mod profile;
 pub mod timestamps;
+
+/// The voice catalogue is the crate's; re-exported so the application keeps
+/// one import path for it.
+pub use piper_engine::catalog;
+/// The text contract and chunk plan are the crate's.
+pub use piper_engine::profile;
 
 pub use engine::PiperEngine;

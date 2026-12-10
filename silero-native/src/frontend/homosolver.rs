@@ -15,7 +15,7 @@ use tracing::{debug, instrument};
 
 use super::HomosolverConfig;
 use super::bert::BertTokenizer;
-use crate::error::{EngineError, Result};
+use crate::error::{Error, OrtResultExt, Result};
 
 /// Char classes of the upstream word pattern `[а-яё+]+` (IGNORECASE).
 fn is_pattern_char(c: char) -> bool {
@@ -79,9 +79,9 @@ impl HomoSolver {
             config,
         )?;
         let homodict_text = std::fs::read_to_string(bundle_dir.join("homodict.json"))
-            .map_err(|e| EngineError::Bundle(format!("cannot read homodict.json: {e}")))?;
+            .map_err(|e| Error::BundleCorrupt(format!("cannot read homodict.json: {e}")))?;
         let homodict: HashMap<String, Vec<String>> = serde_json::from_str(&homodict_text)
-            .map_err(|e| EngineError::Bundle(format!("malformed homodict.json: {e}")))?;
+            .map_err(|e| Error::BundleCorrupt(format!("malformed homodict.json: {e}")))?;
         Ok(Self {
             tokenizer,
             homodict,
@@ -143,7 +143,7 @@ impl HomoSolver {
                     homo_end,
                 }),
                 _ => {
-                    return Err(EngineError::Synthesis(format!(
+                    return Err(Error::Synthesis(format!(
                         "homosolver tokenizer dropped HOMO markers for word {word:?}"
                     )));
                 }
@@ -165,16 +165,16 @@ impl HomoSolver {
             ends.push(homo.homo_end as i64);
         }
 
-        let ids_t = Tensor::<i64>::from_array((vec![batch, max_len], input_ids))?;
-        let starts_t = Tensor::<i64>::from_array((vec![batch], starts))?;
-        let ends_t = Tensor::<i64>::from_array((vec![batch], ends))?;
+        let ids_t = Tensor::<i64>::from_array((vec![batch, max_len], input_ids)).ort()?;
+        let starts_t = Tensor::<i64>::from_array((vec![batch], starts)).ort()?;
+        let ends_t = Tensor::<i64>::from_array((vec![batch], ends)).ort()?;
         let mut session = crate::lock_session(&self.session);
         let outputs = session.run(
             ort::inputs!["input_ids" => ids_t, "homo_start_ids" => starts_t, "homo_end_ids" => ends_t],
-        )?;
-        let (logits_shape, logits) = outputs["logits"].try_extract_tensor::<f32>()?;
+        ).ort()?;
+        let (logits_shape, logits) = outputs["logits"].try_extract_tensor::<f32>().ort()?;
         if logits_shape.to_vec() != vec![batch as i64, 1] {
-            return Err(EngineError::Synthesis(format!(
+            return Err(Error::Synthesis(format!(
                 "homosolver logits shape mismatch: {:?}, expected ({batch}, 1)",
                 logits_shape.to_vec()
             )));
@@ -192,10 +192,10 @@ impl HomoSolver {
             let pred = round_half_even(sigmoid) as usize;
             let word_lower = homo.word.to_lowercase();
             let variants = self.variants(&word_lower).ok_or_else(|| {
-                EngineError::Internal(format!("homodict entry vanished for {word_lower:?}"))
+                Error::Synthesis(format!("homodict entry vanished for {word_lower:?}"))
             })?;
             if pred >= variants.len() {
-                return Err(EngineError::Synthesis(format!(
+                return Err(Error::Synthesis(format!(
                     "homosolver prediction {pred} out of range for {word_lower:?} ({} variants)",
                     variants.len()
                 )));

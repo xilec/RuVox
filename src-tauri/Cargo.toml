@@ -100,40 +100,27 @@ base64 = "0.22"
 byteorder = "1.5"
 
 # ── Piper TTS (native engine) ────────────────────────────────────────────────
-# `piper-rs` runs Piper's VITS ONNX models in-process. We pin both `ort` and
-# `ort-sys` to `=2.0.0-rc.12` because `ort`/`ort-sys` use matching-exact
-# versioning between the two crates (ort-sys is ort's FFI layer, released in
-# lockstep).
-#
-# `ort` is configured with `default-features = false` + `load-dynamic` so
-# onnxruntime is dlopened from the path in `ORT_DYLIB_PATH` (set by nix/devshell.nix
-# to ${pkgs.onnxruntime}/lib/libonnxruntime.so) — avoids the default
-# `download-binaries` feature which fetches a prebuilt blob at build time and
-# does not work inside the nix sandbox.
-piper-rs = "0.2.0"
-ort = { version = "=2.0.0-rc.12", default-features = false, features = ["load-dynamic"] }
-# `ort-sys` must mirror `ort`'s feature flags. Without `default-features =
-# false, features = ["disable-linking"]` cargo's feature unification can drag
-# `download-binaries` back in (the `ort` crate transitively re-enables it
-# when any other dependency in the workspace touches `ort-sys` with default
-# features), and the build script then unconditionally GETs a prebuilt
-# onnxruntime tarball from parcel.pyke.io — which fails inside the nix
-# sandbox. `disable-linking` (renamed from `load-dynamic` as of ort-sys
-# 2.0.0-rc.1x) makes the build script a no-op; onnxruntime is dlopened at
-# runtime via `ORT_DYLIB_PATH` by `ort`'s own `load-dynamic` feature above.
-ort-sys = { version = "=2.0.0-rc.12", default-features = false, features = ["disable-linking"] }
+# The engine crate owns the VITS voice bundles: the `piper-rs` runtime, the
+# ort/ort-sys pins, the bundle manifest and the streaming contract. The
+# application therefore carries no ONNX dependency of its own — the pins live
+# in `piper-engine`, next to the code that opens the sessions.
+piper-engine = { path = "../piper-engine" }
+# The shared streaming contract; the application maps its typed errors into
+# `TtsError` at the adapter boundary.
+tts-engine = { path = "../tts-engine" }
 async-trait = "0.1"
 
-# In-process Silero v5 engine (ONNX). Same ort/ort-sys pins as above — cargo
-# feature unification keeps a single onnxruntime linkage for both engines.
+# In-process Silero v5 engine (ONNX). The ort/ort-sys pins live in the engine
+# crates; cargo feature unification keeps a single onnxruntime linkage for all
+# of them.
 silero-native = { path = "../silero-native" }
 
-# In-process TeraTTSv2 engine (ONNX, flow matching). Same ort/ort-sys pins as
-# above, so feature unification keeps one onnxruntime linkage for all engines.
+# In-process TeraTTSv2 engine (ONNX, flow matching). Same ort/ort-sys pins
+# through feature unification, so one onnxruntime serves every engine.
 teratts = { path = "../teratts" }
 
-# In-process GigaEdge engine (ONNX, streaming VITS at 24 kHz). Shares the
-# ort/ort-sys pins of the other ONNX engines, so one onnxruntime serves all.
+# In-process GigaEdge engine (ONNX, streaming VITS at 24 kHz). Same ort/ort-sys
+# pins through feature unification.
 gigaedge = { path = "../gigaedge" }
 # Per-engine text contract (profiles) and the splitter shared with the engine
 # crate — dependency-free, so it adds nothing to the runtime graph.

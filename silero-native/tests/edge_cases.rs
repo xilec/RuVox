@@ -2,7 +2,7 @@
 //! invalid inputs must fail with typed `BadInput` before any inference runs.
 //! Bundle-gated like the other integration tests.
 
-use silero_native::EngineError;
+use silero_native::Error;
 use silero_native::SileroNative;
 use silero_native::chunking::MAX_CHUNK_SIZE;
 
@@ -20,8 +20,8 @@ fn empty_and_whitespace_input_rejected() {
             .synthesize(text, "aidar", 24000)
             .expect_err("empty input must fail");
         assert!(
-            matches!(err, EngineError::BadInput(_)),
-            "expected BadInput for {text:?}, got {err}"
+            matches!(err, Error::InvalidText(_)),
+            "expected InvalidText for {text:?}, got {err}"
         );
     }
 }
@@ -33,8 +33,11 @@ fn unknown_speaker_rejected_before_inference() {
         .synthesize("привет", "unknown", 24000)
         .expect_err("unknown speaker must fail");
     match err {
-        EngineError::BadInput(msg) => assert!(msg.contains("unknown"), "msg: {msg}"),
-        other => panic!("expected BadInput, got {other}"),
+        Error::VoiceUnknown { voice, available } => {
+            assert_eq!(voice, "unknown");
+            assert!(available.contains("aidar"), "available: {available}");
+        }
+        other => panic!("expected VoiceUnknown, got {other}"),
     }
 }
 
@@ -44,7 +47,7 @@ fn unsupported_sample_rate_rejected() {
     let err = engine
         .synthesize("привет", "aidar", 16000)
         .expect_err("unsupported rate must fail");
-    assert!(matches!(err, EngineError::BadInput(_)), "got {err}");
+    assert!(matches!(err, Error::InvalidText(_)), "got {err}");
 }
 
 #[test]
@@ -53,7 +56,7 @@ fn punctuation_only_input_rejected() {
     let err = engine
         .synthesize("?!.,", "aidar", 24000)
         .expect_err("punctuation-only input must fail");
-    assert!(matches!(err, EngineError::BadInput(_)), "got {err}");
+    assert!(matches!(err, Error::InvalidText(_)), "got {err}");
 }
 
 #[test]

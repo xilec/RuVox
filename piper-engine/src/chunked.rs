@@ -1,28 +1,28 @@
-//! Chunked synthesis driver for the Piper engine.
+//! Chunked synthesis driver.
 //!
 //! VITS encoder activation memory grows quadratically with input length, so a
 //! single `Piper::create` call over long text can request multi-GB tensors and
 //! freeze the machine (#155). [`synthesize_chunked`] splits the normalized
-//! text (via the shared splitter in `tts-contract`) and drives the caller's synthesis
-//! closure once per chunk; the closure synthesizes AND persists the chunk
-//! (the engine streams samples into the WAV file instead of accumulating the
-//! whole text in memory), and this module records each chunk's
-//! `(norm_start, norm_end, duration_sec)` for the chunked timestamp estimator.
+//! text with the shared splitter from `tts-contract` and drives the caller's
+//! synthesis closure once per chunk; the closure synthesizes and persists the
+//! chunk (the application streams the samples into a WAV file instead of
+//! accumulating the whole text in memory, the contract emits them through the
+//! sink), and this module records each chunk's `(start, end, duration_sec)`.
 //!
-//! A paragraph break between two chunks (blank line in the source) earns a
-//! fixed silence pause before the second chunk — the model itself collapses
-//! `\n\n` into a plain space, so without the inserted pause paragraphs would
-//! be unreadable as paragraphs. The pause is folded into the preceding
-//! chunk's duration, keeping the timeline and the WAV aligned.
+//! A paragraph break between two chunks (blank line in the source) earns the
+//! profile's fixed silence pause before the second chunk — the model itself
+//! collapses `\n\n` into a plain space, so without the inserted pause
+//! paragraphs would be unreadable as paragraphs. The pause is folded into the
+//! preceding chunk's duration, keeping the timeline and the audio aligned.
 //!
-//! The closure is injected so the chunk/cancel/pause logic is unit-testable
+//! The closure is injected so the chunk/cancel/pause logic is testable
 //! without a real ONNX model.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use crate::tts::TtsError;
-use crate::tts::piper::profile::CHUNK;
+use tracing::warn;
 use tts_contract::chunk::split_with_limit;
+use tts_engine::Error;
+
+use crate::profile::CHUNK;
 
 /// Silence inserted before a chunk that follows a paragraph break (blank
 /// line) in the source text, in seconds — declared by the Piper chunk bound.
@@ -30,12 +30,12 @@ fn paragraph_pause_sec() -> f64 {
     CHUNK.paragraph_pause_sec()
 }
 
-/// Per-chunk timeline: `(norm_start, norm_end, duration_sec)` in order —
-/// codepoint offsets into the full normalized text, matching the ttsd
-/// `estimate_timestamps_chunked` contract. Durations include the paragraph
-/// pause that followed each chunk, so their sum equals the WAV length.
-#[derive(Debug, Default)]
+/// Per-chunk timeline: `(start, end, duration_sec)` in order — codepoint
+/// offsets into the full input text. Durations include the paragraph pause
+/// that followed each chunk, so their sum equals the emitted audio length.
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct ChunkedTimeline {
+    /// One entry per synthesized chunk, in order.
     pub chunk_durations: Vec<(usize, usize, f64)>,
 }
 
@@ -46,44 +46,32 @@ impl ChunkedTimeline {
     }
 }
 
-/// Piper cancellation error, surfaced when the cancel flag is observed
-/// between chunks. The engine's `kill_current` sets the flag; the abort path
-/// in `commands` may also have dropped the async task already — in that case
-/// this error is simply discarded with the task.
-pub fn cancelled_error() -> TtsError {
-    TtsError::Ttsd {
-        code: "piper_cancelled".to_string(),
-        message: "Синтез отменён".to_string(),
-    }
-}
-
-/// Synthesize `text` in chunks of at most `limit` codepoints, checking
+/// Synthesize `text` in chunks of at most `limit` codepoints, polling
 /// `cancelled` before each chunk inference and again after the last one (so a
 /// cancel arriving during a final single chunk still discards the result).
 /// A chunk inference failure aborts the whole synthesis.
 ///
 /// `synth` receives the chunk text and the pause (seconds of silence) it must
-/// write *before* the chunk's own audio (non-zero only right after a
-/// paragraph break), and returns the chunk's own audio duration.
+/// emit *before* the chunk's own audio (non-zero only right after a paragraph
+/// break), and returns the chunk's own audio duration.
 pub fn synthesize_chunked(
     text: &str,
     limit: usize,
-    cancelled: &AtomicBool,
-    mut synth: impl FnMut(&str, f64) -> Result<f64, TtsError>,
-) -> Result<ChunkedTimeline, TtsError> {
+    cancelled: &dyn Fn() -> bool,
+    mut synth: impl FnMut(&str, f64) -> Result<f64, Error>,
+) -> Result<ChunkedTimeline, Error> {
     let mut out = ChunkedTimeline::default();
     let mut prev_content_end: Option<usize> = None;
     let chunks = split_with_limit(text, limit);
     let total_chunks = chunks.len();
     for (chunk_index, (chunk_text, chunk_start)) in chunks.into_iter().enumerate() {
-        if cancelled.load(Ordering::Relaxed) {
-            tracing::warn!(
-                target: "tts::piper",
-                "cancel observed before chunk {} of {}",
-                chunk_index + 1,
-                total_chunks
+        if cancelled() {
+            warn!(
+                chunk = chunk_index + 1,
+                total = total_chunks,
+                "cancel observed before the chunk was synthesized"
             );
-            return Err(cancelled_error());
+            return Err(Error::Cancelled);
         }
         let pause = match prev_content_end {
             None => 0.0,
@@ -95,7 +83,7 @@ pub fn synthesize_chunked(
         if let Some(last) = out.chunk_durations.last_mut().filter(|_| pause > 0.0) {
             // The pause sits between the previous chunk's audio and this
             // chunk's; folding it into the previous duration keeps the
-            // timeline (and the WAV) aligned for the timestamp estimator.
+            // timeline (and the audio) aligned for the timestamp estimator.
             last.2 += pause;
         }
         let duration_sec = synth(&chunk_text, pause)?;
@@ -104,8 +92,8 @@ pub fn synthesize_chunked(
             .push((chunk_start, norm_end, duration_sec));
         prev_content_end = Some(norm_end);
     }
-    if cancelled.load(Ordering::Relaxed) {
-        return Err(cancelled_error());
+    if cancelled() {
+        return Err(Error::Cancelled);
     }
     Ok(out)
 }
@@ -137,6 +125,7 @@ fn is_paragraph_break(text: &str, from: usize, to: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Fake synthesizer: reports each chunk's char count as its duration (at
     /// 100 Hz) and can fail on a chosen chunk.
@@ -153,25 +142,20 @@ mod tests {
             }
         }
 
-        fn closure(&mut self) -> impl FnMut(&str, f64) -> Result<f64, TtsError> + '_ {
+        fn closure(&mut self) -> impl FnMut(&str, f64) -> Result<f64, Error> + '_ {
             move |chunk: &str, pause: f64| {
-                if Some(self.calls.len()) == self.fail_on_chunk {
-                    self.calls.push((chunk.to_string(), pause));
-                    return Err(TtsError::Ttsd {
-                        code: "piper_synthesis_failed".to_string(),
-                        message: "boom".to_string(),
-                    });
-                }
                 self.calls.push((chunk.to_string(), pause));
-                let dur = chunk.chars().count() as f64 / 100.0;
-                Ok(dur)
+                if Some(self.calls.len() - 1) == self.fail_on_chunk {
+                    return Err(Error::Synthesis("boom".to_string()));
+                }
+                Ok(chunk.chars().count() as f64 / 100.0)
             }
         }
     }
 
     #[test]
     fn short_text_is_a_single_call_without_pause() {
-        let cancelled = AtomicBool::new(false);
+        let cancelled = || false;
         let mut fake = FakeSynth::new();
         let out = synthesize_chunked("привет мир", 600, &cancelled, fake.closure()).expect("ok");
         assert_eq!(fake.calls, vec![("привет мир".to_string(), 0.0)]);
@@ -180,15 +164,13 @@ mod tests {
 
     #[test]
     fn long_text_splits_in_order() {
-        let cancelled = AtomicBool::new(false);
+        let cancelled = || false;
         let text = "Первое предложение. Второе предложение. Третье предложение.";
         let mut fake = FakeSynth::new();
         let out = synthesize_chunked(text, 25, &cancelled, fake.closure()).expect("ok");
         assert!(fake.calls.len() > 1, "must be chunked: {:?}", fake.calls);
         let starts: Vec<usize> = out.chunk_durations.iter().map(|(s, _, _)| *s).collect();
         assert!(starts.windows(2).all(|w| w[0] < w[1]));
-        // Without paragraph breaks no pause is ever requested, so durations
-        // are the chunks' own audio only.
         for (chunk_text, pause) in &fake.calls {
             assert_eq!(*pause, 0.0, "unexpected pause before {chunk_text:?}");
         }
@@ -196,7 +178,7 @@ mod tests {
 
     #[test]
     fn paragraph_break_gets_a_pause_folded_into_the_previous_chunk() {
-        let cancelled = AtomicBool::new(false);
+        let cancelled = || false;
         let text = "Первая часть.\n\nВторая часть.";
         let mut fake = FakeSynth::new();
         let out = synthesize_chunked(text, 300, &cancelled, fake.closure()).expect("ok");
@@ -207,7 +189,6 @@ mod tests {
             paragraph_pause_sec(),
             "pause before the chunk after a blank line"
         );
-        // First chunk's duration carries the pause; the second is its own.
         assert_eq!(
             out.chunk_durations[0].2,
             13.0 / 100.0 + paragraph_pause_sec()
@@ -217,7 +198,7 @@ mod tests {
 
     #[test]
     fn sentence_boundary_gets_no_inserted_pause() {
-        let cancelled = AtomicBool::new(false);
+        let cancelled = || false;
         let text = "Первое предложение. Второе предложение. Третье предложение.";
         let mut fake = FakeSynth::new();
         synthesize_chunked(text, 25, &cancelled, fake.closure()).expect("ok");
@@ -231,52 +212,39 @@ mod tests {
 
     #[test]
     fn cancel_before_first_chunk_produces_cancelled_error() {
-        let cancelled = AtomicBool::new(true);
+        let cancelled = || true;
         let mut fake = FakeSynth::new();
         let err = synthesize_chunked("текст", 600, &cancelled, fake.closure()).unwrap_err();
-        match err {
-            TtsError::Ttsd { code, message } => {
-                assert_eq!(code, "piper_cancelled");
-                assert!(
-                    message.chars().any(|c| matches!(c, 'А'..='я' | 'ё')),
-                    "user-facing message must be Russian: {message}"
-                );
-            }
-            other => panic!("expected piper_cancelled, got {other:?}"),
-        }
+        assert!(matches!(err, Error::Cancelled), "got {err:?}");
         assert!(fake.calls.is_empty(), "no inference may run after cancel");
     }
 
     #[test]
     fn cancel_during_chunk_stops_before_the_next_one() {
         let cancelled = AtomicBool::new(false);
+        let probe = || cancelled.load(Ordering::Relaxed);
         let text = "Первое предложение. Второе предложение. Третье предложение.";
-        let mut fake = FakeSynth::new();
-        let mut observe = |chunk: &str, pause: f64| {
-            let r = Ok(chunk.chars().count() as f64 / 100.0);
-            if fake.calls.is_empty() {
+        let mut calls = Vec::new();
+        let err = synthesize_chunked(text, 25, &probe, |chunk: &str, pause: f64| {
+            calls.push((chunk.to_string(), pause));
+            if calls.len() == 1 {
                 cancelled.store(true, Ordering::Relaxed);
             }
-            fake.calls.push((chunk.to_string(), pause));
-            r
-        };
-        let err = synthesize_chunked(text, 25, &cancelled, &mut observe).unwrap_err();
-        assert!(matches!(err, TtsError::Ttsd { code, .. } if code == "piper_cancelled"));
-        assert_eq!(
-            fake.calls.len(),
-            1,
-            "no chunk after the one where cancel was observed"
-        );
+            Ok(chunk.chars().count() as f64 / 100.0)
+        })
+        .unwrap_err();
+        assert!(matches!(err, Error::Cancelled));
+        assert_eq!(calls.len(), 1, "no chunk after the cancel was observed");
     }
 
     #[test]
     fn chunk_failure_fails_the_whole_synthesis() {
-        let cancelled = AtomicBool::new(false);
+        let cancelled = || false;
         let text = "Первое предложение. Второе предложение. Третье предложение.";
         let mut fake = FakeSynth::new();
         fake.fail_on_chunk = Some(1);
         let err = synthesize_chunked(text, 25, &cancelled, fake.closure()).unwrap_err();
-        assert!(matches!(err, TtsError::Ttsd { code, .. } if code == "piper_synthesis_failed"));
+        assert!(matches!(err, Error::Synthesis(_)), "got {err:?}");
         assert_eq!(fake.calls.len(), 2, "failed chunk aborts the loop");
     }
 
@@ -285,12 +253,17 @@ mod tests {
         // Single-chunk text: the cancel arrives while the only chunk is being
         // synthesized. The post-loop check must still discard the audio.
         let cancelled = AtomicBool::new(false);
-        let mut observe = |chunk: &str, _pause: f64| {
-            let r = Ok(chunk.chars().count() as f64 / 100.0);
-            cancelled.store(true, Ordering::Relaxed);
-            r
-        };
-        let err = synthesize_chunked("короткий текст", 600, &cancelled, &mut observe).unwrap_err();
-        assert!(matches!(err, TtsError::Ttsd { code, .. } if code == "piper_cancelled"));
+        let probe = || cancelled.load(Ordering::Relaxed);
+        let err = synthesize_chunked(
+            "короткий текст",
+            600,
+            &probe,
+            |chunk: &str, _pause: f64| {
+                cancelled.store(true, Ordering::Relaxed);
+                Ok(chunk.chars().count() as f64 / 100.0)
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Cancelled));
     }
 }

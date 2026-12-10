@@ -17,16 +17,16 @@ use ort::value::Tensor;
 use tracing::{debug, instrument};
 
 use super::AccentorConfig;
-use crate::error::{EngineError, Result};
+use crate::error::{Error, OrtResultExt, Result};
 
 /// One gzipped dictionary of the accentor bundle.
 fn read_gzip(path: &Path) -> Result<String> {
     let file = std::fs::File::open(path)
-        .map_err(|e| EngineError::Bundle(format!("cannot open {}: {e}", path.display())))?;
+        .map_err(|e| Error::BundleCorrupt(format!("cannot open {}: {e}", path.display())))?;
     let mut text = String::new();
     flate2::read::GzDecoder::new(file)
         .read_to_string(&mut text)
-        .map_err(|e| EngineError::Bundle(format!("cannot decompress {}: {e}", path.display())))?;
+        .map_err(|e| Error::BundleCorrupt(format!("cannot decompress {}: {e}", path.display())))?;
     Ok(text)
 }
 
@@ -49,19 +49,19 @@ fn load_exceptions(path: &Path) -> Result<HashMap<String, (usize, i64)>> {
         let mut parts = line.split_whitespace();
         let (Some(word), Some(stress), Some(yo)) = (parts.next(), parts.next(), parts.next())
         else {
-            return Err(EngineError::Bundle(format!(
+            return Err(Error::BundleCorrupt(format!(
                 "malformed exceptions.gz line {}: {line:?}",
                 lineno + 1
             )));
         };
         let stress: usize = stress.parse().map_err(|_| {
-            EngineError::Bundle(format!(
+            Error::BundleCorrupt(format!(
                 "bad stress index on exceptions.gz line {}",
                 lineno + 1
             ))
         })?;
         let yo: i64 = yo.parse().map_err(|_| {
-            EngineError::Bundle(format!("bad yo index on exceptions.gz line {}", lineno + 1))
+            Error::BundleCorrupt(format!("bad yo index on exceptions.gz line {}", lineno + 1))
         })?;
         map.insert(word.to_string(), (stress, yo));
     }
@@ -129,7 +129,7 @@ fn accentuate_exception(
 ) -> Result<String> {
     let (exc_stress, exc_yo) = *exceptions
         .get(clean_word)
-        .ok_or_else(|| EngineError::Internal(format!("exception word {clean_word:?} missing")))?;
+        .ok_or_else(|| Error::Synthesis(format!("exception word {clean_word:?} missing")))?;
     if have_stress {
         // Positions of user '+' markers in the raw word.
         let user_positions: Vec<usize> = raw_word
@@ -287,14 +287,13 @@ impl Accentor {
     pub fn load(bundle_dir: &Path, config: &AccentorConfig, session: Session) -> Result<Self> {
         let ngrams = load_ngrams(&bundle_dir.join("ngrams.gz"))?;
         let unk_id = *ngrams.get(&config.unk_token).ok_or_else(|| {
-            EngineError::Bundle(format!("ngrams.gz has no {:?} entry", config.unk_token))
+            Error::BundleCorrupt(format!("ngrams.gz has no {:?} entry", config.unk_token))
         })?;
         let exceptions = load_exceptions(&bundle_dir.join("exceptions.gz"))?;
-        let stress_token = config
-            .stress_token
-            .chars()
-            .next()
-            .ok_or_else(|| EngineError::Bundle("accentor stress_token is empty".to_string()))?;
+        let stress_token =
+            config.stress_token.chars().next().ok_or_else(|| {
+                Error::BundleCorrupt("accentor stress_token is empty".to_string())
+            })?;
         Ok(Self {
             ngrams,
             unk_id,
@@ -374,18 +373,21 @@ impl Accentor {
         let w = words.len();
         let (ind, offsets) = model_inputs(&self.ngrams, self.unk_id, words);
         let ind_len = ind.len();
-        let ind_t = Tensor::<i64>::from_array((vec![ind_len], ind))?;
-        let off_t = Tensor::<i64>::from_array((vec![w], offsets))?;
+        let ind_t = Tensor::<i64>::from_array((vec![ind_len], ind)).ort()?;
+        let off_t = Tensor::<i64>::from_array((vec![w], offsets)).ort()?;
         let mut session = crate::lock_session(&self.session);
-        let outputs = session.run(ort::inputs!["ind" => ind_t, "offsets" => off_t])?;
-        let (stress_shape, stress_data) = outputs["stress_logits"].try_extract_tensor::<f32>()?;
-        let (yo_shape, yo_data) = outputs["yo_logits"].try_extract_tensor::<f32>()?;
+        let outputs = session
+            .run(ort::inputs!["ind" => ind_t, "offsets" => off_t])
+            .ort()?;
+        let (stress_shape, stress_data) =
+            outputs["stress_logits"].try_extract_tensor::<f32>().ort()?;
+        let (yo_shape, yo_data) = outputs["yo_logits"].try_extract_tensor::<f32>().ort()?;
         let stress_dims = stress_shape.to_vec();
         let yo_dims = yo_shape.to_vec();
         if stress_dims != vec![w as i64, self.stress_dim as i64]
             || yo_dims != vec![w as i64, self.yo_dim as i64]
         {
-            return Err(EngineError::Synthesis(format!(
+            return Err(Error::Synthesis(format!(
                 "accentor output shape mismatch: stress {stress_dims:?}, yo {yo_dims:?}, expected ({w}, {}) / ({w}, {})",
                 self.stress_dim, self.yo_dim
             )));
@@ -616,7 +618,7 @@ mod tests {
         enc.write_all("сел 1\n".as_bytes()).expect("write gz");
         enc.finish().expect("finish gz");
         let err = load_exceptions(&path).expect_err("malformed line must fail");
-        assert!(matches!(err, EngineError::Bundle(_)), "got {err}");
+        assert!(matches!(err, Error::BundleCorrupt(_)), "got {err}");
     }
 
     #[test]

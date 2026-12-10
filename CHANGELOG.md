@@ -62,6 +62,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
+- **Piper voices verify their files at load** — each voice is described by a
+  `manifest.json` (format version, size and sha256 per file) written when the
+  voice downloads and backfilled once for voices installed earlier, so a
+  truncated or replaced voice file is reported instead of producing broken
+  audio (#415).
 - **Shorter pause when the narrator switches language** — TeraTTSv2 now
   leaves 40 ms instead of 200 ms between language segments, so an English term
   inside a Russian sentence no longer sounds like a sentence break; the

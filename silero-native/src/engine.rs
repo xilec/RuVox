@@ -18,7 +18,7 @@ use ort::value::Tensor;
 use tracing::{debug, info, instrument};
 
 use crate::bundle::{Manifest, Sessions};
-use crate::error::{EngineError, Result};
+use crate::error::{Error, OrtResultExt, Result};
 use crate::frontend::FrontendConfig;
 use crate::frontend::accentor::Accentor;
 use crate::frontend::homosolver::HomoSolver;
@@ -130,9 +130,9 @@ impl Engine {
         for path in [&pqmf_24k_path, &pqmf_8k_path] {
             if !path
                 .try_exists()
-                .map_err(|e| EngineError::Bundle(format!("cannot stat {}: {e}", path.display())))?
+                .map_err(|e| Error::BundleCorrupt(format!("cannot stat {}: {e}", path.display())))?
             {
-                return Err(EngineError::Bundle(format!(
+                return Err(Error::BundleCorrupt(format!(
                     "missing PQMF model {}",
                     path.display()
                 )));
@@ -157,6 +157,17 @@ impl Engine {
         })
     }
 
+    /// Speaker names the bundle offers, in bundle order.
+    pub fn speakers(&self) -> &[String] {
+        &self.config.speakers
+    }
+
+    /// Sample rates the bundle can render: the native audio rate plus the
+    /// PQMF downsample rates.
+    pub fn sample_rates(&self) -> &[u32] {
+        &self.config.sample_rates
+    }
+
     /// Run the text frontend: sanitize newlines → normalize → homosolver →
     /// accentor → symbol ids.
     ///
@@ -175,7 +186,7 @@ impl Engine {
         let prepared = prepare_text_input(&sanitized, &self.symbols_tail);
         timings.frontend_text += t.elapsed();
         if !prepared.has_text {
-            return Err(EngineError::BadInput(
+            return Err(Error::InvalidText(
                 "text has no speakable content after normalization".to_string(),
             ));
         }
@@ -206,15 +217,16 @@ impl Engine {
     ) -> Result<(Vec<i64>, Vec<f32>)> {
         let value = outputs
             .get(name)
-            .ok_or_else(|| EngineError::Synthesis(format!("model output {name} missing")))?;
+            .ok_or_else(|| Error::Synthesis(format!("model output {name} missing")))?;
         let (shape, data) = value
             .try_extract_tensor::<f32>()
-            .map_err(|e| EngineError::Synthesis(format!("cannot read output {name}: {e}")))?;
+            .map_err(|e| Error::Synthesis(format!("cannot read output {name}: {e}")))?;
         Ok((shape.to_vec(), data.to_vec()))
     }
 
-    /// Synthesize one chunk of text. Validation errors (`BadInput`) are
-    /// returned before any ONNX session runs.
+    /// Synthesize one chunk of text. Invalid inputs (`VoiceUnknown` for an
+    /// unknown speaker, `InvalidText` for a rate the bundle lacks or empty
+    /// text) fail before any ONNX session runs.
     ///
     /// The input must already be free of `[[...]]` / SSML markup: the strip
     /// runs exactly once, in
@@ -224,20 +236,21 @@ impl Engine {
     /// timestamps and spoken text degrade.
     #[instrument(skip_all, fields(speaker, sample_rate, text_len = text.len()))]
     pub fn synthesize(&self, text: &str, speaker: &str, sample_rate: u32) -> Result<EngineOutput> {
-        let speaker_id = self.config.speaker_id(speaker).ok_or_else(|| {
-            EngineError::BadInput(format!(
-                "unknown speaker {speaker:?}, expected one of: {}",
-                self.config.speakers.join(", ")
-            ))
-        })?;
+        let speaker_id = self
+            .config
+            .speaker_id(speaker)
+            .ok_or_else(|| Error::VoiceUnknown {
+                voice: speaker.to_string(),
+                available: self.config.speakers.join(", "),
+            })?;
         if !self.config.sample_rates.contains(&sample_rate) {
-            return Err(EngineError::BadInput(format!(
+            return Err(Error::InvalidText(format!(
                 "unsupported sample rate {sample_rate}, expected one of: {:?}",
                 self.config.sample_rates
             )));
         }
         if text.trim().is_empty() {
-            return Err(EngineError::BadInput("empty text".to_string()));
+            return Err(Error::InvalidText("empty text".to_string()));
         }
         let mut timings = StageTimings::default();
         let (sequence, spoken_text) = self.prepare(text, &mut timings)?;
@@ -245,16 +258,16 @@ impl Engine {
 
         // tts_main: sequence + speaker + neutral dur/pitch → mag/x/y.
         let len = ids.len();
-        let seq_t = Tensor::<i64>::from_array((vec![1usize, len], ids))?;
-        let spk_t = Tensor::<i64>::from_array((vec![1usize], vec![speaker_id]))?;
-        let durs_t = Tensor::<f32>::from_array((vec![1usize, len], vec![1.0f32; len]))?;
-        let pitch_t = Tensor::<f32>::from_array((vec![1usize, len], vec![1.0f32; len]))?;
+        let seq_t = Tensor::<i64>::from_array((vec![1usize, len], ids)).ort()?;
+        let spk_t = Tensor::<i64>::from_array((vec![1usize], vec![speaker_id])).ort()?;
+        let durs_t = Tensor::<f32>::from_array((vec![1usize, len], vec![1.0f32; len])).ort()?;
+        let pitch_t = Tensor::<f32>::from_array((vec![1usize, len], vec![1.0f32; len])).ort()?;
         let t = Instant::now();
         let (mag_shape, mag, x, y, dur_hat) = {
             let mut session = lock_session(&self.tts_main);
             let outputs = session.run(
                 ort::inputs!["sequence" => seq_t, "speaker_ids" => spk_t, "durs_rate" => durs_t, "pitch_coefs" => pitch_t],
-            )?;
+            ).ort()?;
             let (mag_shape, mag) = Self::take_f32(&outputs, "mag")?;
             let (_, x) = Self::take_f32(&outputs, "x")?;
             let (_, y) = Self::take_f32(&outputs, "y")?;
@@ -269,7 +282,7 @@ impl Engine {
         // after the baked-in sos/eos clamps, so truncating here reproduces
         // the exact per-symbol frame counts of the rendered waveform.
         if dur_hat.len() != len {
-            return Err(EngineError::Synthesis(format!(
+            return Err(Error::Synthesis(format!(
                 "dur_hat length {} does not match sequence length {len}",
                 dur_hat.len()
             )));
@@ -284,13 +297,15 @@ impl Engine {
             .collect();
 
         // istft: mag/x/y → 48 kHz waveform.
-        let mag_t = Tensor::<f32>::from_array((mag_shape.clone(), mag))?;
-        let x_t = Tensor::<f32>::from_array((mag_shape.clone(), x))?;
-        let y_t = Tensor::<f32>::from_array((mag_shape, y))?;
+        let mag_t = Tensor::<f32>::from_array((mag_shape.clone(), mag)).ort()?;
+        let x_t = Tensor::<f32>::from_array((mag_shape.clone(), x)).ort()?;
+        let y_t = Tensor::<f32>::from_array((mag_shape, y)).ort()?;
         let t = Instant::now();
         let audio_48k = {
             let mut session = lock_session(&self.istft);
-            let outputs = session.run(ort::inputs!["mag" => mag_t, "x" => x_t, "y" => y_t])?;
+            let outputs = session
+                .run(ort::inputs!["mag" => mag_t, "x" => x_t, "y" => y_t])
+                .ort()?;
             let (_, audio) = Self::take_f32(&outputs, "audio")?;
             audio
         };
@@ -302,7 +317,7 @@ impl Engine {
             r if r == self.config.native_sample_rate => (audio_48k, r),
             r => {
                 let n = audio_48k.len();
-                let audio_t = Tensor::<f32>::from_array((vec![1usize, 1, n], audio_48k))?;
+                let audio_t = Tensor::<f32>::from_array((vec![1usize, 1, n], audio_48k)).ort()?;
                 let (slot, path) = if r == 24000 {
                     (&self.pqmf_24k, &self.pqmf_24k_path)
                 } else {
@@ -325,7 +340,7 @@ impl Engine {
                 // Timer placement matches the other ORT stages: around
                 // run + output extraction, after input tensor construction.
                 let t = Instant::now();
-                let outputs = session.run(ort::inputs!["audio" => audio_t])?;
+                let outputs = session.run(ort::inputs!["audio" => audio_t]).ort()?;
                 let (_, band) = Self::take_f32(&outputs, "band0")?;
                 timings.pqmf += t.elapsed();
                 debug!(samples = band.len(), rate = r, "pqmf done");

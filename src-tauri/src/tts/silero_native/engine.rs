@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::json;
-use silero_native::{EngineError, SileroNative};
+use silero_native::{Error as EngineError, SileroNative};
 use tokio::sync::{Mutex, RwLock};
 use tracing::{info, warn};
 
@@ -166,17 +166,23 @@ impl SileroNativeEngine {
 }
 
 fn map_load_error(e: EngineError) -> TtsError {
-    TtsError::Ttsd {
-        code: "silero_native_load_failed".to_string(),
-        message: format!("не удалось загрузить бандл Silero: {e}"),
+    match e {
+        EngineError::BundleNotInstalled(_) => TtsError::Ttsd {
+            code: "bundle_not_installed".to_string(),
+            message: "модель Silero не установлена".to_string(),
+        },
+        other => TtsError::Ttsd {
+            code: "silero_native_load_failed".to_string(),
+            message: format!("не удалось загрузить бандл Silero: {other}"),
+        },
     }
 }
 
 fn map_synthesis_error(e: EngineError) -> TtsError {
     match e {
-        EngineError::BadInput(msg) => TtsError::Ttsd {
+        e @ (EngineError::VoiceUnknown { .. } | EngineError::InvalidText(_)) => TtsError::Ttsd {
             code: "bad_input".to_string(),
-            message: msg,
+            message: e.to_string(),
         },
         other => TtsError::Ttsd {
             code: "silero_native_synthesis_failed".to_string(),

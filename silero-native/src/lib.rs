@@ -7,6 +7,7 @@
 
 pub mod bundle;
 pub mod chunking;
+pub mod contract;
 pub mod engine;
 pub mod error;
 pub mod frontend;
@@ -19,9 +20,10 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use tracing::{debug, instrument};
+use tts_engine::{SampleRate, Voice};
 
 pub use engine::{Engine, StageTimings};
-pub use error::{EngineError, Result};
+pub use error::{Error, Result};
 pub use timestamps::WordTimestamp;
 
 /// Lock an engine mutex, recovering from poisoning.
@@ -57,6 +59,11 @@ impl std::fmt::Debug for SynthesisResult {
     }
 }
 
+/// Contract output rate: what the streaming contract advertises and what
+/// [`SileroNative::load`] renders. [`SileroNative::load_with_rate`] covers the
+/// engine's other rates (8 kHz and 48 kHz).
+pub const DEFAULT_CONTRACT_RATE: u32 = 24_000;
+
 /// Public engine handle: load once, synthesize many.
 pub struct SileroNative {
     engine: Engine,
@@ -64,6 +71,11 @@ pub struct SileroNative {
     /// constant here would be a second source of truth for a number the engine
     /// owns.
     chunk_limit: usize,
+    /// What the streaming contract advertises; validated against the bundle's
+    /// declared rates at load time.
+    contract_rate: SampleRate,
+    /// Voices advertised through the contract, in bundle order.
+    contract_voices: Vec<Voice>,
 }
 
 /// One synthesized (sub-)chunk: its text, char offset in the full input and
@@ -79,14 +91,18 @@ struct ChunkOutput {
 /// ttsd never hit this). A chunk whose predicted duration exceeds the table
 /// fails inside ONNX Runtime with a broadcast error on the `pos_encoder`
 /// Add node — the signal to re-split the chunk and retry.
-fn is_positional_overflow(e: &EngineError) -> bool {
+fn is_positional_overflow(e: &Error) -> bool {
     match e {
-        EngineError::Ort(err) => {
-            let msg = err.to_string();
+        Error::Synthesis(msg) => {
             msg.contains("pos_encoder") || msg.contains("Attempting to broadcast")
         }
         _ => false,
     }
+}
+
+/// Whether the caller's cancellation probe (if any) asks to stop.
+fn cancelled(cancel: Option<&dyn Fn() -> bool>) -> bool {
+    cancel.is_some_and(|is_cancelled| is_cancelled())
 }
 
 impl SileroNative {
@@ -97,15 +113,79 @@ impl SileroNative {
     /// engine's declaration; the crate holds no default of its own so the
     /// engine stays the only source of that number.
     pub fn load(bundle_dir: impl AsRef<Path>, chunk_limit: usize) -> Result<Self> {
+        Self::load_with_rate(bundle_dir, chunk_limit, DEFAULT_CONTRACT_RATE)
+    }
+
+    /// Like [`Self::load`], but renders at `sample_rate` — one of the bundle's
+    /// declared rates (8000, 24000 or 48000) instead of the contract default.
+    ///
+    /// The rate is the contract identity of a loaded engine, so it is validated
+    /// once here rather than on every synthesis call.
+    pub fn load_with_rate(
+        bundle_dir: impl AsRef<Path>,
+        chunk_limit: usize,
+        sample_rate: u32,
+    ) -> Result<Self> {
+        let engine = Engine::load(bundle_dir.as_ref())?;
+        let contract_rate = SampleRate::new(sample_rate).ok_or_else(|| {
+            Error::InvalidText("the contract sample rate must be non-zero".to_string())
+        })?;
+        if !engine.sample_rates().contains(&contract_rate.get()) {
+            return Err(Error::InvalidText(format!(
+                "unsupported contract sample rate {sample_rate}, expected one of: {:?}",
+                engine.sample_rates()
+            )));
+        }
+        let contract_voices = engine
+            .speakers()
+            .iter()
+            .map(|id| Voice {
+                id: id.clone(),
+                language: "ru".to_string(),
+            })
+            .collect();
         Ok(Self {
-            engine: Engine::load(bundle_dir.as_ref())?,
+            engine,
             chunk_limit,
+            contract_rate,
+            contract_voices,
         })
     }
 
+    /// Split `text` with the load-time chunk limit and synthesize every chunk,
+    /// re-splitting the ones the decoder cannot render.
+    ///
+    /// `cancel` is polled before each chunk and again after every emitted
+    /// piece, so a host that cancels from inside the sink stops immediately.
+    fn synthesize_chunks(
+        &self,
+        text: &str,
+        speaker: &str,
+        sample_rate: u32,
+        cancel: Option<&dyn Fn() -> bool>,
+        on_output: &mut dyn FnMut(ChunkOutput) -> Result<()>,
+    ) -> Result<()> {
+        for (chunk_text, chunk_start) in
+            tts_contract::chunk::split_with_limit(text, self.chunk_limit)
+        {
+            if cancelled(cancel) {
+                return Err(Error::Cancelled);
+            }
+            self.synthesize_with_fallback(
+                &chunk_text,
+                chunk_start,
+                speaker,
+                sample_rate,
+                cancel,
+                on_output,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Synthesize one chunk, re-splitting it in half when the exported
-    /// decoder's positional table overflows. Sub-chunks are appended to
-    /// `outputs` in order, with char offsets into the full input text.
+    /// decoder's positional table overflows. Sub-chunks are delivered to
+    /// `on_output` in order, with char offsets into the full input text.
     ///
     /// The inference core runs under `catch_unwind`: an ONNX Runtime panic
     /// becomes a typed `Synthesis` error instead of crossing the engine
@@ -118,7 +198,8 @@ impl SileroNative {
         offset: usize,
         speaker: &str,
         sample_rate: u32,
-        outputs: &mut Vec<ChunkOutput>,
+        cancel: Option<&dyn Fn() -> bool>,
+        on_output: &mut dyn FnMut(ChunkOutput) -> Result<()>,
     ) -> Result<()> {
         let result = catch_unwind(AssertUnwindSafe(|| {
             self.engine.synthesize(text, speaker, sample_rate)
@@ -129,16 +210,19 @@ impl SileroNative {
                 .map(|s| (*s).to_string())
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unknown panic".to_string());
-            EngineError::Synthesis(format!("inference panicked: {msg}"))
+            Error::Synthesis(format!("inference panicked: {msg}"))
         });
 
         match result {
             Ok(Ok(output)) => {
-                outputs.push(ChunkOutput {
+                on_output(ChunkOutput {
                     text: text.to_string(),
                     offset,
                     output,
-                });
+                })?;
+                if cancelled(cancel) {
+                    return Err(Error::Cancelled);
+                }
                 Ok(())
             }
             Ok(Err(e)) if is_positional_overflow(&e) && text.chars().count() > 1 => {
@@ -156,7 +240,8 @@ impl SileroNative {
                         offset + sub_offset,
                         speaker,
                         sample_rate,
-                        outputs,
+                        cancel,
+                        on_output,
                     )?;
                 }
                 Ok(())
@@ -185,18 +270,17 @@ impl SileroNative {
         // before chunking so chunk offsets and word timestamps are in
         // stripped-text coordinates. `Engine::prepare` does NOT strip again.
         let stripped = frontend::text::strip_unsupported_markup(text);
-        let chunks = tts_contract::chunk::split_with_limit(&stripped, self.chunk_limit);
+        if stripped.trim().is_empty() {
+            return Err(Error::InvalidText(
+                "the text is empty after trimming".to_string(),
+            ));
+        }
 
         let mut outputs: Vec<ChunkOutput> = Vec::new();
-        for (chunk_text, chunk_start) in &chunks {
-            self.synthesize_with_fallback(
-                chunk_text,
-                *chunk_start,
-                speaker,
-                sample_rate,
-                &mut outputs,
-            )?;
-        }
+        self.synthesize_chunks(&stripped, speaker, sample_rate, None, &mut |output| {
+            outputs.push(output);
+            Ok(())
+        })?;
 
         let mut timings_total = StageTimings::default();
         let t = Instant::now();
@@ -245,16 +329,16 @@ fn encode_wav(samples: &[f32], sample_rate: u32) -> Result<Vec<u8>> {
     let mut cursor = std::io::Cursor::new(Vec::new());
     {
         let mut writer = hound::WavWriter::new(&mut cursor, spec)
-            .map_err(|e| EngineError::Internal(format!("wav writer init: {e}")))?;
+            .map_err(|e| Error::Synthesis(format!("wav writer init: {e}")))?;
         for &s in samples {
             let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
             writer
                 .write_sample(v)
-                .map_err(|e| EngineError::Internal(format!("wav write: {e}")))?;
+                .map_err(|e| Error::Synthesis(format!("wav write: {e}")))?;
         }
         writer
             .finalize()
-            .map_err(|e| EngineError::Internal(format!("wav finalize: {e}")))?;
+            .map_err(|e| Error::Synthesis(format!("wav finalize: {e}")))?;
     }
     Ok(cursor.into_inner())
 }

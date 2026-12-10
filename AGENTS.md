@@ -11,7 +11,7 @@
 - **Shell:** Tauri 2 (Rust-based desktop shell with native webview)
 - **Frontend:** React 18 + TypeScript 5 + Mantine 8
 - **Backend:** Rust (text normalization pipeline, storage, TTS subprocess manager, player wrapper)
-- **TTS engines:** TeraTTSv2 in-process on ONNX Runtime (`teratts` crate, default, ~410 MB on-demand bundle), GigaEdge TTS in-process on ONNX Runtime (`gigaedge` crate, 24 kHz, two voices, ~220 MB on-demand bundle), Silero v5 in-process on ONNX Runtime (`silero-native` crate, faster/lighter alternative, ~230 MB on-demand bundle), Piper (native Rust via `piper-rs`, zero-download fallback), optional Python subprocess `ttsd` wrapping Silero TTS (fallback)
+- **TTS engines:** TeraTTSv2 in-process on ONNX Runtime (`teratts` crate, default, ~410 MB on-demand bundle), GigaEdge TTS in-process on ONNX Runtime (`gigaedge` crate, 24 kHz, two voices, ~220 MB on-demand bundle), Silero v5 in-process on ONNX Runtime (`silero-native` crate, faster/lighter alternative, ~230 MB on-demand bundle), Piper (native Rust via the `piper-engine` crate, zero-download fallback), optional Python subprocess `ttsd` wrapping Silero TTS (fallback)
 
 **Goal:** fast, lightweight, fully local narration of Russian-language texts and articles where quickly understanding the content comes first and the beauty of the generated speech is secondary — technical articles are a typical example. The job to be done: give the eyes a partial break from a day of heavy reading (work texts, social feeds, news). Normalization is the enabling layer, not the product: fast lightweight engines (Silero, Piper) cannot read English terms, code, numbers, or URLs, so the pipeline rewrites those fragments into sounding Russian — imitating a competent reading instead of skipping, because skipping drops information. The in-app text with per-word highlighting is the fallback for unclear spots.
 
@@ -105,6 +105,7 @@ retry the call.
 │   ├── examples/     #   runnable synthesis example
 │   ├── tests/        #   unit tier + bundle-gated engine suite
 │   └── NOTICE        #   model licence and attribution (per-file licenses)
+├── piper-engine/     # Piper TTS engine (ONNX Runtime via piper-rs): voice bundles, manifest, chunking, streaming contract
 ├── tts-contract/     # Shared text contract crate: profile types and the chunker
 ├── tts-engine/       # Shared engine contract crate: StreamingEngine trait, runtime types, conformance suite
 ├── tts-normalize/    # Normalization pipeline, user dictionary, EngineKind, reference profile
@@ -224,6 +225,7 @@ nix develop -c cargo test --manifest-path src-tauri/Cargo.toml             # Rus
 nix develop -c cargo test --manifest-path silero-native/Cargo.toml         # native Silero engine (bundle-gated tests skip without SILERO_NATIVE_BUNDLE)
 nix develop -c cargo test --manifest-path teratts/Cargo.toml               # TeraTTSv2 engine (bundle-gated tests skip without TERATTS_BUNDLE)
 nix develop -c cargo test --manifest-path gigaedge/Cargo.toml              # GigaEdge engine (bundle-gated tests skip without GIGAEDGE_BUNDLE)
+nix develop -c cargo test --manifest-path piper-engine/Cargo.toml           # Piper engine (bundle-gated tests skip without PIPER_BUNDLE)
 nix develop -c cargo test --manifest-path tts-contract/Cargo.toml          # shared profile types and chunker
 nix develop -c cargo test --manifest-path tts-engine/Cargo.toml            # engine contract: conformance harness self-check
 nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml         # normalization: pipeline, dictionary, reference profile

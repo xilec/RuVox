@@ -41,7 +41,7 @@ Skipping such fragments drops information, so the pipeline imitates a competent 
 | Shell | [Tauri 2](https://tauri.app/) (Rust + native webview) |
 | Frontend | React 18 + TypeScript 5 + [Mantine 8](https://mantine.dev/) |
 | Backend | Rust (normalization pipeline, storage, TTS manager, player wrapper) |
-| TTS | native Silero v5 (in-process, ONNX Runtime, `silero-native` crate, default); Piper (in-process, `piper-rs`, fallback); TeraTTSv2 (in-process, ONNX Runtime, `teratts` crate, 44.1 kHz, experimental); Silero via Python 3.12 subprocess `ttsd` (fallback) |
+| TTS | native Silero v5 (in-process, ONNX Runtime, `silero-native` crate, default); Piper (in-process, `piper-engine`, fallback); TeraTTSv2 (in-process, ONNX Runtime, `teratts` crate, 44.1 kHz, experimental); Silero via Python 3.12 subprocess `ttsd` (fallback) |
 | Audio | [`tauri-plugin-mpv`](https://crates.io/crates/tauri-plugin-mpv) (libmpv with `scaletempo2`) |
 | Build environment | Nix (`flake.nix`; dev shell in `nix/devshell.nix`) |
 

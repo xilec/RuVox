@@ -9,7 +9,7 @@ use std::path::Path;
 
 use unicode_categories::UnicodeCategories;
 
-use crate::error::{EngineError, Result};
+use crate::error::{Error, Result};
 
 /// CJK ranges from `_is_chinese_char`.
 fn is_chinese_char(cp: u32) -> bool {
@@ -219,7 +219,7 @@ impl BertTokenizer {
         ids: &super::HomosolverConfig,
     ) -> Result<Self> {
         let text = std::fs::read_to_string(vocab_path).map_err(|e| {
-            EngineError::Bundle(format!("cannot read {}: {e}", vocab_path.display()))
+            Error::BundleCorrupt(format!("cannot read {}: {e}", vocab_path.display()))
         })?;
         let vocab: HashMap<String, i64> = text
             .lines()

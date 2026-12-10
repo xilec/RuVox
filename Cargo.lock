@@ -3498,6 +3498,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "piper-engine"
+version = "0.1.0"
+dependencies = [
+ "ort",
+ "ort-sys",
+ "piper-rs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tracing",
+ "tts-contract",
+ "tts-engine",
+]
+
+[[package]]
 name = "piper-rs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4221,8 +4237,8 @@ dependencies = [
  "ogg",
  "opus1",
  "ort",
- "ort-sys",
  "parking_lot",
+ "piper-engine",
  "piper-rs",
  "regex",
  "reqwest 0.12.28",
@@ -4248,6 +4264,7 @@ dependencies = [
  "toml 0.8.2",
  "tracing",
  "tts-contract",
+ "tts-engine",
  "tts-normalize",
  "uuid",
 ]
@@ -4619,6 +4636,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tts-contract",
+ "tts-engine",
  "unicode_categories",
 ]
 
