@@ -526,6 +526,38 @@ mod tests {
     }
 
     #[test]
+    fn year_words_read_through_glued_punctuation() {
+        assert_eq!(
+            read_all("2026 год.", true),
+            "две тысячи двадцать шестой год."
+        );
+        assert_eq!(
+            read_all("к 2030 году,", true),
+            "к две тысячи тридцатому году,"
+        );
+        assert_eq!(
+            read_all("(2024 год)", true),
+            "(две тысячи двадцать четвёртый год)"
+        );
+        assert_eq!(
+            read_all("15 января 2024 года.", true),
+            "пятнадцатое января две тысячи двадцать четвёртого года."
+        );
+        assert_eq!(
+            read_all("2020–2024 годы.", true),
+            "с две тысячи двадцатого по две тысячи двадцать четвёртый год."
+        );
+        assert_eq!(
+            read_all("в 2024-м году.", true),
+            "в две тысячи двадцать четвёртом году."
+        );
+        assert_eq!(
+            read_all("Выпуск 2024 г.", true),
+            "Выпуск две тысячи двадцать четвёртого года"
+        );
+    }
+
+    #[test]
     fn fractions_agree_in_gender_and_number() {
         assert_eq!(read_all("0,1", true), "ноль целых одна десятая");
         assert_eq!(

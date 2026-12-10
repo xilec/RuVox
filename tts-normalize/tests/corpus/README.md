@@ -24,12 +24,13 @@ surrounding words and punctuation survive.
 - `locked` — the pipeline already reads the case correctly. The
   `corpus_locked_matches_current_behavior` test fails when one of these drifts,
   which is the regression guard for phases B and C.
-- `target` — the natural reading the epic wants. The `corpus_target_rate` test
-  is `#[ignore]`d so the known gap does not turn CI red before the epic lands;
-  the same test is the yardstick for comparing the B and C branches.
+- `target` — the natural reading a later epic wants. The `corpus_target_rate`
+  test is `#[ignore]`d so a known gap does not turn CI red before the
+  implementation lands; the same test is the yardstick for comparing branches.
 
 When the winning implementation lands, the target cases it covers flip to
-`locked` and stay in the corpus as regression guards.
+`locked` and stay in the corpus as regression guards. All phase B/C targets
+have landed and flipped; the status and the harness stay for the next epic.
 
 ## Reading policy
 
