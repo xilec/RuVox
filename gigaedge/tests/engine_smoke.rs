@@ -236,7 +236,7 @@ fn a_punctuation_heavy_paragraph_stays_below_the_model_limit() {
     };
     let mut engine = Engine::load(&dir).expect("load");
     let text = "а. ".repeat(233);
-    assert!(text.chars().count() > 600);
+    assert!(text.chars().count() > gigaedge::MAX_PARAGRAPH_CHARS);
     let synthesis = engine
         .synthesize(&text, "voice_2", &|| false)
         .expect("punctuation-heavy paragraph must be split before the symbol limit");
