@@ -62,6 +62,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
+- **Shorter pause when the narrator switches language** — TeraTTSv2 now
+  leaves 40 ms instead of 200 ms between language segments, so an English term
+  inside a Russian sentence no longer sounds like a sentence break; the
+  paragraph pause stays 250 ms.
 - **TeraTTSv2 encodes while it synthesizes** — the engine feeds a single
   Opus encoder through a bounded queue instead of buffering the whole
   recording and encoding it afterwards, so encoding no longer adds a second

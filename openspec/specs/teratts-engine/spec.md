@@ -276,7 +276,7 @@ model's hard 25-second call limit SHALL be re-split at the last sentence
 boundary inside it (then a clause boundary, then whitespace, then a hard split)
 and re-validated. The engine SHALL insert the paragraph pause it declares
 (250 ms) after a chunk that ended at a paragraph break and the segment pause
-(200 ms) between chunks, and SHALL check cancellation before dispatching each
+(40 ms) between chunks, and SHALL check cancellation before dispatching each
 chunk to a lane. A cancellation raised while chunks are running SHALL discard
 their audio and still return the cancellation error.
 
@@ -297,7 +297,7 @@ their audio and still return the cancellation error.
 
 - GIVEN two consecutive chunks without a paragraph break
 - WHEN their audio is joined
-- THEN 200 ms of silence separates them; after a paragraph break the pause is
+- THEN 40 ms of silence separates them; after a paragraph break the pause is
   250 ms
 
 #### Scenario: Cancellation stops between chunks
