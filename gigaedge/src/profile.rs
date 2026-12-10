@@ -13,6 +13,8 @@ use tts_contract::{
     Charset, Chunk, Digits, Limit, Pauses, Reading, Route, Stress, TextProfile, Units,
 };
 
+use crate::text::MAX_PARAGRAPH_CHARS;
+
 /// The text contract the pipeline normalizes for.
 pub static PROFILE: TextProfile = TextProfile {
     languages: &["ru"],
@@ -27,9 +29,9 @@ pub static PROFILE: TextProfile = TextProfile {
     charset: Charset::ModelAlphabet,
 };
 
-/// The acoustic input length and the sentence/clause pauses of the frontend.
+/// The acoustic input length and the paragraph/chunk pauses of the frontend.
 pub static CHUNK: Chunk = Chunk {
-    limit: Limit::Chars(400),
+    limit: Limit::Chars(MAX_PARAGRAPH_CHARS),
     pauses: Pauses {
         paragraph_ms: 500,
         segment_ms: 150,
@@ -47,7 +49,7 @@ mod tests {
 
     #[test]
     fn planning_data_pins_the_model_limits() {
-        assert_eq!(CHUNK.limit, Limit::Chars(400));
+        assert_eq!(CHUNK.limit, Limit::Chars(MAX_PARAGRAPH_CHARS));
         assert_eq!(CHUNK.paragraph_pause_sec(), 0.5);
         assert_eq!(CHUNK.segment_pause_sec(), 0.15);
         assert_eq!(PROFILE.stress, Stress::Auto);

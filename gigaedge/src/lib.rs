@@ -3,7 +3,7 @@
 //! model's durations.
 //!
 //! The crate is a port of the text-side parts of the upstream C++ SDK that
-//! affect pronunciation (stress, ё, homographs, sentence splitting, pauses);
+//! affect pronunciation (stress, ё, homographs, paragraph chunking, pauses);
 //! normalization stays in `tts-normalize`. The application adapter
 //! (`src-tauri/src/tts/gigaedge/`) maps the engine to `TtsEngine`.
 //!
@@ -25,4 +25,5 @@ pub mod voice;
 pub use bundle::{Bundle, Manifest, ManifestFile, Voice};
 pub use engine::{Engine, EngineParams, Synthesis, WordTiming};
 pub use error::{Error, Result};
+pub use text::MAX_PARAGRAPH_CHARS;
 pub use voice::VoiceConfig;

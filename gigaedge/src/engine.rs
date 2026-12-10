@@ -1,7 +1,7 @@
 //! The GigaEdge engine: a bundle, one acoustic model and the text frontend.
 //!
 //! The engine takes the text RuVox has already normalized: it folds case,
-//! splits sentences, stresses them, prepares the acoustic input, streams the
+//! splits paragraphs into model-sized chunks, stresses them, prepares the input,
 //! VITS graphs and assembles the mono 24 kHz samples with word timings.
 
 use std::path::Path;
@@ -10,7 +10,7 @@ use crate::acoustic::{AcousticModel, AcousticParams};
 use crate::bundle::Bundle;
 use crate::error::{Error, Result};
 use crate::format::format;
-use crate::text::{SentenceParams, StressParams, Stresser, TextRange, split_sentences};
+use crate::text::{SentenceParams, StressParams, Stresser, TextRange, split_paragraph_chunks};
 use crate::voice::VoiceConfig;
 use tts_engine::{SampleRate, TimedWord, Voice};
 
@@ -100,7 +100,10 @@ impl Engine {
                 language: "ru".to_string(),
             })
             .collect();
-        let model = AcousticModel::load(&models, voice, &params.acoustic)?;
+        let mut model = AcousticModel::load(&models, voice, &params.acoustic)?;
+        // Chunks are capped at 700 raw code points and 650 marked symbols;
+        // zero noise makes the same paragraph produce the same audio.
+        model.set_noise_scales(0.0, 0.0);
         Ok(Self {
             bundle,
             model,
@@ -125,7 +128,7 @@ impl Engine {
             .collect()
     }
 
-    /// Stress and prepare one sentence slice, then emit every decoded acoustic
+    /// Stress and prepare one paragraph chunk, then emit every decoded acoustic
     /// window through `sink` as soon as the model returns it. `cancel` is polled
     /// before the first window, before each window and after each sink call.
     /// This is the single streaming loop: the buffered inherent API collects the
@@ -138,6 +141,16 @@ impl Engine {
         cancel: &dyn Fn() -> bool,
         sink: &mut dyn FnMut(&[f32]),
     ) -> Result<StreamedPhrase> {
+        // The formatter keeps line breaks for paragraph chunking; the acoustic
+        // frontend sees them as spaces, and a one-byte replacement keeps every
+        // word offset inside the slice.
+        let cleaned;
+        let slice = if slice.contains('\n') {
+            cleaned = slice.replace('\n', " ");
+            cleaned.as_str()
+        } else {
+            slice
+        };
         let items = self.stresser.stress(slice)?;
         let (prepared, dropped) = self.stresser.prepare(&items, &self.alphabet)?;
         if !dropped.is_empty() {
@@ -170,8 +183,8 @@ impl Engine {
             word_frames: self.model.word_frames().to_vec(),
         })
     }
-    /// Synthesize `text` in `voice`; `cancel` is polled between sentences and
-    /// audio chunks.
+    /// Synthesize `text` in `voice`; `cancel` is polled between paragraph chunks
+    /// and audio windows.
     pub fn synthesize(
         &mut self,
         text: &str,
@@ -196,7 +209,7 @@ impl Engine {
     /// The one loop behind the inherent, streaming and timed paths.
     ///
     /// `sink` receives audio as soon as a model window is ready; `progress`
-    /// receives `(done, total)` in sentences, with the total known before the
+    /// receives `(done, total)` in paragraph chunks, with the total known before the
     /// first emit. Timings are kept as source byte ranges and milliseconds here
     /// and converted to the shared codepoint timeline by [`timed_words`].
     pub(crate) fn synthesize_impl(
@@ -230,8 +243,8 @@ impl Engine {
                 "the text has no readable characters".to_string(),
             ));
         }
-        let sentences = split_sentences(formatted.text(), &self.sentence_params);
-        if sentences.is_empty() {
+        let chunks = split_paragraph_chunks(formatted.text(), &self.sentence_params);
+        if chunks.is_empty() {
             return Err(Error::InvalidText(
                 "the text has no words to speak".to_string(),
             ));
@@ -240,7 +253,7 @@ impl Engine {
             return Err(Error::Cancelled);
         }
 
-        let total = sentences.len() as u64;
+        let total = chunks.len() as u64;
         progress(0, total);
         let rate = u64::from(self.contract_rate.get());
         let mut pending: Vec<PendingWord> = Vec::new();
@@ -249,15 +262,15 @@ impl Engine {
         let mut model_frames = 0usize;
         let mut pause_ms_before = 0u64;
 
-        for (index, sentence) in sentences.iter().enumerate() {
+        for (index, chunk) in chunks.iter().enumerate() {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            if sentence.range.is_empty() || sentence.range.end() > formatted.len() {
+            if chunk.range.is_empty() || chunk.range.end() > formatted.len() {
                 progress((index + 1) as u64, total);
                 continue;
             }
-            let slice = &formatted.text()[sentence.range.begin..sentence.range.end()];
+            let slice = &formatted.text()[chunk.range.begin..chunk.range.end()];
             let base_frames = model_frames;
             let phrase = self.stream_phrase(slice, speaker, cancel, sink)?;
             model_samples += phrase.samples;
@@ -265,16 +278,16 @@ impl Engine {
             total_samples += phrase.samples;
             for word in phrase.word_frames {
                 pending.push(PendingWord {
-                    source: shift(sentence.range, word.source),
+                    source: shift(chunk.range, word.source),
                     start: base_frames as f64 + word.start,
                     end: base_frames as f64 + word.end,
                     pause_ms: pause_ms_before,
                 });
             }
-            let last = index + 1 == sentences.len();
-            if !last && sentence.pause_after_ms > 0 {
-                let pause = u64::from(sentence.pause_after_ms) * rate / 1000;
-                pause_ms_before += u64::from(sentence.pause_after_ms);
+            let last = index + 1 == chunks.len();
+            if !last && chunk.pause_after_ms > 0 {
+                let pause = u64::from(chunk.pause_after_ms) * rate / 1000;
+                pause_ms_before += u64::from(chunk.pause_after_ms);
                 if pause > 0 {
                     if cancel() {
                         return Err(Error::Cancelled);
@@ -356,7 +369,7 @@ pub(crate) fn timed_words(text: &str, words: Vec<WordTiming>) -> Vec<TimedWord> 
         .collect()
 }
 
-/// What one sentence contributed to the audio: the samples emitted through
+/// What one paragraph chunk contributed to the audio: the samples emitted through
 /// the sink, the model's frame count, and the word frames for timing.
 pub(crate) struct StreamedPhrase {
     pub(crate) samples: usize,

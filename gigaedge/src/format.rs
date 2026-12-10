@@ -1,6 +1,7 @@
 //! The text the acoustic stage sees: lower case, no typographic dashes or
 //! quotes, a period instead of an ellipsis, every byte mapped back to the input.
 //!
+//! Paragraph breaks stay as newlines so the engine can chunk by paragraph.
 //! RuVox normalizes the text before the engine (numbers, units, Latin words,
 //! links), so this stage only folds case and the marks the voice alphabet does
 //! not know.
@@ -47,19 +48,31 @@ pub fn format(input: &str) -> FormattedText {
     let mut text = String::with_capacity(input.len());
     let mut source = Vec::with_capacity(input.len() + 1);
     for (index, ch) in input.char_indices() {
+        // Treat a Windows line break as one newline, not as a blank line.
+        if ch == '\r' && input[index + 1..].starts_with('\n') {
+            continue;
+        }
         let end = index + ch.len_utf8();
+        // A newline from a collapsed CRLF maps to the CR, so a word range
+        // ending at the line break stops before the skipped byte.
+        let source_index = if ch == '\n' && index > 0 && input.as_bytes()[index - 1] == b'\r' {
+            index - 1
+        } else {
+            index
+        };
         let replacement = match ch {
             '\u{2014}' | '\u{2013}' => Some('-'),
-            '\u{00a0}' | '\t' | '\r' | '\n' => Some(' '),
+            '\u{00a0}' | '\t' => Some(' '),
+            '\r' | '\n' => Some('\n'),
             '\u{2026}' => Some('.'),
             '«' | '»' | '“' | '”' | '„' => Some('"'),
             _ => None,
         };
         match replacement {
-            Some(ch) => push_char(&mut text, &mut source, ch, index, end),
+            Some(ch) => push_char(&mut text, &mut source, ch, source_index, end),
             None => {
                 for lower in ch.to_lowercase() {
-                    push_char(&mut text, &mut source, lower, index, end);
+                    push_char(&mut text, &mut source, lower, source_index, end);
                 }
             }
         }
@@ -113,5 +126,38 @@ mod tests {
     fn non_breaking_space_becomes_a_space() {
         let formatted = format("а\u{00a0}б");
         assert_eq!(formatted.text(), "а б");
+    }
+
+    #[test]
+    fn paragraph_breaks_are_preserved() {
+        let formatted = format("Первый.\n\nВторой.");
+        assert_eq!(formatted.text(), "первый.\n\nвторой.");
+    }
+
+    #[test]
+    fn crlf_is_one_newline() {
+        assert_eq!(format("а\r\nб").text(), "а\nб");
+        assert_eq!(format("а\r\n\r\nб").text(), "а\n\nб");
+    }
+
+    #[test]
+    fn crlf_soft_break_is_not_a_paragraph_break() {
+        use crate::text::{SentenceParams, split_paragraph_chunks};
+
+        let soft = format("а\r\nб");
+        assert_eq!(
+            split_paragraph_chunks(soft.text(), &SentenceParams::default()).len(),
+            1
+        );
+        let b = soft.text().rfind('б').expect("б");
+        assert_eq!(
+            soft.source_range(TextRange::new(b, "б".len())),
+            TextRange::new(4, "б".len())
+        );
+        let hard = format("а\r\n\r\nб");
+        assert_eq!(
+            split_paragraph_chunks(hard.text(), &SentenceParams::default()).len(),
+            2
+        );
     }
 }

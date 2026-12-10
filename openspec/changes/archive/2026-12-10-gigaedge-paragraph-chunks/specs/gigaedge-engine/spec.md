@@ -1,0 +1,324 @@
+## MODIFIED Requirements
+
+### Requirement: Inference pipeline and parameters
+
+The engine SHALL run every graph on the CPU execution provider with the
+repository's `ort`/`ort-sys` pins, with intra-op threads sized from the host's
+physical parallelism and at least one thread. It SHALL tokenize the plain text
+with `bert_vocab.txt` wordpieces, run `bert.onnx`, encode the marked text into
+`text_ids` over the voice alphabet with blank interspersion, derive the
+prosody labels from the voice configuration and the question rules, and run
+`text_qf0`, `full_text`, `length_regulator`, `flow` and `decoder` with the
+streaming `prev_outputs` state passed from window to window. When
+`pause_predictor.onnx` is present it SHALL add pauses where the model scores
+above the voice's `pause_threshold`; without the file pauses come from the
+text only.
+
+Inference parameters SHALL come from `voice.json`: `blank_intersperse`,
+`length_scale`, `gain_db`, the streaming windows (`num_frames`,
+`flow_overlap`, `decoder_overlap`) and `model_sample_rate`. The
+`noise_scale` and `noise_scale_w` values SHALL be fixed at 0.0 so the same
+paragraph produces the same audio. Output gain SHALL follow the voice
+reference level; the engine's own `speed` SHALL stay 1.0. The engine SHALL reject at load a voice
+whose speaker is negative or beyond `n_speakers`.
+
+#### Scenario: WAV header and rate
+
+- GIVEN a loaded engine and any Russian text
+- WHEN synthesis returns
+- THEN the WAV is 24 000 Hz mono PCM16 and its sample count matches the
+  reported duration
+
+#### Scenario: Unknown voice is rejected
+
+- GIVEN an engine loaded with voices `voice_1` and `voice_2`
+- WHEN the adapter requests `voice_3`
+- THEN synthesis fails with a `voice_unknown` error and writes no WAV
+
+#### Scenario: Speaker outside the table fails at load
+
+- GIVEN a manifest mapping `voice_1` to speaker `2` and a `voice.json` with
+  `n_speakers: 2`
+- WHEN the engine loads
+- THEN loading fails naming the voice and the session is not opened
+
+#### Scenario: Missing pause model keeps the text pauses
+
+- GIVEN a bundle without `models/pause_predictor.onnx`
+- WHEN the text has no pause marks
+- THEN synthesis succeeds and inserts only the paragraph-chunk and punctuation pauses
+
+### Requirement: Text preparation from normalized input
+
+The engine SHALL treat its input as text the RuVox pipeline has already
+normalized: Russian words with punctuation, digits and units already expanded,
+Latin already transliterated. It MUST NOT expand numbers, units, dates or
+abbreviations, and MUST NOT transliterate Latin; those constructs are the
+pipeline's responsibility and a second normalizer would rewrite them twice.
+
+The preparation SHALL, in order:
+
+1. lower-case the text and map the punctuation RuVox emits to the engine
+   alphabet (`—`/`–` to `-`, `«»`/„“” to `"`, `…` to `.`), keeping `+` stress
+   marks and recording a codepoint map back to the input;
+2. drop codepoints the voice alphabet does not contain, replacing a separator
+   with a space, and report the dropped set in one `tracing::warn`;
+3. split the normalized text into paragraphs at blank lines; a paragraph of
+   at most 700 code points and 650 marked symbols is one acoustic chunk, and a
+   longer paragraph is cut at a sentence boundary, then at a word boundary,
+   then at the 700-code-point and 650-marked-symbol budgets, so every chunk
+   stays below the 800 marked symbols of the acoustic model; the engine inserts
+   the 500 ms paragraph pause after a chunk;
+4. stress every word that has a vowel through the ported `Stresser` in its
+   documented order — explicit `+` from the user dictionary, hyphenated
+   words, ё, homograph rules and priors, overrides, one-vowel words, the
+   stress dictionary, the unknown-word stress model — with the explicit mark
+   always winning;
+5. build the plain spelling for BERT (no stress marks, ё kept as written) and
+   the marked spelling for the acoustic model (upper-case stressed vowels and
+   ё, `^` pauses, no space before `.,;:?!-` and `)`, no space after `(`), with
+   the word ranges in both.
+
+#### Scenario: Two sentences get a pause between them
+
+- GIVEN the normalized text "Привет, мир.\n\nКак дела?"
+- WHEN the engine prepares it
+- THEN the first paragraph chunk ends with `.`, the second with `?`, and a
+  500 ms paragraph pause is emitted between the two audio segments
+
+#### Scenario: A long paragraph is cut below the acoustic limit
+
+- GIVEN a normalized paragraph longer than 700 code points or 650 marked symbols
+- WHEN the engine prepares it
+- THEN it is split into chunks of at most 700 code points and 650 marked symbols at sentence or word
+  boundaries, no chunk crosses the paragraph, and synthesis does not fail with
+  a model-limit error
+
+#### Scenario: A Windows line break is not a paragraph break
+
+- GIVEN the text "а\r\nб" or "а\r\n\r\nб"
+- WHEN the engine prepares it
+- THEN one CRLF pair is one newline, so the first text is one chunk and only
+  the second gets a paragraph pause
+
+#### Scenario: Explicit stress wins over the dictionary
+
+- GIVEN the normalized text contains "молок+о"
+- WHEN the preparation stresses the sentence
+- THEN the marked word carries a single upper-case `О` and no other stress
+  mark is added to it
+
+#### Scenario: A dictionary word receives stress
+
+- GIVEN a word present in `stress.dict` and written without a `+`
+- WHEN the preparation stresses the sentence
+- THEN the marked word carries exactly one upper-case stressed vowel
+
+#### Scenario: ё is restored
+
+- GIVEN a word present in `yo.dict` and written with `е`
+- WHEN the preparation stresses the sentence
+- THEN the plain spelling keeps the written `е` and the marked spelling carries
+  an upper-case `Ё`
+
+#### Scenario: Homograph rule chooses a reading
+
+- GIVEN a homograph with a rule in `homographs.tsv` that matches its neighbours
+  and a default reading that does not
+- WHEN the preparation stresses the sentence
+- THEN the marked word uses the rule's reading
+
+#### Scenario: Unsupported characters are dropped and counted
+
+- GIVEN normalized text containing `«` and `№`
+- WHEN the engine prepares it
+- THEN the symbols do not reach the acoustic model and one warning lists them
+
+#### Scenario: A digit never reaches the model
+
+- GIVEN normalized text that still contains a digit (a pipeline gap)
+- WHEN the engine prepares it
+- THEN the digit is dropped and reported, and synthesis does not fail
+
+### Requirement: Word timestamps
+
+The engine SHALL derive word timestamps from the model's duration output
+(`w_ceil` of `full_text`) instead of a post-hoc character estimate: the frames
+of every symbol inside a word range of the marked text are summed, converted to
+seconds with the frame length observed from the decoded audio, and shifted by
+the pauses the engine inserts before the chunk or word. Each timestamp SHALL
+carry the word text and its `[start, end)` in seconds, and its char offsets SHALL
+be translated through the codepoint map back to the normalized text the
+application passed.
+
+Timestamps SHALL be monotonic, non-overlapping, and inside `[0, duration]`; a
+word with no frames SHALL get a zero-length interval at the previous end. If
+the duration output or the frame ratio cannot be used, the engine SHALL fall
+back to the proportional estimate at chunk granularity instead of failing
+synthesis.
+
+#### Scenario: Words stay in order inside the duration
+
+- GIVEN a two-paragraph text synthesized successfully
+- WHEN the timestamps are read
+- THEN every word starts at or after the previous word's end, every end is at
+  or before the reported duration, and the last word ends at the last spoken
+  sample
+
+#### Scenario: Offsets map back to the input text
+
+- GIVEN normalized text with punctuation the engine maps (`—` to `-`)
+- WHEN the timestamps are read
+- THEN every `original_pos` pair lies inside the normalized text the adapter
+  passed and covers the word it names
+
+#### Scenario: A pause is included in the timeline
+
+- GIVEN two paragraphs with a paragraph pause between them
+- WHEN the timestamps are read
+- THEN the first word of the second paragraph starts after the pause
+
+### Requirement: Cancellation
+
+The engine SHALL check a cancellation flag before every paragraph chunk and before
+every flow/decoder window, drop the phrase and return a `gigaedge_cancelled`
+error without writing a WAV. The engine SHALL remain usable after a
+cancellation: a subsequent synthesis on the same instance succeeds.
+
+#### Scenario: Cancel before the first window
+
+- GIVEN a synthesis that has started and the flag was just set
+- WHEN the engine reaches its next check
+- THEN it returns `gigaedge_cancelled`, no WAV is written, and a new synthesis
+  on the same engine succeeds
+
+#### Scenario: Cancel while playing a long text
+
+- GIVEN a synthesis of a multi-paragraph text
+- WHEN the cancellation flag is set between chunks
+- THEN the engine stops before the next chunk and the adapter reports the
+  entry as cancelled
+
+### Requirement: Shared streaming contract
+
+The engine SHALL implement `tts_engine::StreamingEngine`. Loading SHALL go
+through the same verified bundle path as the inherent constructor and report a
+missing, corrupt or incompatible bundle as the shared typed error variants.
+
+The contract accessors SHALL report the engine identity `gigaedge-tts`, the
+manifest sample rate, the manifest voices in manifest order with language
+`ru`, the engine text profile `gigaedge::profile::PROFILE`, and the 500 ms
+paragraph pause its paragraph splitter inserts, pinned to
+`gigaedge::profile::CHUNK.pauses.paragraph_ms` by a unit test.
+
+`synthesize` SHALL validate in order: the voice (an unknown id returns
+`VoiceUnknown` with the requested id and the available ids), the text (empty,
+whitespace-only or unreadable text returns `InvalidText`), then the
+cancellation token. Nothing SHALL reach the sink before those checks pass.
+
+After validation the engine SHALL own the text plan: it splits the normalized
+text into paragraph chunks of at most 700 code points and 650 marked symbols
+(sentence boundaries first, then word boundaries, then a hard split), stresses
+and prepares each phrase, and emits every decoded acoustic window through the sink as soon as the
+model returns it, instead of accumulating the utterance. Silence between chunks
+SHALL be emitted as zero samples of the declared length. The input
+spans SHALL be ignored: the Russian-only frontend renders no language segments
+and no markup, and `<` and `>` are ordinary characters.
+
+The cancellation token SHALL be polled before the first emit, before every
+emitted window and after every sink call; after cancellation no further sink
+call SHALL happen and the call SHALL return `Error::Cancelled`, leaving the
+instance usable for a later call. `Summary::samples` SHALL equal the total
+number of samples emitted, and `Summary::sample_rate` SHALL equal
+`sample_rate()`.
+
+#### Scenario: Identity and rate come from the bundle
+
+- GIVEN a loaded bundle whose manifest rate is 24 000 Hz
+- WHEN the contract accessors are read
+- THEN `engine_id()` is `gigaedge-tts`, `sample_rate()` is 24 000 Hz,
+  `voices()` lists the manifest voices with language `ru`, and
+  `paragraph_pause()` is 500 ms
+
+#### Scenario: Audio arrives progressively
+
+- GIVEN a text of about ten engine chunks
+- WHEN it is synthesized through the contract
+- THEN the sink is called at least three times and the first call carries less
+  than a third of the total samples
+
+#### Scenario: A long paragraph stays one stream
+
+- GIVEN a paragraph longer than 700 code points or 650 marked symbols
+- WHEN it is synthesized through the contract
+- THEN the engine emits its chunks into the same sink and no synthesis error
+  names the 800-symbol model limit
+
+#### Scenario: Cancellation from the sink stops the stream
+
+- GIVEN a sink that cancels the token during its first call
+- WHEN the engine reaches the next check
+- THEN no further sink call happens, the call returns `Error::Cancelled`, and a
+  following synthesis on the same instance produces audio
+
+#### Scenario: Validation happens before audio
+
+- GIVEN an empty text and an unknown voice
+- WHEN the request is validated
+- THEN `VoiceUnknown` wins over `InvalidText` and no sink call happens
+- AND whitespace-only text with a known voice returns `InvalidText` with no
+  sink call
+- AND text without words (for example `!!!`) returns `InvalidText` with no
+  sink call
+
+#### Scenario: Spans are ignored without misrendering
+
+- GIVEN the text `Функция Vec<T> и ссылка & значение.` with a `CodeBlock` span
+  over `Vec<T>`
+- WHEN it is synthesized through the contract
+- THEN the call returns audio whose sample count matches `Summary::samples`,
+  and the markup characters are handled as ordinary unsupported codepoints
+
+### Requirement: Timed synthesis path
+
+GigaEdge SHALL implement `tts_engine::TimedEngine` over the same paragraph-chunk
+loop and acoustic timing data used by the inherent `synthesize` and
+`StreamingEngine::synthesize` paths. Before a word enters the shared `words`
+buffer, the engine SHALL convert its byte range in the normalized input text to
+a codepoint range, convert millisecond timings to seconds, and remove `+`
+stress hints from the word string. The last word SHALL end at the duration of
+the produced audio. Validation order and cancellation checks SHALL match the
+`StreamingEngine` path.
+
+Paragraph chunks SHALL be the progress units: `(0, chunk_count)` before the
+first chunk, one increasing report per finished chunk, and
+`(chunk_count, chunk_count)` on success.
+
+#### Scenario: Multibyte words use codepoint ranges
+
+- GIVEN the normalized text `ёж мир` and model word frames for both words
+- WHEN the engine fills the shared word buffer
+- THEN the first word reports `start_char == 0`, `end_char == 2`, and the
+  second `start_char == 3`, `end_char == 6`, not UTF-8 byte offsets
+
+#### Scenario: Stress hints are absent from word text
+
+- GIVEN a word whose normalized spelling contains a user-dictionary `+`
+- WHEN the engine emits its `TimedWord`
+- THEN `word` contains the spelling without `+` and its range still covers
+  the original source word
+
+#### Scenario: Timed audio matches streaming audio
+
+- GIVEN a loaded bundle and one valid request
+- WHEN the request is synthesized through `synthesize_timed` and through
+  `StreamingEngine::synthesize`
+- THEN both deliver the same samples and `Summary`, and the timed words' last
+  `end` equals the audio duration
+
+#### Scenario: Progress counts sentences
+
+- GIVEN a text that the paragraph splitter divides into N chunks
+- WHEN `synthesize_timed` succeeds
+- THEN progress starts at `(0, N)` and ends at `(N, N)` with no decreasing
+  `done`

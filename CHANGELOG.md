@@ -66,6 +66,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
+- **GigaEdge speaks whole paragraphs** — the engine now sends one paragraph per
+  model start and uses zero noise, which keeps the rate and F0 steadier than
+  sentence-by-sentence synthesis; a paragraph longer than 700 characters or
+  650 marked symbols is cut at a sentence or word boundary before the model's
+  800-symbol limit.
 - **Piper voices verify their files at load** — each voice is described by a
   `manifest.json` (format version, size and sha256 per file) written when the
   voice downloads and backfilled once for voices installed earlier, so a
