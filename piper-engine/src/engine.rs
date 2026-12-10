@@ -112,8 +112,9 @@ impl PiperEngine {
 
     /// Synthesize one chunk of text and return its samples.
     ///
-    /// The caller owns chunking ([`crate::chunked`]) so the same inference
-    /// serves the contract sink and a host that streams the audio into a file.
+    /// The chunk driver ([`crate::chunked`]) calls this once per chunk and owns
+    /// the bound, the pause silence and the clamp; a host that writes the audio
+    /// to a file reaches the same inference through the same driver.
     pub fn synthesize_chunk(&self, chunk: &str) -> Result<Vec<f32>, Error> {
         // A poisoned lock means a previous inference panicked; the session
         // holds no Rust-side state between calls, so recovering is safe and
@@ -269,38 +270,24 @@ impl StreamingEngine for PiperEngine {
         }
 
         let rate = self.contract_rate;
-        let limit = CHUNK
-            .char_limit()
-            .expect("the Piper chunk plan is char-bounded");
-        let synthesizer = &*self;
-        let mut samples = 0u64;
         let cancelled = || cancel.is_cancelled();
-        chunked::synthesize_chunked(input.text, limit, &cancelled, |chunk, pause| {
-            if pause > 0.0 {
-                let silence = (pause * f64::from(rate.get())).round().max(0.0) as usize;
-                if silence > 0 {
-                    if cancel.is_cancelled() {
-                        return Err(Error::Cancelled);
-                    }
-                    sink(&vec![0.0f32; silence]);
-                    samples += silence as u64;
-                }
-            }
-            if cancel.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            let audio = synthesizer.synthesize_chunk(chunk)?;
-            // G1: the sink range is the contract's, not the decoder's.
-            let mut audio = audio;
-            for sample in &mut audio {
-                *sample = sample.clamp(-1.0, 1.0);
-            }
-            if !audio.is_empty() {
-                sink(&audio);
-                samples += audio.len() as u64;
-            }
-            Ok(f64::from(audio.len() as u32) / f64::from(rate.get()))
-        })?;
+        // The driver owns the chunk bound, the pause silence and the clamp;
+        // this wrapper only counts what reached the host's sink.
+        let samples = {
+            let mut samples = 0u64;
+            let mut counting_sink = |part: &[f32]| {
+                sink(part);
+                samples += part.len() as u64;
+            };
+            chunked::synthesize_chunked(
+                input.text,
+                rate,
+                &cancelled,
+                |chunk| self.synthesize_chunk(chunk),
+                &mut counting_sink,
+            )?;
+            samples
+        };
 
         Ok(Summary {
             sample_rate: rate,
