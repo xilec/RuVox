@@ -1194,6 +1194,7 @@ def write_manifest(out_dir: Path, model_id: str, model_url: str | None, pt_path:
         if p.is_file():
             files.append({"path": p.name, "size": p.stat().st_size, "sha256": sha256_file(p)})
     manifest = {
+        "format_version": 1,
         "model_id": model_id,
         "model_url": model_url,
         "source_pt": {"name": pt_path.name, "sha256": pt_sha256},

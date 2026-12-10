@@ -16,7 +16,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tracing::{debug, info, instrument};
 
-use crate::error::{EngineError, Result};
+use crate::error::{Error, Result};
 
 /// Render a scoped-thread panic payload for error messages (same downcast
 /// as `synthesize_with_fallback` in `lib.rs`).
@@ -36,9 +36,32 @@ pub const PQMF_8K: &str = "pqmf_8k.onnx";
 pub const HOMOSOLVER: &str = "homosolver.onnx";
 pub const ACCENTOR_TENSOR: &str = "accentor_tensor.onnx";
 
+/// Bundle layout version this crate reads.
+pub const FORMAT_VERSION: u32 = 1;
+
+/// A manifest exported before the field existed has no `format_version` and is
+/// version 1 by definition.
+fn default_format_version() -> u32 {
+    FORMAT_VERSION
+}
+
+/// The version slice of `manifest.json`, read before the full manifest.
+///
+/// The shared contract reports an unsupported format as `BundleIncompatible`,
+/// and the conformance fixture for that case carries only the version fields —
+/// so the version must be decided before the provenance fields are required.
+#[derive(Debug, Deserialize)]
+struct ManifestHeader {
+    #[serde(default = "default_format_version")]
+    format_version: u32,
+}
+
 /// `manifest.json` — integrity record written by the exporter.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Manifest {
+    /// Layout version; missing in bundles exported before the field existed.
+    #[serde(default = "default_format_version")]
+    pub format_version: u32,
     pub model_id: String,
     // Provenance fields, kept so the manifest mirrors the exporter's schema
     // and stays debuggable by hand. Intentionally unused by the loader —
@@ -65,14 +88,14 @@ pub struct ManifestFile {
 /// crate boundary. Keep both.
 fn sha256_file(path: &Path) -> Result<String> {
     let file = File::open(path)
-        .map_err(|e| EngineError::Bundle(format!("cannot open {}: {e}", path.display())))?;
+        .map_err(|e| Error::BundleCorrupt(format!("cannot open {}: {e}", path.display())))?;
     let mut reader = BufReader::with_capacity(1 << 20, file);
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
         let n = reader
             .read(&mut buf)
-            .map_err(|e| EngineError::Bundle(format!("cannot read {}: {e}", path.display())))?;
+            .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
         if n == 0 {
             break;
         }
@@ -85,19 +108,36 @@ impl Manifest {
     /// Load and parse `manifest.json` from the bundle directory.
     pub fn load(bundle_dir: &Path) -> Result<Self> {
         let path = bundle_dir.join("manifest.json");
-        let bytes = std::fs::read(&path)
-            .map_err(|e| EngineError::Bundle(format!("cannot read {}: {e}", path.display())))?;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::BundleNotInstalled(bundle_dir.to_path_buf()));
+            }
+            Err(e) => {
+                return Err(Error::BundleCorrupt(format!(
+                    "cannot read {}: {e}",
+                    path.display()
+                )));
+            }
+        };
         Self::parse(&bytes)
     }
-
     /// Parse manifest bytes (already fetched from disk or the network)
     /// without touching the file system. Rejects malformed JSON and empty
     /// file lists.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let header: ManifestHeader = serde_json::from_slice(bytes)
+            .map_err(|e| Error::BundleCorrupt(format!("malformed manifest.json: {e}")))?;
+        if header.format_version != FORMAT_VERSION {
+            return Err(Error::BundleIncompatible {
+                found: header.format_version,
+                expected: FORMAT_VERSION,
+            });
+        }
         let manifest: Self = serde_json::from_slice(bytes)
-            .map_err(|e| EngineError::Bundle(format!("malformed manifest.json: {e}")))?;
+            .map_err(|e| Error::BundleCorrupt(format!("malformed manifest.json: {e}")))?;
         if manifest.files.is_empty() {
-            return Err(EngineError::Bundle(
+            return Err(Error::BundleCorrupt(
                 "manifest.json lists no files".to_string(),
             ));
         }
@@ -105,8 +145,8 @@ impl Manifest {
     }
 
     /// Verify every listed file against size and sha256. Returns the first
-    /// mismatch (in manifest order) as a typed `Bundle` error naming the
-    /// file.
+    /// mismatch (in manifest order) as a typed `BundleCorrupt` error naming
+    /// the file.
     ///
     /// Files are hashed concurrently: sha256 of ~230 MB of models is pure
     /// CPU once the page cache is warm, and sequentially it costs ~115 ms
@@ -123,7 +163,7 @@ impl Manifest {
                 .into_iter()
                 .map(|h| {
                     h.join().map_err(|payload| {
-                        EngineError::Bundle(format!(
+                        Error::BundleCorrupt(format!(
                             "verify thread panicked: {}",
                             panic_message(&payload)
                         ))
@@ -138,9 +178,9 @@ impl Manifest {
     fn verify_entry(&self, bundle_dir: &Path, entry: &ManifestFile) -> Result<()> {
         let path = bundle_dir.join(&entry.path);
         let meta = std::fs::metadata(&path)
-            .map_err(|e| EngineError::Bundle(format!("cannot stat {}: {e}", path.display())))?;
+            .map_err(|e| Error::BundleCorrupt(format!("cannot stat {}: {e}", path.display())))?;
         if meta.len() != entry.size {
-            return Err(EngineError::Bundle(format!(
+            return Err(Error::BundleCorrupt(format!(
                 "size mismatch for {}: expected {}, got {}",
                 entry.path,
                 entry.size,
@@ -149,7 +189,7 @@ impl Manifest {
         }
         let actual = sha256_file(&path)?;
         if !actual.eq_ignore_ascii_case(&entry.sha256) {
-            return Err(EngineError::Bundle(format!(
+            return Err(Error::BundleCorrupt(format!(
                 "sha256 mismatch for {}",
                 entry.path
             )));
@@ -162,7 +202,7 @@ impl Manifest {
     /// would escape the bundle directory.
     pub fn file_path(&self, bundle_dir: &Path, name: &str) -> Result<PathBuf> {
         if name.contains("..") || name.starts_with('/') {
-            return Err(EngineError::Bundle(format!(
+            return Err(Error::BundleCorrupt(format!(
                 "unsafe path in manifest: {name}"
             )));
         }
@@ -213,17 +253,17 @@ const INTRA_OP_THREADS: usize = 8;
 /// compiled-model cache (it only skips optimization). Keep the defaults.
 pub(crate) fn open_session(path: &Path) -> Result<Session> {
     let mut builder = Session::builder()
-        .map_err(|e| EngineError::Bundle(format!("session builder: {}", e.message())))?
+        .map_err(|e| Error::BundleCorrupt(format!("session builder: {}", e.message())))?
         .with_intra_threads(INTRA_OP_THREADS)
         .map_err(|e| {
-            EngineError::Bundle(format!(
+            Error::BundleCorrupt(format!(
                 "with_intra_threads({INTRA_OP_THREADS}): {}",
                 e.message()
             ))
         })?;
     builder
         .commit_from_file(path)
-        .map_err(|e| EngineError::Bundle(format!("failed to open {}: {e}", path.display())))
+        .map_err(|e| Error::BundleCorrupt(format!("failed to open {}: {e}", path.display())))
 }
 
 impl Sessions {
@@ -262,7 +302,7 @@ impl Sessions {
                 .into_iter()
                 .map(|h| {
                     h.join().map_err(|payload| {
-                        EngineError::Bundle(format!(
+                        Error::BundleCorrupt(format!(
                             "session open thread panicked: {}",
                             panic_message(&payload)
                         ))
@@ -399,7 +439,7 @@ mod tests {
         write_manifest(tmp.path(), &[("missing.bin", &"0".repeat(64), 1)]);
         let manifest = Manifest::load(tmp.path()).expect("load manifest");
         let err = manifest.verify(tmp.path()).expect_err("must fail");
-        assert!(matches!(err, EngineError::Bundle(_)));
+        assert!(matches!(err, Error::BundleCorrupt(_)));
     }
 
     #[test]
@@ -433,5 +473,40 @@ mod tests {
         let manifest = Manifest::parse(bytes.as_bytes()).expect("must parse");
         assert_eq!(manifest.files.len(), 1);
         assert_eq!(manifest.files[0].path, "a.onnx");
+    }
+
+    #[test]
+    fn missing_manifest_is_bundle_not_installed() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let err = Manifest::load(tmp.path()).expect_err("must fail");
+        match err {
+            Error::BundleNotInstalled(dir) => assert_eq!(dir, tmp.path()),
+            other => panic!("expected BundleNotInstalled, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn absent_format_version_reads_as_version_1() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_manifest(tmp.path(), &[("a.bin", "abc", 3)]);
+        let manifest = Manifest::load(tmp.path()).expect("load manifest");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(manifest.format_version, 1);
+    }
+
+    #[test]
+    fn unsupported_format_version_is_rejected_before_the_full_parse() {
+        // The header gate must stand on its own: a future manifest may carry
+        // fields this version cannot parse, and it still has to report a
+        // version mismatch rather than "malformed".
+        let bytes = serde_json::json!({"format_version": 2}).to_string();
+        let err = Manifest::parse(bytes.as_bytes()).expect_err("must fail");
+        match err {
+            Error::BundleIncompatible { found, expected } => {
+                assert_eq!(found, 2);
+                assert_eq!(expected, FORMAT_VERSION);
+            }
+            other => panic!("expected BundleIncompatible, got {other:?}"),
+        }
     }
 }

@@ -1,0 +1,29 @@
+[package]
+name = "piper-engine"
+version = "0.1.0"
+description = "In-process Piper TTS voice bundles on ONNX Runtime (piper-rs)"
+authors = []
+license = "GPL-3.0-only"
+repository = "https://github.com/xilec/RuVox"
+edition = "2024"
+rust-version = "1.85"
+
+# `ort`/`ort-sys` pins mirror src-tauri/Cargo.toml exactly (see the long comment
+# there): `load-dynamic` + `disable-linking` mean onnxruntime is dlopened at
+# runtime from `ORT_DYLIB_PATH` (set by nix/devshell.nix and the flake wrapper)
+# instead of fetching a prebuilt blob at build time, which does not work inside
+# the nix sandbox. `piper-rs` builds its session through the same `ort`, so the
+# feature sets must agree.
+[dependencies]
+tts-contract = { path = "../tts-contract" }
+tts-engine = { path = "../tts-engine" }
+piper-rs = "0.2.0"
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["load-dynamic"] }
+ort-sys = { version = "=2.0.0-rc.12", default-features = false, features = ["disable-linking"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

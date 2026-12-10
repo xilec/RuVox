@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use tracing::debug;
 
-use crate::error::{EngineError, Result};
+use crate::error::{Error, Result};
 
 /// Result of [`prepare_text_input`]: the filtered sentence fed to the
 /// accentor, the letter-only "clean" sentence used for the emptiness check,
@@ -162,16 +162,16 @@ pub fn build_sequence(
     eos_token: &str,
 ) -> Result<BuiltSequence> {
     let sos = symbol_to_id.get(sos_token).ok_or_else(|| {
-        EngineError::Bundle(format!("sos token {sos_token:?} missing from symbol_to_id"))
+        Error::BundleCorrupt(format!("sos token {sos_token:?} missing from symbol_to_id"))
     })?;
     let eos = symbol_to_id.get(eos_token).ok_or_else(|| {
-        EngineError::Bundle(format!("eos token {eos_token:?} missing from symbol_to_id"))
+        Error::BundleCorrupt(format!("eos token {eos_token:?} missing from symbol_to_id"))
     })?;
     let single_char = |token: &str| {
         let mut chars = token.chars();
         match (chars.next(), chars.next()) {
             (Some(c), None) => Ok(c),
-            _ => Err(EngineError::Bundle(format!(
+            _ => Err(Error::BundleCorrupt(format!(
                 "sos/eos token {token:?} is not a single char"
             ))),
         }

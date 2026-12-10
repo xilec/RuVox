@@ -14,7 +14,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::error::{EngineError, Result};
+use crate::error::{Error, Result};
 
 /// Accentor constants from `frontend.json.accentor`.
 #[derive(Debug, Clone, Deserialize)]
@@ -68,9 +68,9 @@ impl FrontendConfig {
     pub fn load(bundle_dir: &Path) -> Result<Self> {
         let path = bundle_dir.join("frontend.json");
         let text = std::fs::read_to_string(&path)
-            .map_err(|e| EngineError::Bundle(format!("cannot read {}: {e}", path.display())))?;
+            .map_err(|e| Error::BundleCorrupt(format!("cannot read {}: {e}", path.display())))?;
         serde_json::from_str(&text)
-            .map_err(|e| EngineError::Bundle(format!("malformed frontend.json: {e}")))
+            .map_err(|e| Error::BundleCorrupt(format!("malformed frontend.json: {e}")))
     }
 
     /// Speaker name → model speaker id.

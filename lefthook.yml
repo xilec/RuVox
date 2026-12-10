@@ -5,7 +5,7 @@ pre-commit:
   parallel: true
   commands:
     cargo-fmt:
-      glob: "{src-tauri,tts-normalize,silero-native,tts-contract,teratts}/**/*.rs"
+      glob: "{src-tauri,tts-normalize,silero-native,tts-contract,teratts,gigaedge,piper-engine,tts-engine}/**/*.rs"
       run: cargo fmt --all -- --check
     ruff:
       glob: "ttsd/**/*.py"

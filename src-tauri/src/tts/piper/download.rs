@@ -28,9 +28,10 @@ use serde_json::json;
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
 
-use super::catalog;
 use crate::tts::TtsError;
 use crate::tts::supervisor::Emitter;
+use piper_engine::catalog;
+use piper_engine::manifest::Manifest;
 
 /// Throttle progress events to ~1 per 256 KB so the IPC bridge does not
 /// drown the renderer.
@@ -85,6 +86,10 @@ pub async fn download_voice(
         } else {
             emit_skip(emitter, voice_id, "onnx", 1, 2);
         }
+        // Write the integrity record the engine verifies before a load. Both
+        // branches land here, so an install that predates the format gets its
+        // manifest on the next download attempt too.
+        write_manifest(&dest_dir, voice_id, &[json_filename, onnx_filename]).await?;
         Ok::<_, TtsError>(())
     }
     .await;
@@ -109,6 +114,27 @@ pub async fn download_voice(
         }
     }
     result
+}
+
+/// Write `manifest.json` for a complete voice directory.
+///
+/// Hashing ~63 MB of weights is CPU work, so it runs on a blocking thread.
+async fn write_manifest(dest_dir: &Path, voice_id: &str, files: &[String]) -> Result<(), TtsError> {
+    let dir = dest_dir.to_path_buf();
+    let voice_id = voice_id.to_string();
+    let files = files.to_vec();
+    tokio::task::spawn_blocking(move || {
+        Manifest::build(&voice_id, &dir, &files).and_then(|manifest| manifest.write(&dir))
+    })
+    .await
+    .map_err(|e| TtsError::Ttsd {
+        code: "voice_download_failed".to_string(),
+        message: format!("manifest task panicked: {e}"),
+    })?
+    .map_err(|e| TtsError::Ttsd {
+        code: "voice_download_failed".to_string(),
+        message: format!("cannot write the voice manifest: {e}"),
+    })
 }
 
 fn emit_skip(emitter: &Emitter, voice_id: &str, kind: &str, idx: u32, total: u32) {
@@ -232,6 +258,10 @@ mod tests {
 
         let (emitter, log) = recording_emitter();
         download_voice(dir.path(), voice, &emitter).await.unwrap();
+        let manifest = Manifest::load(&voice_dir).expect("manifest written by the download");
+        manifest
+            .verify(&voice_dir)
+            .expect("manifest matches the files on disk");
 
         let log = log.lock().unwrap();
         let names: Vec<&str> = log.iter().map(|(n, _)| n.as_str()).collect();

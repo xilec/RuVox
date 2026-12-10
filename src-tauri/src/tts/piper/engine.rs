@@ -1,24 +1,19 @@
-//! `piper-rs`-backed [`TtsEngine`] implementation.
+//! [`TtsEngine`] adapter over the `piper-engine` crate.
 //!
-//! Loads a `.onnx` voice + `.onnx.json` config from
-//! `<voices_dir>/<voice_id>/`. Inference runs in `spawn_blocking` because
-//! piper-rs's synthesis is synchronous CPU work. Long text is synthesized in
-//! bounded chunks (`super::chunked`) — a single unchunked VITS inference
-//! grows activation memory quadratically and froze machines (#155).
+//! The crate owns the voice bundle: manifest verification, model loading,
+//! chunk planning and single-chunk inference. This adapter owns what belongs
+//! to the application: resolving the voice directory, streaming the samples
+//! into a WAV file, the chunk timeline behind the word timestamps,
+//! cancellation and the supervisor events.
 //!
-//! ## Why a `Mutex<Piper>` instead of a shared read-only handle
-//!
-//! piper-rs 0.2.0's `Piper::create` takes `&mut self` (the ONNX Runtime
-//! session is mutated during inference), so concurrent synthesis calls for
-//! the same loaded voice must serialize on a lock. `parking_lot::Mutex` is
-//! used (not `tokio::sync::Mutex`) because the lock is only ever held inside
-//! a `spawn_blocking` closure — a synchronous context, never across an
-//! `.await`.
+//! Inference runs in `spawn_blocking` because it is synchronous CPU work. The
+//! crate's engine keeps the piper-rs session behind a mutex, so a
+//! `Arc<PiperEngine>` can cross into the blocking thread and stay `Sync`.
 //!
 //! ## Failure mapping
 //! - voice files missing → `TtsError::Ttsd { code: "voice_not_installed", … }`
-//! - voice load failure (config read/parse, ORT session build) → `TtsError::Ttsd { code: "piper_load_failed", … }`
-//! - phonemizer / ONNX inference failure → `TtsError::Ttsd { code: "piper_*_failed", … }`
+//! - manifest/model load failure → `TtsError::Ttsd { code: "piper_load_failed", … }`
+//! - phonemizer / ONNX inference failure → `TtsError::Ttsd { code: "piper_synthesis_failed", … }`
 //! - cancelled between chunks → `TtsError::Ttsd { code: "piper_cancelled", … }`
 //! - WAV write failure → `TtsError::Ipc(io::Error)`
 
@@ -28,38 +23,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use piper_rs::{ModelConfig, Piper};
+use piper_engine::PiperEngine as VoiceEngine;
+use piper_engine::catalog;
+use piper_engine::chunked::{ChunkedTimeline, synthesize_chunked};
+use piper_engine::manifest::Manifest;
+use piper_engine::profile::CHUNK;
 use serde_json::json;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
+use tts_engine::Error as EngineError;
 
-use super::chunked::{ChunkedTimeline, synthesize_chunked};
 use super::timestamps::estimate_timestamps_chunked;
 use crate::tts::engine::{EngineKind, TtsEngine};
-use crate::tts::piper::profile::CHUNK;
 use crate::tts::supervisor::Emitter;
 use crate::tts::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError};
-
-/// VITS `length_scale` applied at synthesis time. The Piper voice configs
-/// ship `length_scale: 1.0` which sounds slow on Russian voices; 0.8 cuts
-/// audio length by ~20% while keeping the natural prosody (we change the
-/// model's own duration prediction, not a post-process resample).
-const PIPER_LENGTH_SCALE: f32 = 0.8;
-
-/// Maximum codepoints per synthesis chunk, from the engine's declared chunk bound.
-/// VITS encoder grows activation memory quadratically with input length (#155):
-/// a single unchunked inference over ~22 KB of text requests multi-GB tensors
-/// and can freeze the machine. Measured peak process RSS per single-chunk
-/// inference (`piper_chunk_limit_probe`, ruslan voice): 300 cp → ~0.5 GB,
-/// 600 cp → ~0.9 GB, 1800 cp → ~3 GB, while per-codepoint synthesis time is
-/// nearly flat across that range. The declared 500 cp (≈3-5 sentences) sits
-/// safely below the 600-point ~0.9 GB peak while keeping chunks big enough for
-/// natural sentence grouping.
-fn max_chunk_chars() -> usize {
-    CHUNK
-        .char_limit()
-        .expect("piper profile declares a codepoint chunk limit")
-}
 
 type LoadedSlot = Arc<RwLock<Option<LoadedVoice>>>;
 
@@ -97,22 +74,13 @@ pub struct PiperEngine {
 
 struct LoadedVoice {
     id: String,
-    piper: Arc<Mutex<Piper>>,
-    /// Per-voice tuning read from the `.onnx.json` config, kept alongside
-    /// our own `PIPER_LENGTH_SCALE` override at synthesis time.
-    noise_scale: f32,
-    noise_w: f32,
-    /// Fixed per voice; the streaming WAV writer needs it before the first
-    /// chunk is synthesized.
-    sample_rate: u32,
+    engine: Arc<VoiceEngine>,
 }
 
 /// Lightweight handle returned from `ensure_loaded` — keeps the model alive
 /// while a synthesize call runs without holding the engine's RwLock.
 struct LoadedHandle {
-    piper: Arc<Mutex<Piper>>,
-    noise_scale: f32,
-    noise_w: f32,
+    engine: Arc<VoiceEngine>,
     sample_rate: u32,
 }
 
@@ -129,12 +97,29 @@ impl PiperEngine {
         }
     }
 
-    /// Resolve `<voices_dir>/<voice_id>/ru_RU-<voice_id>-medium.onnx.json`.
-    /// Matches the rhasspy file naming convention.
-    fn config_path_for(voices_dir: &Path, voice_id: &str) -> PathBuf {
-        voices_dir
-            .join(voice_id)
-            .join(format!("ru_RU-{voice_id}-medium.onnx.json"))
+    /// The voice config file the loader will read for `voice_id`, resolved
+    /// through the catalogue's naming rule; `None` for a voice the catalogue
+    /// does not know.
+    fn voice_config_path(voices_dir: &Path, voice_id: &str) -> Option<PathBuf> {
+        let voice = catalog::lookup(voice_id)?;
+        Some(
+            voices_dir
+                .join(voice_id)
+                .join(voice.model_config_filename()),
+        )
+    }
+
+    /// The error both the fast path and the warmup report for a voice that is
+    /// not on disk; its code drives the automatic download on the next
+    /// synthesis.
+    fn voice_not_installed(voices_dir: &Path, voice_id: &str) -> TtsError {
+        TtsError::Ttsd {
+            code: "voice_not_installed".to_string(),
+            message: format!(
+                "Piper voice \"{voice_id}\" не установлен ({}).",
+                voices_dir.join(voice_id).display()
+            ),
+        }
     }
 
     /// Load (or reload, if voice changed) the Piper model.
@@ -146,51 +131,93 @@ impl PiperEngine {
                 && loaded.id == voice_id
             {
                 return Ok(LoadedHandle {
-                    piper: Arc::clone(&loaded.piper),
-                    noise_scale: loaded.noise_scale,
-                    noise_w: loaded.noise_w,
-                    sample_rate: loaded.sample_rate,
+                    engine: Arc::clone(&loaded.engine),
+                    sample_rate: loaded.engine.rate(),
                 });
             }
         }
 
-        let config_path = Self::config_path_for(&self.voices_dir, voice_id);
-        if !config_path.exists() {
-            return Err(TtsError::Ttsd {
-                code: "voice_not_installed".to_string(),
-                message: format!(
-                    "Piper voice \"{voice_id}\" не установлен ({}).",
-                    config_path.display()
-                ),
-            });
+        if !Self::voice_config_path(&self.voices_dir, voice_id).is_some_and(|p| p.exists()) {
+            return Err(Self::voice_not_installed(&self.voices_dir, voice_id));
         }
 
         let voice_id_owned = voice_id.to_string();
-        let cfg = config_path.clone();
-        let (piper, noise_scale, noise_w, sample_rate) =
-            tokio::task::spawn_blocking(move || load_voice_blocking(&cfg))
+        let voices_dir = self.voices_dir.clone();
+        let engine =
+            tokio::task::spawn_blocking(move || load_voice_blocking(&voices_dir, &voice_id_owned))
                 .await
                 .map_err(|e| TtsError::Ttsd {
                     code: "piper_load_panic".to_string(),
-                    message: format!("piper-rs load task panicked: {e}"),
+                    message: format!("piper-engine load task panicked: {e}"),
                 })??;
 
-        let piper = Arc::new(Mutex::new(piper));
         let mut guard = self.loaded.write().await;
         *guard = Some(LoadedVoice {
-            id: voice_id_owned,
-            piper: Arc::clone(&piper),
-            noise_scale,
-            noise_w,
-            sample_rate,
+            id: voice_id.to_string(),
+            engine: Arc::clone(&engine),
         });
+        let sample_rate = engine.rate();
         info!(target: "tts::piper", "loaded voice \"{voice_id}\" (sr={sample_rate})");
         Ok(LoadedHandle {
-            piper,
-            noise_scale,
-            noise_w,
+            engine,
             sample_rate,
         })
+    }
+}
+
+/// Load one voice bundle on a blocking thread, backfilling its manifest.
+///
+/// Voice directories installed before the bundle format existed have no
+/// `manifest.json`; the contract requires one for a verified load, so it is
+/// written once here (hashing ~63 MB of weights) and verified on every load
+/// afterwards.
+fn load_voice_blocking(voices_dir: &Path, voice_id: &str) -> Result<Arc<VoiceEngine>, TtsError> {
+    let bundle_dir = voices_dir.join(voice_id);
+    if !Manifest::is_installed(&bundle_dir) {
+        let voice = catalog::lookup(voice_id).ok_or_else(|| TtsError::Ttsd {
+            code: "voice_not_installed".to_string(),
+            message: format!("неизвестный голос Piper: \"{voice_id}\""),
+        })?;
+        let files = vec![voice.model_filename(), voice.model_config_filename()];
+        Manifest::build(voice_id, &bundle_dir, &files)
+            .and_then(|manifest| manifest.write(&bundle_dir))
+            .map_err(map_load_error)?;
+        info!(target: "tts::piper", "wrote the voice bundle manifest for \"{voice_id}\"");
+    }
+    VoiceEngine::load_voice(&bundle_dir)
+        .map(Arc::new)
+        .map_err(map_load_error)
+}
+
+fn map_load_error(error: EngineError) -> TtsError {
+    match error {
+        EngineError::BundleNotInstalled(dir) => TtsError::Ttsd {
+            code: "voice_not_installed".to_string(),
+            message: format!("Piper voice не установлен ({}).", dir.display()),
+        },
+        other => TtsError::Ttsd {
+            code: "piper_load_failed".to_string(),
+            message: format!("piper-engine load failed: {other}"),
+        },
+    }
+}
+
+fn map_synthesis_error(error: EngineError) -> TtsError {
+    match error {
+        EngineError::Cancelled => TtsError::Ttsd {
+            code: "piper_cancelled".to_string(),
+            message: "Синтез отменён".to_string(),
+        },
+        error @ (EngineError::VoiceUnknown { .. } | EngineError::InvalidText(_)) => {
+            TtsError::Ttsd {
+                code: "bad_input".to_string(),
+                message: error.to_string(),
+            }
+        }
+        other => TtsError::Ttsd {
+            code: "piper_synthesis_failed".to_string(),
+            message: format!("piper synthesis failed: {other}"),
+        },
     }
 }
 
@@ -205,7 +232,7 @@ impl TtsEngine for PiperEngine {
     /// voice file itself is not hashed — the name is the catalog identity.
     /// Unknown voice ids yield `None`.
     async fn model_info(&self, voice: &str) -> Option<ModelInfo> {
-        super::catalog::lookup(voice).map(|v| ModelInfo {
+        catalog::lookup(voice).map(|v| ModelInfo {
             name: v.model_filename(),
             sha256: None,
             bundle_version: None,
@@ -228,32 +255,33 @@ impl TtsEngine for PiperEngine {
         tokio::spawn(async move {
             (emitter)("model_loading", json!({ "engine": "piper" }));
 
-            let config_path = PiperEngine::config_path_for(&voices_dir, &voice_id);
-            if !config_path.exists() {
+            let config_installed =
+                PiperEngine::voice_config_path(&voices_dir, &voice_id).is_some_and(|p| p.exists());
+            if !config_installed {
                 let msg = format!(
                     "Piper voice \"{voice_id}\" не установлен ({}).",
-                    config_path.display()
+                    voices_dir.join(&voice_id).display()
                 );
                 warn!(target: "tts::piper", "warmup skipped: {msg}");
                 (emitter)("model_error", json!({ "engine": "piper", "message": msg }));
                 return;
             }
 
-            let cfg = config_path.clone();
-            let load_result = tokio::task::spawn_blocking(move || load_voice_blocking(&cfg)).await;
+            let voices_dir_for_load = voices_dir.clone();
+            let voice_id_for_load = voice_id.clone();
+            let load_result = tokio::task::spawn_blocking(move || {
+                load_voice_blocking(&voices_dir_for_load, &voice_id_for_load)
+            })
+            .await;
 
             match load_result {
-                Ok(Ok((piper, noise_scale, noise_w, sample_rate))) => {
-                    let piper = Arc::new(Mutex::new(piper));
+                Ok(Ok(engine)) => {
                     let mut guard = slot.write().await;
                     *guard = Some(LoadedVoice {
                         id: voice_id,
-                        piper,
-                        noise_scale,
-                        noise_w,
-                        sample_rate,
+                        engine,
                     });
-                    info!(target: "tts::piper", "warmup complete (sr={sample_rate})");
+                    info!(target: "tts::piper", "warmup complete");
                     (emitter)("model_loaded", json!({ "engine": "piper" }));
                 }
                 Ok(Err(e)) => {
@@ -283,20 +311,15 @@ impl TtsEngine for PiperEngine {
         char_mapping: Option<Vec<CharMappingEntry>>,
     ) -> Result<SynthesizeOutput, TtsError> {
         let handle = self.ensure_loaded(&voice).await?;
-        let piper = Arc::clone(&handle.piper);
-        let noise_scale = handle.noise_scale;
-        let noise_w = handle.noise_w;
+        let engine = Arc::clone(&handle.engine);
         let sample_rate = handle.sample_rate;
         let text_for_blocking = text.clone();
 
         // A fresh flag per synthesis: a cancel racing a new synthesize can
-        // never leak into it (no shared state to reset). Concurrent
-        // syntheses serialize on the model mutex; the slot registers the
-        // flag only while this synthesis holds that mutex, so `kill_current`
-        // always targets the inference actually running. The guard covers
-        // the async side: if this task is aborted while its blocking loop
-        // still waits for the model mutex, the guard drop sets the flag and
-        // the orphaned loop stops before its first chunk.
+        // never leak into it (no shared state to reset). The guard covers the
+        // async side: if this task is aborted while its blocking loop still
+        // waits for the model mutex, the guard drop sets the flag and the
+        // orphaned loop stops before its first chunk.
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancel_slot = Arc::clone(&self.cancel_current);
         let _cancel_guard = CancelFlagGuard(Arc::clone(&cancelled));
@@ -308,66 +331,53 @@ impl TtsEngine for PiperEngine {
                 .map_err(TtsError::Ipc)?;
         }
 
-        // The model mutex is held for the whole chunk loop: chunks must hit
-        // the same loaded voice, and piper-rs's session takes `&mut` anyway.
         // Samples stream straight into the WAV as each chunk is synthesized —
         // accumulating the full text's samples would make RSS grow linearly
         // with input length (manual-pass finding on #155).
         let out_wav_for_write = out_wav.clone();
         let timeline = tokio::task::spawn_blocking(move || -> Result<ChunkedTimeline, TtsError> {
-            let mut piper = piper.lock();
-            *cancel_slot.lock() = Some(Arc::clone(&cancelled));
+            let cancel_flag = Arc::clone(&cancelled);
+            *cancel_slot.lock() = Some(Arc::clone(&cancel_flag));
             let mut writer = hound::WavWriter::create(&out_wav_for_write, wav_spec(sample_rate))
                 .map_err(map_hound_err)?;
+            let probe = || cancelled.load(Ordering::Relaxed);
+            // A disk error must not masquerade as an inference failure: the
+            // driver's error type is the engine error, so the sink stashes the
+            // real `TtsError::Ipc` here and aborts the driver with a marker.
+            let mut wav_failure: Option<TtsError> = None;
+            let chunk_limit = CHUNK
+                .char_limit()
+                .expect("the Piper profile declares a codepoint chunk limit");
             let result = synthesize_chunked(
                 &text_for_blocking,
-                max_chunk_chars(),
-                &cancelled,
+                chunk_limit,
+                &probe,
                 |chunk, pause_before| {
                     if pause_before > 0.0 {
                         let silence = (pause_before * f64::from(sample_rate)).round() as usize;
                         for _ in 0..silence {
-                            writer.write_sample(0.0f32).map_err(map_hound_err)?;
+                            writer
+                                .write_sample(0.0f32)
+                                .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
                         }
                     }
-                    let (samples, chunk_sr) = piper
-                        .create(
-                            chunk,
-                            false,
-                            None,
-                            Some(PIPER_LENGTH_SCALE),
-                            Some(noise_scale),
-                            Some(noise_w),
-                        )
-                        .map_err(|e| TtsError::Ttsd {
-                            code: "piper_synthesis_failed".to_string(),
-                            message: format!("Piper::create failed: {e}"),
-                        })?;
-                    // Every chunk of one voice runs through the same
-                    // model config, so the rate is the configured one; a
-                    // mismatch would mean the model was swapped
-                    // mid-synthesis, which the lock prevents.
-                    debug_assert_eq!(sample_rate, chunk_sr);
-                    for &s in &samples {
+                    let samples = engine.synthesize_chunk(chunk)?;
+                    for &sample in &samples {
                         writer
-                            .write_sample(s.clamp(-1.0, 1.0))
-                            .map_err(map_hound_err)?;
+                            .write_sample(sample.clamp(-1.0, 1.0))
+                            .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
                     }
-                    let duration = if sample_rate == 0 {
-                        0.0
-                    } else {
-                        samples.len() as f64 / f64::from(sample_rate)
-                    };
-                    Ok(duration)
+                    Ok(samples.len() as f64 / f64::from(sample_rate))
                 },
-            );
+            )
+            .map_err(map_synthesis_error);
             // Unregister only if we still own the slot — a successor may
             // have installed its own flag after we released the model
             // mutex, and kill_current must never aim at a stale flag.
             if cancel_slot
                 .lock()
                 .as_ref()
-                .is_some_and(|f| Arc::ptr_eq(f, &cancelled))
+                .is_some_and(|f| Arc::ptr_eq(f, &cancel_flag))
             {
                 *cancel_slot.lock() = None;
             }
@@ -381,6 +391,9 @@ impl TtsEngine for PiperEngine {
                 // writer is dropped without `finalize`, so the stub file
                 // it already created must be removed explicitly.
                 Err(e) => {
+                    // A stashed disk error wins: the driver's marker only says
+                    // that the sink stopped.
+                    let error = wav_failure.unwrap_or(e);
                     drop(writer);
                     if let Err(remove_err) = std::fs::remove_file(&out_wav_for_write)
                         && remove_err.kind() != std::io::ErrorKind::NotFound
@@ -391,7 +404,7 @@ impl TtsEngine for PiperEngine {
                             out_wav_for_write
                         );
                     }
-                    Err(e)
+                    Err(error)
                 }
             }
         })
@@ -417,6 +430,12 @@ impl TtsEngine for PiperEngine {
     /// chunk inference; the chunk in flight still finishes. A cancelled
     /// synthesis returns `piper_cancelled`, discards all synthesized samples
     /// and writes no WAV.
+    ///
+    /// Best effort by construction: the flag is registered when a synthesis
+    /// starts and only the most recent registration is kept, so this targets
+    /// the newest synthesis and an older one that still waits for the model
+    /// lock finishes on its own. The application only kills on an engine
+    /// switch, where a single synthesis is running.
     async fn kill_current(&self) {
         let registered = self
             .cancel_current
@@ -443,54 +462,6 @@ impl TtsEngine for PiperEngine {
     }
 }
 
-/// Synchronous helper for the blocking thread: load the model and read the
-/// per-voice tuning (`noise_scale`, `noise_w`, `sample_rate`) from the
-/// `.onnx.json` config that ships alongside the `.onnx` model.
-fn load_voice_blocking(config_path: &Path) -> Result<(Piper, f32, f32, u32), TtsError> {
-    // The `.onnx` model path is the `.onnx.json` config path with its
-    // trailing `.json` extension stripped (rhasspy's file naming convention).
-    let model_path = config_path.with_extension("");
-
-    let cfg_text = std::fs::read_to_string(config_path).map_err(|e| TtsError::Ttsd {
-        code: "piper_load_failed".to_string(),
-        message: format!("failed to read piper config {}: {e}", config_path.display()),
-    })?;
-    let cfg: ModelConfig = serde_json::from_str(&cfg_text).map_err(|e| TtsError::Ttsd {
-        code: "piper_load_failed".to_string(),
-        message: format!("failed to parse piper config: {e}"),
-    })?;
-
-    // The session is built by hand instead of `Piper::new` to disable ORT's
-    // memory-pattern cache. ORT keeps one pattern per distinct input shape,
-    // and chunked synthesis feeds the model a different (chunk-length) shape
-    // almost every call, so the cache grows to ~200 MB over a long synthesis
-    // (`piper_variable_shape_memory_probe`: plateau ~1.0 GB with patterns vs
-    // ~0.8 GB without). Patterns only pay off when the same shape recurs,
-    // which rarely happens across variable-length chunks.
-    let session = ort::session::Session::builder()
-        .map_err(|e| TtsError::Ttsd {
-            code: "piper_load_failed".to_string(),
-            message: format!("failed to create ORT session builder: {e}"),
-        })?
-        .with_memory_pattern(false)
-        .map_err(|e| TtsError::Ttsd {
-            code: "piper_load_failed".to_string(),
-            message: format!("failed to configure ORT session: {e}"),
-        })?
-        .commit_from_file(&model_path)
-        .map_err(|e| TtsError::Ttsd {
-            code: "piper_load_failed".to_string(),
-            message: format!("failed to load piper model {}: {e}", model_path.display()),
-        })?;
-
-    let noise_scale = cfg.inference.noise_scale;
-    let noise_w = cfg.inference.noise_w;
-    let sample_rate = cfg.audio.sample_rate;
-    let piper = Piper::from_session(session, cfg);
-
-    Ok((piper, noise_scale, noise_w, sample_rate))
-}
-
 /// WAV format for streamed chunk audio: mono 32-bit float at the voice's
 /// sample rate.
 ///
@@ -510,6 +481,14 @@ fn wav_spec(sample_rate: u32) -> hound::WavSpec {
     }
 }
 
+/// A WAV write failure is `TtsError::Ipc`, but the chunk driver's error type
+/// is the engine contract's; stash the real error and abort the driver with a
+/// marker that the caller replaces.
+fn stash_wav_error(slot: &mut Option<TtsError>, error: hound::Error) -> EngineError {
+    *slot = Some(map_hound_err(error));
+    EngineError::Synthesis("cannot write the audio file".to_string())
+}
+
 fn map_hound_err(e: hound::Error) -> TtsError {
     match e {
         hound::Error::IoError(io) => TtsError::Ipc(io),
@@ -520,11 +499,12 @@ fn map_hound_err(e: hound::Error) -> TtsError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use piper_engine::catalog::VOICES;
 
     /// The guard covers the async side of cancellation: when the synthesize
     /// task is aborted (dropping the guard) while its blocking chunk loop is
-    /// still queued for the model mutex, the loop must observe the flag and
-    /// stop instead of synthesizing for nobody.
+    /// still queued, the loop must observe the flag and stop instead of
+    /// synthesizing for nobody.
     #[test]
     fn cancel_flag_guard_sets_flag_on_drop() {
         let flag = Arc::new(AtomicBool::new(false));
@@ -537,10 +517,8 @@ mod tests {
     }
 
     /// `kill_current` must reach the chunk loop through the cancel flag —
-    /// Piper has no subprocess to kill, the flag is the whole mechanism. The
-    /// flag belongs to whichever synthesis holds the model (registered in the
-    /// slot under the model mutex); with no synthesis running, kill is a
-    /// no-op.
+    /// Piper has no subprocess to kill, the flag is the whole mechanism. With
+    /// no synthesis registered, kill is a no-op.
     #[tokio::test]
     async fn kill_current_sets_the_registered_cancel_flag() {
         let (emitter, _) = crate::tts::supervisor::test_helpers::recording_emitter();
@@ -555,6 +533,45 @@ mod tests {
         *engine.cancel_current.lock() = Some(Arc::clone(&flag));
         engine.kill_current().await;
         assert!(flag.load(Ordering::Relaxed));
+    }
+
+    /// The static catalogue mirrors what the crate advertises; a voice the
+    /// adapter can resolve is a voice the engine can load and label.
+    #[test]
+    fn catalog_and_engine_agree_on_the_voice_set() {
+        let ids: Vec<&str> = VOICES.iter().map(|v| v.id).collect();
+        assert!(ids.contains(&catalog::DEFAULT_VOICE));
+        assert_eq!(ids.len(), 4);
+    }
+
+    /// A pre-format voice directory gets a manifest written before the load,
+    /// and the load then verifies it; a manifest listing a missing file is
+    /// reported as a load failure, not silently repaired.
+    #[test]
+    fn manifest_backfill_runs_before_the_load() {
+        // A voice directory installed before the manifest format existed:
+        // the load path must write the manifest itself (the load then fails on
+        // the dummy weights, which is beside the point).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let voice_dir = dir.path().join("ruslan");
+        std::fs::create_dir_all(&voice_dir).expect("voice dir");
+        std::fs::write(voice_dir.join("ru_RU-ruslan-medium.onnx"), b"weights")
+            .expect("write model");
+        std::fs::write(voice_dir.join("ru_RU-ruslan-medium.onnx.json"), b"{}")
+            .expect("write config");
+        assert!(!Manifest::is_installed(&voice_dir));
+
+        let error = match load_voice_blocking(dir.path(), "ruslan") {
+            Ok(_) => panic!("dummy weights must not load"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(&error, TtsError::Ttsd { code, .. } if code != "voice_not_installed"),
+            "unexpected mapping: {error:?}"
+        );
+        let manifest = Manifest::load(&voice_dir).expect("backfilled manifest");
+        assert_eq!(manifest.model_id, "ruslan");
+        manifest.verify(&voice_dir).expect("verify manifest");
     }
 
     /// `wav_spec` must produce a mono 32-bit-float WAV — the exact format

@@ -16,6 +16,7 @@ Inside the dev shell (`nix develop`):
 ```bash
 cargo test --manifest-path silero-native/Cargo.toml                    # unit tier
 SILERO_NATIVE_BUNDLE=tmp/bundle-v5 cargo test --manifest-path silero-native/Cargo.toml  # parity tier
+SILERO_NATIVE_BUNDLE=tmp/bundle-v5 cargo test --manifest-path silero-native/Cargo.toml --test conformance  # the twelve contract rules
 cargo clippy --manifest-path silero-native/Cargo.toml --all-targets --no-deps -- -D warnings
 ```
 

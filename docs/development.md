@@ -60,6 +60,7 @@ nix develop -c pnpm tauri dev
 ├── silero-native/          # Native Silero v5 engine (ONNX Runtime, no Python)
 ├── teratts/                # TeraTTSv2 engine (ONNX Runtime, 44.1 kHz) + bundle exporter
 ├── gigaedge/               # GigaEdge TTS engine (ONNX Runtime, 24 kHz) + bundle exporter
+├── piper-engine/           # Piper TTS engine (ONNX Runtime via piper-rs) + voice bundle manifest
 ├── tts-contract/           # Shared text contract: profile types + chunker (data only)
 ├── tts-engine/             # Shared engine contract: StreamingEngine trait, runtime types, conformance
 ├── tts-normalize/          # Normalization pipeline, user dictionary, reference profile
@@ -89,6 +90,7 @@ nix develop -c cargo test --manifest-path tts-engine/Cargo.toml                 
 nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml              # normalization pipeline + dictionary
 nix develop -c cargo test --manifest-path teratts/Cargo.toml                   # TeraTTSv2 engine (bundle-gated tests skip without TERATTS_BUNDLE)
 nix develop -c cargo test --manifest-path gigaedge/Cargo.toml                  # GigaEdge engine (bundle-gated tests skip without GIGAEDGE_BUNDLE)
+nix develop -c cargo test --manifest-path piper-engine/Cargo.toml              # Piper engine (bundle-gated conformance skips without PIPER_BUNDLE)
 nix develop -c cargo test --manifest-path src-tauri/Cargo.toml --test golden    # golden tests only
 nix develop -c pnpm typecheck                                                   # TypeScript strict
 nix develop -c bash -c "cd ttsd && uv run python -m pytest"                     # Python subprocess

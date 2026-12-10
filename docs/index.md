@@ -1,6 +1,6 @@
 # RuVox
 
-**RuVox** is a desktop application for fast narration of Russian-language texts and articles with local TTS engines: TeraTTSv2 on ONNX Runtime (the `teratts` crate, 44.1 kHz, default), native Silero v5 on ONNX Runtime (the `silero-native` crate, faster and lighter alternative), Piper (zero-download fallback), or Silero via the Python `ttsd` sidecar (fallback). The goal is quick comprehension: the listener takes the load off eyes strained by a day of reading and consumes medium-to-large texts by ear, where understanding the content matters more than the beauty of the generated speech (technical articles are a typical example). To get there with fast lightweight engines — which cannot read English terms, code, numbers, or URLs — the normalization pipeline rewrites those fragments into sounding Russian before synthesis, imitating a competent reading instead of skipping them.
+**RuVox** is a desktop application for fast narration of Russian-language texts and articles with local TTS engines: TeraTTSv2 on ONNX Runtime (the `teratts` crate, 44.1 kHz, default), native Silero v5 on ONNX Runtime (the `silero-native` crate, faster and lighter alternative), Piper (fallback, a ~63 MB voice downloaded on demand), or Silero via the Python `ttsd` sidecar (fallback). The goal is quick comprehension: the listener takes the load off eyes strained by a day of reading and consumes medium-to-large texts by ear, where understanding the content matters more than the beauty of the generated speech (technical articles are a typical example). To get there with fast lightweight engines — which cannot read English terms, code, numbers, or URLs — the normalization pipeline rewrites those fragments into sounding Russian before synthesis, imitating a competent reading instead of skipping them.
 
 ## Problem → Solution
 
@@ -41,7 +41,7 @@ Skipping such fragments drops information, so the pipeline imitates a competent 
 | Shell | [Tauri 2](https://tauri.app/) (Rust + native webview) |
 | Frontend | React 18 + TypeScript 5 + [Mantine 8](https://mantine.dev/) |
 | Backend | Rust (normalization pipeline, storage, TTS manager, player wrapper) |
-| TTS | native Silero v5 (in-process, ONNX Runtime, `silero-native` crate, default); Piper (in-process, `piper-rs`, fallback); TeraTTSv2 (in-process, ONNX Runtime, `teratts` crate, 44.1 kHz, experimental); Silero via Python 3.12 subprocess `ttsd` (fallback) |
+| TTS | TeraTTSv2 (in-process, ONNX Runtime, `teratts` crate, 44.1 kHz, default); native Silero v5 (in-process, ONNX Runtime, `silero-native` crate, faster and lighter alternative); GigaEdge TTS (in-process, ONNX Runtime, `gigaedge` crate, 24 kHz, two voices); Piper (in-process, `piper-engine`, fallback; ~63 MB voice on demand); Silero via Python 3.12 subprocess `ttsd` (fallback) |
 | Audio | [`tauri-plugin-mpv`](https://crates.io/crates/tauri-plugin-mpv) (libmpv with `scaletempo2`) |
 | Build environment | Nix (`flake.nix`; dev shell in `nix/devshell.nix`) |
 
