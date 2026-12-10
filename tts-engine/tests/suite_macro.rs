@@ -7,3 +7,4 @@
 mod common;
 
 tts_engine::conformance::suite!(crate::common::Stub, "TTS_ENGINE_CONFORMANCE_STUB_BUNDLE");
+tts_engine::conformance::timed_suite!(crate::common::Stub, "TTS_ENGINE_CONFORMANCE_STUB_BUNDLE");

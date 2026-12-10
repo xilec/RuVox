@@ -138,6 +138,9 @@ gigaedge = { path = "../gigaedge" }
 # Per-engine text contract (profiles) and the splitter shared with the engine
 # crate — dependency-free, so it adds nothing to the runtime graph.
 tts-contract = { path = "../tts-contract" }
+# Shared engine runtime contract: the adapters call the streaming/timed traits
+# directly instead of each engine's inherent API. Data-only, no ONNX code.
+tts-engine = { path = "../tts-engine" }
 
 # The normalization pipeline, the user dictionary and the per-engine text
 # profiles — shared with the DSH sidecar, so they live in their own crate.

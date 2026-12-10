@@ -15,10 +15,10 @@
 //! - WAV write failure → `TtsError::Ipc(io::Error)`
 //!
 //! ## Cancellation
-//! The crate checks an `AtomicBool` before every chunk. `kill_current` flips
-//! it; `synthesize` clears it before starting a new call. A cancelled call
-//! returns an error and writes no WAV, which the synthesis worker reports as
-//! the entry's cancellation, matching the Piper path.
+//! Each call creates a fresh shared `CancelToken`. `kill_current` cancels it;
+//! the engine polls it before every chunk and the token is replaced on the next
+//! call. A cancelled call returns an error and writes no WAV, which the
+//! synthesis worker reports as the entry's cancellation, matching Piper.
 //!
 //! ## Word timestamps
 //! The crate returns approximate word boundaries in normalized-text
@@ -29,9 +29,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
+use parking_lot::Mutex as BlockingMutex;
 use serde_json::json;
 use tokio::sync::{Mutex, RwLock};
 use tracing::{info, warn};
@@ -44,7 +44,7 @@ use crate::tts::{
     CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
     WordTimestamp,
 };
-use teratts::plan::{neutralize_code_markup, segments_for};
+use tts_engine::{CancelToken, StreamingEngine, SynthesisInput, TimedEngine, TimedWord};
 
 /// In-process TeraTTSv2 engine (ONNX Runtime, no Python).
 pub struct TeraTtsEngine {
@@ -52,13 +52,13 @@ pub struct TeraTtsEngine {
     /// Loaded model — behind `Arc<RwLock<...>>` so the detached
     /// `spawn_initial_warmup` task can install it without holding a borrow
     /// of `&self`. `None` until the first successful load.
-    loaded: Arc<RwLock<Option<Arc<teratts::Engine>>>>,
+    loaded: Arc<RwLock<Option<Arc<BlockingMutex<teratts::Engine>>>>>,
     /// Serializes model loads: without it, concurrent `synthesize` / warmup
     /// callers on a cold engine each pay for their own load (the bundle is
     /// verified and the dictionaries are parsed on every load).
     load_lock: Arc<Mutex<()>>,
-    /// Set by `kill_current`, checked by the crate between chunks.
-    cancel: Arc<AtomicBool>,
+    /// The token of the in-flight call, replaced on every synthesis.
+    cancel: Arc<RwLock<CancelToken>>,
     /// Frontend event emitter.
     emitter: Emitter,
 }
@@ -81,7 +81,7 @@ impl TeraTtsEngine {
             bundle_dir,
             loaded: Arc::new(RwLock::new(None)),
             load_lock: Arc::new(Mutex::new(())),
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(RwLock::new(CancelToken::new())),
             emitter,
         }
     }
@@ -97,9 +97,9 @@ impl TeraTtsEngine {
     /// both walk the same path.
     async fn load_single_flight(
         bundle_dir: &Path,
-        loaded: &RwLock<Option<Arc<teratts::Engine>>>,
+        loaded: &RwLock<Option<Arc<BlockingMutex<teratts::Engine>>>>,
         load_lock: &Mutex<()>,
-    ) -> Result<Arc<teratts::Engine>, TtsError> {
+    ) -> Result<Arc<BlockingMutex<teratts::Engine>>, TtsError> {
         {
             let guard = loaded.read().await;
             if let Some(engine) = guard.as_ref() {
@@ -131,14 +131,14 @@ impl TeraTtsEngine {
             })?
             .map_err(map_error)?;
 
-        let engine = Arc::new(engine);
+        let engine = Arc::new(BlockingMutex::new(engine));
         let mut guard = loaded.write().await;
         *guard = Some(Arc::clone(&engine));
         info!(target: "tts::teratts", "model bundle loaded");
         Ok(engine)
     }
 
-    async fn ensure_loaded(&self) -> Result<Arc<teratts::Engine>, TtsError> {
+    async fn ensure_loaded(&self) -> Result<Arc<BlockingMutex<teratts::Engine>>, TtsError> {
         Self::load_single_flight(&self.bundle_dir, &self.loaded, &self.load_lock).await
     }
 
@@ -172,14 +172,12 @@ impl TeraTtsEngine {
     ) -> Result<SynthesizeOutput, TtsError> {
         let engine = self.ensure_loaded().await?;
 
-        // A new call starts uncancelled; `kill_current` flips this flag and the
-        // crate stops before the next chunk.
-        self.cancel.store(false, Ordering::SeqCst);
-        let cancel = Arc::clone(&self.cancel);
-        let policy = teratts::profile::CHUNK;
-        let text = neutralize_code_markup(text, &spans);
-        let (summary, words, audio) = tokio::task::spawn_blocking(move || {
-            let segments = segments_for(&text, &spans);
+        // A fresh token per call: `kill_current` cancels only this run, and a
+        // later call cannot inherit a previous cancellation.
+        let cancel = CancelToken::new();
+        *self.cancel.write().await = cancel.clone();
+        let sample_rate = engine.lock().sample_rate().get();
+        let (words, audio, duration_sec) = tokio::task::spawn_blocking(move || {
             let staged_path = PathBuf::from(&out_wav);
             let part_path = crate::audio::opus_part_path_for(&staged_path);
             if let Some(parent) = staged_path.parent() {
@@ -193,7 +191,7 @@ impl TeraTtsEngine {
                 &staged_path,
                 hound::WavSpec {
                     channels: 1,
-                    sample_rate: teratts::synth::SAMPLE_RATE,
+                    sample_rate,
                     bits_per_sample: 16,
                     sample_format: hound::SampleFormat::Int,
                 },
@@ -211,10 +209,7 @@ impl TeraTtsEngine {
             let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(ENCODER_QUEUE_BLOCKS);
             let encoder_path = part_path.clone();
             let encoder = std::thread::spawn(move || {
-                let mut stream = crate::audio::OpusStreamEncoder::new(
-                    &encoder_path,
-                    teratts::synth::SAMPLE_RATE,
-                )?;
+                let mut stream = crate::audio::OpusStreamEncoder::new(&encoder_path, sample_rate)?;
                 for samples in rx {
                     stream.push(&samples)?;
                 }
@@ -223,48 +218,53 @@ impl TeraTtsEngine {
 
             let mut words = Vec::new();
             let mut encode_failed = false;
-            let synthesis = engine.synthesize_stream_with_timestamps(
-                &segments,
-                &voice,
-                &policy,
-                &cancel,
-                policy.pauses.segment_ms,
-                &mut words,
-                &mut |part| {
-                    for &sample in part.samples {
-                        let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-                        wav.write_sample(value)
-                            .map_err(|e| teratts::Error::Synthesis(format!("wav write: {e}")))?;
-                    }
-                    if !encode_failed && tx.send(part.samples.to_vec()).is_err() {
-                        // The encoder thread stopped; keep writing the WAV so
-                        // a failed encode still yields the recording as Opus
-                        // fallback. The error is reported after the join.
-                        warn!("opus encoder thread stopped early");
-                        encode_failed = true;
-                    }
-                    // A finished chunk is the unit the remaining-time
-                    // estimate counts: the plan size is known before the first
-                    // part, so the card can show a number from the second one.
-                    if let Some(index) = part.chunk_index {
-                        progress.report(
-                            SynthesisStage::Synthesizing,
-                            (index + 1) as u64,
-                            part.chunk_total as u64,
-                        );
-                    }
-                    Ok(())
-                },
-            );
+            let mut wav_error: Option<teratts::Error> = None;
+            let synthesis = {
+                let mut engine = engine.lock();
+                engine.synthesize_timed(
+                    &SynthesisInput::new(&text, &spans),
+                    &voice,
+                    &cancel,
+                    &mut |samples| {
+                        // The shared sink cannot fail: remember a WAV write
+                        // error and report it after the synthesis returns.
+                        if wav_error.is_none() {
+                            for &sample in samples {
+                                let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                                if let Err(error) = wav.write_sample(value) {
+                                    wav_error = Some(teratts::Error::Synthesis(format!(
+                                        "wav write: {error}"
+                                    )));
+                                    break;
+                                }
+                            }
+                        }
+                        if !encode_failed && tx.send(samples.to_vec()).is_err() {
+                            // The encoder thread stopped; keep writing the WAV so
+                            // a failed encode still yields the recording as Opus
+                            // fallback. The error is reported after the join.
+                            warn!("opus encoder thread stopped early");
+                            encode_failed = true;
+                        }
+                    },
+                    &mut words,
+                    &mut |done, total| {
+                        progress.report(SynthesisStage::Synthesizing, done, total);
+                    },
+                )
+            };
             drop(tx);
             let encoded = encoder.join();
             let wav_finalized = wav.finalize();
 
-            if synthesis.is_err() || wav_finalized.is_err() {
+            if synthesis.is_err() || wav_error.is_some() || wav_finalized.is_err() {
                 let _ = std::fs::remove_file(&part_path);
                 let _ = std::fs::remove_file(&staged_path);
             }
             let summary = synthesis.map_err(map_error)?;
+            if let Some(error) = wav_error {
+                return Err(map_error(error));
+            }
             wav_finalized.map_err(|e| TtsError::Ttsd {
                 code: "synthesis_failed".to_string(),
                 message: format!("не удалось записать WAV: {e}"),
@@ -287,7 +287,8 @@ impl TeraTtsEngine {
                     crate::tts::AudioOutcome::WavFallback
                 }
             };
-            Ok::<_, TtsError>((summary, words, audio))
+            let duration_sec = summary.samples as f64 / f64::from(summary.sample_rate.get());
+            Ok::<_, TtsError>((words, audio, duration_sec))
         })
         .await
         .map_err(|e| TtsError::Ttsd {
@@ -297,7 +298,7 @@ impl TeraTtsEngine {
 
         Ok(SynthesizeOutput {
             timestamps: map_timestamps(words, char_mapping.as_deref()),
-            duration_sec: summary.duration_sec,
+            duration_sec,
             audio,
         })
     }
@@ -350,7 +351,7 @@ const ENCODER_QUEUE_BLOCKS: usize = 4;
 /// Map engine word timestamps (offsets in the synthesized text) back to
 /// original-text offsets through the pipeline char mapping.
 fn map_timestamps(
-    engine_ts: Vec<teratts::timestamps::Word>,
+    engine_ts: Vec<TimedWord>,
     char_mapping: Option<&[CharMappingEntry]>,
 ) -> Vec<WordTimestamp> {
     engine_ts
@@ -456,7 +457,7 @@ impl TtsEngine for TeraTtsEngine {
     }
 
     async fn kill_current(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.cancel.read().await.cancel();
     }
 
     async fn shutdown(&self) -> Result<(), TtsError> {
@@ -471,224 +472,6 @@ impl TtsEngine for TeraTtsEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::SpanKind;
-
-    #[test]
-    fn segments_follow_prose_spans_and_keep_absolute_offsets() {
-        let text = "Привет Kubernetes мир";
-        let spans = [Span {
-            kind: crate::pipeline::SpanKind::ProseLatin,
-            lang: Some("en"),
-            start: 7,
-            end: 17,
-        }];
-        let segments = segments_for(text, &spans);
-        assert_eq!(segments.len(), 3);
-        assert_eq!(segments[0].text, "Привет ");
-        assert_eq!(segments[0].language, teratts::Language::Ru);
-        assert_eq!(segments[0].text_start, 0);
-        assert_eq!(segments[1].text, "Kubernetes");
-        assert_eq!(segments[1].language, teratts::Language::En);
-        assert_eq!(segments[1].text_start, 7);
-        assert_eq!(segments[2].text, "мир");
-        assert_eq!(segments[2].text_start, 18);
-    }
-
-    #[test]
-    fn leading_punctuation_is_trimmed_from_a_segment() {
-        let text = "API. Привет";
-        let spans = [Span {
-            kind: crate::pipeline::SpanKind::ProseLatin,
-            lang: Some("en"),
-            start: 0,
-            end: 3,
-        }];
-        let segments = segments_for(text, &spans);
-        assert_eq!(segments.len(), 2);
-        assert_eq!(segments[0].text, "API");
-        assert_eq!(segments[1].text, "Привет");
-        assert_eq!(segments[1].text_start, 5);
-    }
-
-    #[test]
-    fn segments_without_spans_are_one_russian_segment() {
-        let segments = segments_for("Привет мир", &[]);
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].language, teratts::Language::Ru);
-        assert_eq!(segments[0].text, "Привет мир");
-    }
-
-    #[test]
-    fn numbers_in_english_prose_keep_one_english_block() {
-        let mut pipeline = crate::pipeline::TTSPipeline::new();
-        let processed = pipeline.process_for_engine(
-            "In 2024 we shipped 3 releases.",
-            &crate::tts::profiles::TERATTS_PROFILE,
-        );
-        assert!(
-            processed.text.contains("twenty twenty-four"),
-            "{}",
-            processed.text
-        );
-
-        let segments = segments_for(&processed.text, &processed.spans);
-        let summary: Vec<_> = segments
-            .iter()
-            .map(|segment| (segment.text, segment.language))
-            .collect();
-        assert_eq!(
-            segments.len(),
-            1,
-            "one English block is one segment: {summary:?}"
-        );
-        assert_eq!(segments[0].language, teratts::Language::En);
-    }
-
-    #[test]
-    fn a_language_flip_keeps_one_segment_per_language_run() {
-        let mut pipeline = crate::pipeline::TTSPipeline::new();
-        let processed = pipeline.process_for_engine(
-            "In 2024 we shipped 3 releases. Установи Python 3.",
-            &crate::tts::profiles::TERATTS_PROFILE,
-        );
-        let segments = segments_for(&processed.text, &processed.spans);
-        let summary: Vec<_> = segments
-            .iter()
-            .map(|segment| (segment.text, segment.language))
-            .collect();
-        assert!(
-            segments
-                .windows(2)
-                .all(|pair| pair[0].language != pair[1].language),
-            "adjacent segments share a language: {summary:?}"
-        );
-    }
-
-    #[test]
-    fn constructs_in_english_prose_spell_into_one_english_block() {
-        let mut pipeline = crate::pipeline::TTSPipeline::new();
-        let processed = pipeline.process_for_engine(
-            "The API grew 50% and the cache holds 100 MB.",
-            &crate::tts::profiles::TERATTS_PROFILE,
-        );
-        assert!(
-            processed.text.contains("fifty percent"),
-            "{}",
-            processed.text
-        );
-        assert!(
-            processed.text.contains("one hundred megabytes"),
-            "{}",
-            processed.text
-        );
-        assert!(
-            !processed
-                .text
-                .chars()
-                .any(|ch| ch.is_alphabetic() && !ch.is_ascii()),
-            "no Russian words: {}",
-            processed.text
-        );
-
-        let segments = segments_for(&processed.text, &processed.spans);
-        let summary: Vec<_> = segments
-            .iter()
-            .map(|segment| (segment.text, segment.language))
-            .collect();
-        assert!(
-            segments
-                .iter()
-                .all(|segment| segment.language == teratts::Language::En),
-            "segments: {summary:?}"
-        );
-    }
-
-    #[test]
-    fn a_russian_context_number_stays_in_a_russian_segment() {
-        let mut pipeline = crate::pipeline::TTSPipeline::new();
-        let processed = pipeline
-            .process_for_engine("Установи Python 3.", &crate::tts::profiles::TERATTS_PROFILE);
-        assert!(processed.text.ends_with(" три."), "{}", processed.text);
-
-        let segments = segments_for(&processed.text, &processed.spans);
-        let summary: Vec<_> = segments
-            .iter()
-            .map(|segment| (segment.text, segment.language))
-            .collect();
-        assert!(
-            segments.iter().any(|segment| {
-                segment.language == teratts::Language::Ru && segment.text.contains("три")
-            }),
-            "segments: {summary:?}"
-        );
-    }
-
-    #[test]
-    fn dictionary_override_spans_stay_russian() {
-        let text = "молоко";
-        let spans = [Span {
-            kind: crate::pipeline::SpanKind::DictionaryOverride,
-            lang: None,
-            start: 0,
-            end: 6,
-        }];
-        let segments = segments_for(text, &spans);
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].language, teratts::Language::Ru);
-    }
-
-    #[test]
-    fn tag_delimiters_inside_native_code_become_spaces() {
-        let text = "Vec<T> и a < b";
-        let spans = [Span {
-            kind: SpanKind::CodeBlock,
-            lang: Some("en"),
-            start: 0,
-            end: 6,
-        }];
-        let neutralized = neutralize_code_markup(text.to_string(), &spans);
-        assert_eq!(neutralized, "Vec T  и a < b");
-        assert_eq!(neutralized.chars().count(), text.chars().count());
-    }
-
-    #[test]
-    fn tag_delimiters_outside_native_code_stay_for_validation() {
-        let text = "привет < мир";
-        let neutralized = neutralize_code_markup(text.to_string(), &[]);
-        assert_eq!(neutralized, text);
-    }
-
-    #[test]
-    fn pipeline_code_block_survives_neutralization_at_the_same_offsets() {
-        let mut pipeline = crate::pipeline::TTSPipeline::new();
-        pipeline
-            .set_code_block_mode(crate::pipeline::normalizers::code_blocks::CodeBlockMode::Full);
-        let out = pipeline.process_for_engine(
-            "```rust\nVec<T>\n```",
-            &crate::tts::profiles::TERATTS_PROFILE,
-        );
-        assert_eq!(out.text, "Vec<T>");
-        let span = out
-            .spans
-            .iter()
-            .find(|span| span.kind == SpanKind::CodeBlock)
-            .expect("the native block is annotated");
-        let emitted: String = out
-            .text
-            .chars()
-            .skip(span.start)
-            .take(span.end - span.start)
-            .collect();
-        assert_eq!(emitted, "Vec<T>");
-
-        let neutralized = neutralize_code_markup(out.text, &out.spans);
-        assert_eq!(neutralized, "Vec T ");
-        let segments = segments_for(&neutralized, &out.spans);
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].text.trim_end(), "Vec T");
-        assert_eq!(segments[0].text_start, span.start);
-        assert_eq!(segments[0].language, teratts::Language::En);
-    }
 
     #[test]
     fn error_mapping_keeps_the_codes_stable() {
@@ -732,5 +515,25 @@ mod tests {
                 other => panic!("unexpected variant: {other:?}"),
             }
         }
+    }
+    #[test]
+    fn shared_timed_words_map_back_to_original_offsets() {
+        let word = TimedWord {
+            word: "ёж".to_string(),
+            start: 0.0,
+            end: 0.4,
+            start_char: 0,
+            end_char: 2,
+        };
+        let spans = [CharMappingEntry {
+            norm_start: 0,
+            norm_end: 2,
+            orig_start: 10,
+            orig_end: 13,
+        }];
+        let mapped = map_timestamps(vec![word], Some(&spans));
+        assert_eq!(mapped.len(), 1);
+        assert_eq!(mapped[0].original_pos, (10, 13));
+        assert!((mapped[0].end - 0.4).abs() < f64::EPSILON);
     }
 }

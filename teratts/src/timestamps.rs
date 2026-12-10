@@ -11,19 +11,11 @@ use tracing::warn;
 
 use crate::error::{Error, Result};
 
-/// One highlighted word.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Word {
-    /// The word as it appears in normalized text (punctuation attached).
-    pub word: String,
-    /// Start in seconds from the beginning of the whole utterance.
-    pub start: f64,
-    /// End in seconds.
-    pub end: f64,
-    /// Codepoint range in normalized text.
-    pub start_char: usize,
-    pub end_char: usize,
-}
+/// One highlighted word, owned by the shared engine contract.
+///
+/// The alias keeps `teratts::timestamps::Word` and its field names stable for
+/// the inherent APIs and their tests while the runtime contract owns the type.
+pub use tts_engine::TimedWord as Word;
 
 /// Threshold below which the leading samples are treated as silence.
 const SILENCE_THRESHOLD: f32 = 1e-3;

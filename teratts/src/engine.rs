@@ -477,7 +477,7 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn synthesize_stream_impl(
+    pub(crate) fn synthesize_stream_impl(
         &self,
         segments: &[Segment<'_>],
         voice: &str,

@@ -9,6 +9,7 @@ use tts_engine::conformance::{
     Report, g1_output_format_and_rate, g2_accounting_and_completeness, g3_engine_owned_processing,
     g4_progressive_emission, g5_cancellation, g6_validation_order, g7_voices, g8_input_contract,
     g9_sink_contract, g10_threading, g11_bundle_integrity, g12_no_panics,
+    t1_word_shape_and_codepoints, t2_audio_parity, t3_cancellation, t4_progress_accounting,
 };
 
 /// Runs one rule against the stub and asserts it fails with a usable report.
@@ -64,4 +65,14 @@ fn g3_reports_the_paragraph_pause_scenario() {
         rendered.contains("scenario \"paragraph pause\""),
         "G3 must fail the pause scenario, not only the markup one: {rendered}"
     );
+}
+
+/// The optional timed rules fail for a stub too, so they cannot pass by doing
+/// nothing. The `expect_failure` helper is reused for all four ids.
+#[test]
+fn every_timed_guarantee_fails_for_a_stub_engine() {
+    expect_failure(t1_word_shape_and_codepoints::<Stub>, "T1");
+    expect_failure(t2_audio_parity::<Stub>, "T2");
+    expect_failure(t3_cancellation::<Stub>, "T3");
+    expect_failure(t4_progress_accounting::<Stub>, "T4");
 }

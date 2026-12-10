@@ -5,3 +5,4 @@
 //! rules against the engine.
 
 tts_engine::conformance::suite!(teratts::Engine, "TERATTS_BUNDLE");
+tts_engine::conformance::timed_suite!(teratts::Engine, "TERATTS_BUNDLE");

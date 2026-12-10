@@ -1,27 +1,27 @@
-//! The shared streaming contract over the engine.
+//! The shared streaming and timed contracts over the engine.
 //!
 //! GigaEdge owns its text planning: it takes the normalized text, splits it
 //! into sentences bounded by its own limit, stresses and prepares each one, and
-//! emits every decoded acoustic chunk as soon as the model returns it. Spans
-//! are input annotations the Russian-only frontend does not render, so an
-//! engine that receives them ignores them rather than misreading the markup:
-//! `<` and `>` are ordinary characters here.
+//! emits every decoded acoustic chunk as soon as the model returns it. The
+//! shared methods forward to the same loop as the inherent buffered API, so a
+//! host and a tool cannot see different timelines.
 
 use std::path::Path;
 use std::time::Duration;
 
 use tts_contract::TextProfile;
-use tts_engine::{CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput};
+use tts_engine::{
+    CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput, TimedEngine,
+    TimedWord,
+};
 
-use crate::engine::{Engine, EngineParams};
-use crate::format::format;
-use crate::text::split_sentences;
+use crate::engine::{Engine, timed_words};
 
 impl StreamingEngine for Engine {
     fn load(bundle: &Path) -> Result<Self, Error> {
         // `load_with` keeps the plain constructor and the parameterized one on
         // the same verified path.
-        Engine::load_with(bundle, &EngineParams::default())
+        Engine::load_with(bundle, &crate::engine::EngineParams::default())
     }
 
     fn engine_id(&self) -> &'static str {
@@ -51,72 +51,38 @@ impl StreamingEngine for Engine {
         cancel: &CancelToken,
         sink: &mut dyn FnMut(&[f32]),
     ) -> Result<Summary, Error> {
-        // Validation order: voice, then text, then cancellation. Nothing may
-        // reach the sink before all three pass.
-        let available = self.voice_ids();
-        let speaker = self
-            .bundle
-            .manifest()
-            .voice(voice)
-            .map(|voice| i64::from(voice.speaker))
-            .ok_or_else(|| Error::VoiceUnknown {
-                voice: voice.to_string(),
-                available: available.join(", "),
-            })?;
-        if input.text.trim().is_empty() {
-            return Err(Error::InvalidText(
-                "the text is empty after trimming".to_string(),
-            ));
-        }
-
-        let formatted = format(input.text);
-        if formatted.text().trim().is_empty() {
-            return Err(Error::InvalidText(
-                "the text has no readable characters".to_string(),
-            ));
-        }
-        let sentences = split_sentences(formatted.text(), &self.sentence_params);
-        if sentences.is_empty() {
-            return Err(Error::InvalidText(
-                "the text has no words to speak".to_string(),
-            ));
-        }
-        if cancel.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-
-        let rate = u64::from(self.contract_rate.get());
-        let mut samples = 0u64;
-        for (index, sentence) in sentences.iter().enumerate() {
-            if cancel.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            if sentence.range.is_empty() || sentence.range.end() > formatted.len() {
-                continue;
-            }
-            let slice = &formatted.text()[sentence.range.begin..sentence.range.end()];
-            let phrase =
-                self.stream_phrase(slice, speaker, &|| cancel.is_cancelled(), &mut *sink)?;
-            samples += phrase.samples as u64;
-            let last = index + 1 == sentences.len();
-            if !last && sentence.pause_after_ms > 0 {
-                let pause = u64::from(sentence.pause_after_ms) * rate / 1000;
-                if pause > 0 {
-                    if cancel.is_cancelled() {
-                        return Err(Error::Cancelled);
-                    }
-                    let silence = vec![0.0f32; pause as usize];
-                    sink(&silence);
-                    samples += silence.len() as u64;
-                    if cancel.is_cancelled() {
-                        return Err(Error::Cancelled);
-                    }
-                }
-            }
-        }
+        let run = self.synthesize_impl(
+            input.text,
+            voice,
+            &|| cancel.is_cancelled(),
+            sink,
+            &mut |_, _| {},
+        )?;
         Ok(Summary {
-            sample_rate: self.contract_rate,
-            samples,
+            sample_rate: run.sample_rate,
+            samples: run.samples as u64,
+        })
+    }
+}
+
+impl TimedEngine for Engine {
+    fn synthesize_timed(
+        &mut self,
+        input: &SynthesisInput<'_>,
+        voice: &str,
+        cancel: &CancelToken,
+        sink: &mut dyn FnMut(&[f32]),
+        words: &mut Vec<TimedWord>,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Summary, Error> {
+        let run =
+            self.synthesize_impl(input.text, voice, &|| cancel.is_cancelled(), sink, progress)?;
+        // The loop keeps source byte ranges; the shared contract counts
+        // codepoints, so the conversion is one engine-side step.
+        words.extend(timed_words(input.text, run.words));
+        Ok(Summary {
+            sample_rate: run.sample_rate,
+            samples: run.samples as u64,
         })
     }
 }

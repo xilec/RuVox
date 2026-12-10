@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicBool;
 
 use teratts::{Engine, Language, SAMPLE_RATE, Segment};
 use tts_contract::{Chunk, Limit, Pauses};
-
+use tts_engine::{CancelToken, SynthesisInput, TimedEngine};
 /// Long enough that the chunk budget splits it into several parts with pauses.
 const TEXT: &str = "Привет, это короткая проверка потоковой синтезации. \
 Второе предложение подлиннее, чтобы чанкер разрезал текст на несколько кусков \
@@ -226,5 +226,59 @@ fn streamed_timestamps_match_the_buffered_path() {
     assert_eq!(
         streamed_words, buffered.timestamps,
         "streamed word timings differ from the buffered path"
+    );
+}
+
+/// The shared timed call is the host's route to this same buffered timeline.
+/// It must not re-plan the text or change a single word offset.
+#[test]
+fn shared_timed_timestamps_match_the_buffered_path() {
+    let Some(dir) = bundle() else {
+        eprintln!("TERATTS_BUNDLE is not set: skipping the timed parity test");
+        return;
+    };
+    let (mut engine, voice) = load(&dir);
+    let policy = teratts::profile::CHUNK;
+    let segments = teratts::plan::segments_for(TEXT, &[]);
+    let buffered = engine
+        .synthesize_segments(
+            &segments,
+            &voice,
+            &policy,
+            &AtomicBool::new(false),
+            policy.pauses.segment_ms,
+        )
+        .expect("buffered synthesis");
+
+    let mut samples = Vec::new();
+    let mut words = Vec::new();
+    let mut progress = Vec::new();
+    let summary = engine
+        .synthesize_timed(
+            &SynthesisInput::without_spans(TEXT),
+            &voice,
+            &CancelToken::new(),
+            &mut |chunk| samples.extend_from_slice(chunk),
+            &mut words,
+            &mut |done, total| progress.push((done, total)),
+        )
+        .expect("timed synthesis");
+
+    assert_eq!(
+        words, buffered.timestamps,
+        "timed words differ from buffered"
+    );
+    assert_eq!(
+        samples, buffered.samples,
+        "timed audio differs from buffered"
+    );
+    assert_eq!(summary.samples, samples.len() as u64);
+    assert!(
+        progress.len() > 1,
+        "one report per finished chunk: {progress:?}"
+    );
+    assert_eq!(
+        progress.first().map(|(_, total)| *total),
+        progress.last().map(|(done, _)| *done)
     );
 }
