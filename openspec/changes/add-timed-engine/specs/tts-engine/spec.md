@@ -27,9 +27,9 @@ cancellation or validation failure.
 
 - GIVEN a loaded engine and one valid request
 - WHEN the request is synthesized once through `synthesize` and once through
-  `synthesize_timed`
-- THEN both calls return the same `Summary` and their sink samples concatenate
-  to the same sequence, while only the timed call fills `words`
+- THEN both calls return the same rate and sink-call pattern, their total
+  sample counts stay within 10% (a duration predictor can vary between
+  identical runs), and only the timed call fills `words`
 
 #### Scenario: Word ranges count codepoints
 

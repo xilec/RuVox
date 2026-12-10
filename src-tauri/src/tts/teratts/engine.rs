@@ -265,10 +265,13 @@ impl TeraTtsEngine {
                 let _ = std::fs::remove_file(&part_path);
                 let _ = std::fs::remove_file(&staged_path);
             }
-            let summary = synthesis.map_err(map_error)?;
+            // The sink cancels the token when the WAV write fails, so the
+            // synthesis error is `Cancelled` by then. Report the real IO cause
+            // first; otherwise the user sees a cancellation instead of ENOSPC.
             if let Some(error) = wav_error {
                 return Err(map_error(error));
             }
+            let summary = synthesis.map_err(map_error)?;
             wav_finalized.map_err(|e| TtsError::Ttsd {
                 code: "synthesis_failed".to_string(),
                 message: format!("не удалось записать WAV: {e}"),
