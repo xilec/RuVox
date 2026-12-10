@@ -43,7 +43,7 @@ impl StreamingEngine for Engine {
 
     /// Silence the chunker inserts after a paragraph break inside one
     /// language segment. A paragraph break that also crosses a span boundary
-    /// currently falls back to the 200 ms segment pause; the declared value
+    /// currently falls back to the 40 ms segment pause; the declared value
     /// stays the engine's paragraph model either way.
     fn paragraph_pause(&self) -> Duration {
         Duration::from_millis(u64::from(CHUNK.pauses.paragraph_ms))

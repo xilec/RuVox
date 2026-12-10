@@ -33,7 +33,7 @@ pub static CHUNK: Chunk = Chunk {
     limit: Limit::Secs(20),
     pauses: Pauses {
         paragraph_ms: 250,
-        segment_ms: 200,
+        segment_ms: 40,
     },
 };
 
@@ -50,7 +50,7 @@ mod tests {
     fn planning_data_pins_the_model_limits() {
         assert_eq!(CHUNK.limit, Limit::Secs(20));
         assert_eq!(CHUNK.paragraph_pause_sec(), 0.25);
-        assert_eq!(CHUNK.segment_pause_sec(), 0.2);
+        assert_eq!(CHUNK.segment_pause_sec(), 0.04);
         assert_eq!(PROFILE.stress, Stress::Manual);
         assert_eq!(PROFILE.charset, Charset::ModelAlphabet);
     }
