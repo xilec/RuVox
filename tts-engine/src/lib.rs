@@ -9,8 +9,9 @@
 //!
 //! The crate owns no acoustic code and knows no concrete engine. It carries
 //! the types a host and an engine must agree on (sample rate, voice, cancel
-//! token, input, summary), one shared [`Error`] enum, and the [`conformance`]
-//! suite that turns the contract guarantees into named tests.
+//! token, input, summary), one shared [`Error`] enum, the [`manifest`] rule
+//! every bundle load shares, and the [`conformance`] suite that turns the
+//! contract guarantees into named tests.
 //!
 //! The text pipeline lives in `tts-normalize`; this crate deliberately does not
 //! depend on it, and an engine does not normalize text.
@@ -18,6 +19,7 @@
 pub mod conformance;
 pub mod engine;
 pub mod error;
+pub mod manifest;
 pub mod timed;
 pub mod types;
 

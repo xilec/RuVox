@@ -10,8 +10,12 @@ rust-version = "1.85"
 
 # Data-only dependencies on purpose: this crate sits below every engine, so it
 # must not pull ONNX Runtime, a model bundle or the normalization pipeline.
-# `tts-contract` supplies the span annotations and the text profile; `thiserror`
-# supplies the error messages.
+# `tts-contract` supplies the span annotations and the text profile; `sha2`
+# supplies the bundle checksums; `thiserror` supplies the error messages.
 [dependencies]
+sha2 = "0.10"
 thiserror = "2"
 tts-contract = { path = "../tts-contract" }
+
+[dev-dependencies]
+tempfile = "3"
