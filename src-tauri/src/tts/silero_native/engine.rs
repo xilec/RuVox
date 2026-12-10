@@ -35,7 +35,10 @@ use tracing::{info, warn};
 use crate::tts::engine::{EngineKind, TtsEngine};
 use crate::tts::map_via_spans;
 use crate::tts::supervisor::Emitter;
-use crate::tts::{CharMappingEntry, ModelInfo, SynthesizeOutput, TtsError, WordTimestamp};
+use crate::tts::{
+    CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
+    WordTimestamp,
+};
 
 /// In-process Silero v5 engine (ONNX Runtime, no Python).
 pub struct SileroNativeEngine {
@@ -163,6 +166,52 @@ impl SileroNativeEngine {
             upstream_revision: None,
         })
     }
+
+    /// Shared synthesis path for the plain and span-aware entry points. The
+    /// progress callback reports finished chunks to the queue card; a caller
+    /// with no card passes [`ProgressSink::silent`].
+    async fn run_synthesis(
+        &self,
+        text: String,
+        voice: String,
+        sample_rate: u32,
+        out_wav: String,
+        char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
+    ) -> Result<SynthesizeOutput, TtsError> {
+        let engine = self.ensure_loaded().await?;
+        let progress_for_blocking = progress.clone();
+
+        let result = tokio::task::spawn_blocking(move || {
+            engine.synthesize_with_progress(&text, &voice, sample_rate, &mut |done, total| {
+                progress_for_blocking.report(SynthesisStage::Synthesizing, done, total);
+            })
+        })
+        .await
+        .map_err(|e| TtsError::Ttsd {
+            code: "silero_native_synthesis_panic".to_string(),
+            message: format!("synthesis task panicked: {e}"),
+        })?
+        .map_err(map_error)?;
+
+        let out_path = PathBuf::from(&out_wav);
+        if let Some(parent) = out_path.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(TtsError::Ipc)?;
+        }
+        tokio::fs::write(&out_path, &result.wav)
+            .await
+            .map_err(TtsError::Ipc)?;
+
+        let timestamps = map_timestamps(result.timestamps, char_mapping.as_deref());
+
+        Ok(SynthesizeOutput {
+            timestamps,
+            duration_sec: result.duration_sec as f64,
+            ..Default::default()
+        })
+    }
 }
 
 /// Map a crate error to the user-facing code/message pair. One mapper for
@@ -281,36 +330,29 @@ impl TtsEngine for SileroNativeEngine {
         out_wav: String,
         char_mapping: Option<Vec<CharMappingEntry>>,
     ) -> Result<SynthesizeOutput, TtsError> {
-        let engine = self.ensure_loaded().await?;
-
-        let text_for_blocking = text.clone();
-        let result = tokio::task::spawn_blocking(move || {
-            engine.synthesize(&text_for_blocking, &voice, sample_rate)
-        })
+        self.run_synthesis(
+            text,
+            voice,
+            sample_rate,
+            out_wav,
+            char_mapping,
+            ProgressSink::silent(),
+        )
         .await
-        .map_err(|e| TtsError::Ttsd {
-            code: "silero_native_synthesis_panic".to_string(),
-            message: format!("synthesis task panicked: {e}"),
-        })?
-        .map_err(map_error)?;
+    }
 
-        let out_path = PathBuf::from(&out_wav);
-        if let Some(parent) = out_path.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(TtsError::Ipc)?;
-        }
-        tokio::fs::write(&out_path, &result.wav)
+    async fn synthesize_spans(
+        &self,
+        text: String,
+        _spans: Vec<crate::pipeline::Span>,
+        voice: String,
+        sample_rate: u32,
+        out_wav: String,
+        char_mapping: Option<Vec<CharMappingEntry>>,
+        progress: ProgressSink,
+    ) -> Result<SynthesizeOutput, TtsError> {
+        self.run_synthesis(text, voice, sample_rate, out_wav, char_mapping, progress)
             .await
-            .map_err(TtsError::Ipc)?;
-
-        let timestamps = map_timestamps(result.timestamps, char_mapping.as_deref());
-
-        Ok(SynthesizeOutput {
-            timestamps,
-            duration_sec: result.duration_sec as f64,
-            ..Default::default()
-        })
     }
 
     async fn shutdown(&self) -> Result<(), TtsError> {

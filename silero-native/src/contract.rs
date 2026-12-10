@@ -118,6 +118,7 @@ impl StreamingEngine for SileroNative {
                 }
                 Ok(())
             },
+            &mut |_, _| {},
         )?;
         Ok(Summary {
             sample_rate: self.contract_rate,
