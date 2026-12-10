@@ -5,7 +5,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use tts_contract::{Charset, Digits, Reading, Route, Stress, TextProfile, Units};
-use tts_engine::{CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput, Voice};
+use tts_engine::{
+    CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput, TimedEngine,
+    TimedWord, Voice,
+};
 
 /// A stub engine: it loads no bundle, lists no voice and emits nothing.
 pub struct Stub;
@@ -49,6 +52,23 @@ impl StreamingEngine for Stub {
         _voice: &str,
         _cancel: &CancelToken,
         _sink: &mut dyn FnMut(&[f32]),
+    ) -> std::result::Result<Summary, Error> {
+        Ok(Summary {
+            sample_rate: self.sample_rate(),
+            samples: 0,
+        })
+    }
+}
+
+impl TimedEngine for Stub {
+    fn synthesize_timed(
+        &mut self,
+        _input: &SynthesisInput<'_>,
+        _voice: &str,
+        _cancel: &CancelToken,
+        _sink: &mut dyn FnMut(&[f32]),
+        _words: &mut Vec<TimedWord>,
+        _progress: &mut dyn FnMut(u64, u64),
     ) -> std::result::Result<Summary, Error> {
         Ok(Summary {
             sample_rate: self.sample_rate(),

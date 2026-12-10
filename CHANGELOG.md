@@ -7,6 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Added
+- **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
+  engines through the shared contract for audio and word timings, keeping
+  per-word highlighting and the queue's remaining-time estimate (#420).
+
 - **GigaEdge TTS engine** — a fifth engine: two voices («Женский»/«Мужской»),
   24 kHz, and a ~220 MB bundle downloaded on demand from Settings (#411).
 - **Stage and remaining time on the queue card** — a processing card now names

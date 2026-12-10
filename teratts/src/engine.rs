@@ -23,6 +23,14 @@ use crate::synth::{self, SessionPool, Sessions, SynthOptions};
 use crate::text::{self, Accentizer, Language};
 use crate::timestamps::{self, Word};
 
+/// Live cancellation probe from the shared contract. Inherent callers keep
+/// their existing `AtomicBool` flag and pass `None`.
+type LiveCancel<'a> = Option<&'a (dyn Fn() -> bool + Sync)>;
+
+fn is_cancelled(flag: &AtomicBool, live: LiveCancel<'_>) -> bool {
+    flag.load(Ordering::Relaxed) || live.is_some_and(|probe| probe())
+}
+
 /// Duration-scale multiplier for isolated one- or two-letter Russian words.
 /// The predictor treats them as a whole utterance and returns ~0.9 s; 0.3
 /// brings a conjunction to a natural ~0.25 s.
@@ -377,10 +385,10 @@ impl Engine {
         if segments.is_empty() {
             return Err(Error::InvalidText("empty text".into()));
         }
-        let (styles, plan) = self.plan_chunks(segments, voice, policy, cancelled)?;
+        let (styles, plan) = self.plan_chunks(segments, voice, policy, cancelled, None)?;
         let mut samples: Vec<f32> = Vec::new();
         let mut timestamps: Vec<Word> = Vec::new();
-        self.run_plan(&plan, &styles, true, cancelled, |_, chunk, audio| {
+        self.run_plan(&plan, &styles, true, cancelled, None, |_, chunk, audio| {
             let ChunkAudio {
                 samples: chunk_samples,
                 timestamps: words,
@@ -399,7 +407,7 @@ impl Engine {
             }
             Ok(())
         })?;
-        if cancelled.load(Ordering::Relaxed) {
+        if is_cancelled(cancelled, None) {
             return Err(Error::Cancelled);
         }
         let wav = synth::encode_wav(&samples)?;
@@ -438,6 +446,7 @@ impl Engine {
             voice,
             policy,
             cancelled,
+            None,
             segment_pause_ms,
             None,
             emit,
@@ -470,6 +479,7 @@ impl Engine {
             voice,
             policy,
             cancelled,
+            None,
             segment_pause_ms,
             Some(words),
             emit,
@@ -477,12 +487,13 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn synthesize_stream_impl(
+    pub(crate) fn synthesize_stream_impl(
         &self,
         segments: &[Segment<'_>],
         voice: &str,
         policy: &ChunkPolicy,
         cancelled: &AtomicBool,
+        live: LiveCancel<'_>,
         segment_pause_ms: u32,
         mut words: Option<&mut Vec<Word>>,
         emit: &mut dyn FnMut(AudioPart<'_>) -> Result<()>,
@@ -490,7 +501,7 @@ impl Engine {
         if segments.is_empty() {
             return Err(Error::InvalidText("empty text".into()));
         }
-        let (styles, plan) = self.plan_chunks(segments, voice, policy, cancelled)?;
+        let (styles, plan) = self.plan_chunks(segments, voice, policy, cancelled, live)?;
         let mut summary = StreamSummary::default();
         let with_timestamps = words.is_some();
         let emit = &mut *emit;
@@ -499,6 +510,7 @@ impl Engine {
             &styles,
             with_timestamps,
             cancelled,
+            live,
             |index, chunk, audio| {
                 let ChunkAudio {
                     samples,
@@ -532,7 +544,7 @@ impl Engine {
         )?;
         // Same cancellation contract as the buffered path: a cancel raised
         // during the last chunk still surfaces as `Cancelled`.
-        if cancelled.load(Ordering::Relaxed) {
+        if is_cancelled(cancelled, live) {
             return Err(Error::Cancelled);
         }
         summary.duration_sec = samples_to_secs(summary.samples);
@@ -547,11 +559,12 @@ impl Engine {
         voice: &str,
         policy: &ChunkPolicy,
         cancelled: &AtomicBool,
+        live: LiveCancel<'_>,
     ) -> Result<(Arc<Styles>, Vec<PlannedChunk>)> {
         let styles = self.styles_for(voice)?;
         let mut plan = Vec::new();
         for (index, segment) in segments.iter().enumerate() {
-            if cancelled.load(Ordering::Relaxed) {
+            if is_cancelled(cancelled, live) {
                 return Err(Error::Cancelled);
             }
             // An isolated one- or two-letter Russian word (a conjunction or a
@@ -654,6 +667,7 @@ impl Engine {
         styles: &Styles,
         with_timestamps: bool,
         cancelled: &AtomicBool,
+        live: LiveCancel<'_>,
         mut emit: impl FnMut(usize, &PlannedChunk, ChunkAudio) -> Result<()>,
     ) -> Result<()> {
         if plan.is_empty() {
@@ -674,7 +688,7 @@ impl Engine {
             for lane in self.sessions.lanes() {
                 let sender = sender.clone();
                 scope.spawn(move || {
-                    while !stop.load(Ordering::Relaxed) && !cancelled.load(Ordering::Relaxed) {
+                    while !stop.load(Ordering::Relaxed) && !is_cancelled(cancelled, live) {
                         let index = next.fetch_add(1, Ordering::Relaxed);
                         if index >= plan.len() {
                             break;
@@ -685,6 +699,7 @@ impl Engine {
                             &plan[index],
                             with_timestamps,
                             cancelled,
+                            live,
                         );
                         if sender.send((index, result)).is_err() {
                             break;
@@ -700,7 +715,7 @@ impl Engine {
                 let mut pending: BTreeMap<usize, Result<ChunkAudio>> = BTreeMap::new();
                 let mut expected = 0;
                 while expected < plan.len() {
-                    if cancelled.load(Ordering::Relaxed) {
+                    if is_cancelled(cancelled, live) {
                         stop.store(true, Ordering::Relaxed);
                         return Err(Error::Cancelled);
                     }
@@ -713,7 +728,7 @@ impl Engine {
                         }
                     }
                     let Some(result) = pending.remove(&expected) else {
-                        if cancelled.load(Ordering::Relaxed) {
+                        if is_cancelled(cancelled, live) {
                             return Err(Error::Cancelled);
                         }
                         return Err(Error::Synthesis(
@@ -774,8 +789,9 @@ impl Engine {
         chunk: &PlannedChunk,
         with_timestamps: bool,
         cancelled: &AtomicBool,
+        live: LiveCancel<'_>,
     ) -> Result<ChunkAudio> {
-        if cancelled.load(Ordering::Relaxed) {
+        if is_cancelled(cancelled, live) {
             return Err(Error::Cancelled);
         }
         let prepared = text::prepare_with(

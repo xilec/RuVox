@@ -5,3 +5,4 @@
 //! contract rules against the engine.
 
 tts_engine::conformance::suite!(gigaedge::Engine, "GIGAEDGE_BUNDLE");
+tts_engine::conformance::timed_suite!(gigaedge::Engine, "GIGAEDGE_BUNDLE");

@@ -6,14 +6,13 @@
 
 use std::path::Path;
 
-use tts_engine::{SampleRate, Voice};
-
 use crate::acoustic::{AcousticModel, AcousticParams};
 use crate::bundle::Bundle;
 use crate::error::{Error, Result};
 use crate::format::format;
 use crate::text::{SentenceParams, StressParams, Stresser, TextRange, split_sentences};
 use crate::voice::VoiceConfig;
+use tts_engine::{SampleRate, TimedWord, Voice};
 
 pub use crate::acoustic::WordFrames;
 
@@ -171,7 +170,6 @@ impl Engine {
             word_frames: self.model.word_frames().to_vec(),
         })
     }
-
     /// Synthesize `text` in `voice`; `cancel` is polled between sentences and
     /// audio chunks.
     pub fn synthesize(
@@ -180,6 +178,37 @@ impl Engine {
         voice: &str,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Synthesis> {
+        let mut samples = Vec::new();
+        let run = self.synthesize_impl(
+            text,
+            voice,
+            cancel,
+            &mut |chunk| samples.extend_from_slice(chunk),
+            &mut |_, _| {},
+        )?;
+        Ok(Synthesis {
+            sample_rate: run.sample_rate.get(),
+            samples,
+            words: run.words,
+        })
+    }
+
+    /// The one loop behind the inherent, streaming and timed paths.
+    ///
+    /// `sink` receives audio as soon as a model window is ready; `progress`
+    /// receives `(done, total)` in sentences, with the total known before the
+    /// first emit. Timings are kept as source byte ranges and milliseconds here
+    /// and converted to the shared codepoint timeline by [`timed_words`].
+    pub(crate) fn synthesize_impl(
+        &mut self,
+        text: &str,
+        voice: &str,
+        cancel: &dyn Fn() -> bool,
+        sink: &mut dyn FnMut(&[f32]),
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<SynthesisRun> {
+        // Validation order: voice, then text, then cancellation. Nothing may
+        // reach the sink or progress before all three pass.
         let available = self.voice_ids();
         let speaker = self
             .bundle
@@ -190,27 +219,50 @@ impl Engine {
                 voice: voice.to_string(),
                 available: available.join(", "),
             })?;
+        if text.trim().is_empty() {
+            return Err(Error::InvalidText(
+                "the text is empty after trimming".to_string(),
+            ));
+        }
         let formatted = format(text);
-        let mut samples: Vec<f32> = Vec::new();
+        if formatted.text().trim().is_empty() {
+            return Err(Error::InvalidText(
+                "the text has no readable characters".to_string(),
+            ));
+        }
+        let sentences = split_sentences(formatted.text(), &self.sentence_params);
+        if sentences.is_empty() {
+            return Err(Error::InvalidText(
+                "the text has no words to speak".to_string(),
+            ));
+        }
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
+
+        let total = sentences.len() as u64;
+        progress(0, total);
+        let rate = u64::from(self.contract_rate.get());
         let mut pending: Vec<PendingWord> = Vec::new();
+        let mut total_samples = 0usize;
         let mut model_samples = 0usize;
         let mut model_frames = 0usize;
         let mut pause_ms_before = 0u64;
-        let sentences = split_sentences(formatted.text(), &self.sentence_params);
+
         for (index, sentence) in sentences.iter().enumerate() {
             if cancel() {
                 return Err(Error::Cancelled);
             }
             if sentence.range.is_empty() || sentence.range.end() > formatted.len() {
+                progress((index + 1) as u64, total);
                 continue;
             }
             let slice = &formatted.text()[sentence.range.begin..sentence.range.end()];
             let base_frames = model_frames;
-            let phrase = self.stream_phrase(slice, speaker, cancel, &mut |chunk| {
-                samples.extend_from_slice(chunk);
-            })?;
+            let phrase = self.stream_phrase(slice, speaker, cancel, sink)?;
             model_samples += phrase.samples;
             model_frames += phrase.audio_frames;
+            total_samples += phrase.samples;
             for word in phrase.word_frames {
                 pending.push(PendingWord {
                     source: shift(sentence.range, word.source),
@@ -221,12 +273,23 @@ impl Engine {
             }
             let last = index + 1 == sentences.len();
             if !last && sentence.pause_after_ms > 0 {
-                let pause =
-                    u64::from(sentence.pause_after_ms) * u64::from(self.contract_rate.get()) / 1000;
-                samples.resize(samples.len() + pause as usize, 0.0);
+                let pause = u64::from(sentence.pause_after_ms) * rate / 1000;
                 pause_ms_before += u64::from(sentence.pause_after_ms);
+                if pause > 0 {
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                    let silence = vec![0.0f32; pause as usize];
+                    sink(&silence);
+                    total_samples += silence.len();
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                }
             }
+            progress((index + 1) as u64, total);
         }
+
         let ms_per_frame = if model_frames > 0 {
             model_samples as f64 / model_frames as f64 * 1000.0
                 / f64::from(self.contract_rate.get())
@@ -250,17 +313,47 @@ impl Engine {
             });
         }
         if let Some(last) = words.last_mut() {
-            // The model keeps a little trailing silence for the final mark; the
-            // last spoken word still ends at the last sample of the audio.
+            // The model keeps a little trailing silence for the final mark;
+            // the last spoken word still ends at the last sample of the audio.
             last.end_ms =
-                (samples.len() as u64 * 1000 / u64::from(self.contract_rate.get())) as u32;
+                (total_samples as u64 * 1000 / u64::from(self.contract_rate.get())) as u32;
         }
-        Ok(Synthesis {
-            sample_rate: self.contract_rate.get(),
-            samples,
+        Ok(SynthesisRun {
+            sample_rate: self.contract_rate,
+            samples: total_samples,
             words,
         })
     }
+}
+
+/// Accounting and timing data of one shared synthesis loop.
+pub(crate) struct SynthesisRun {
+    pub(crate) sample_rate: SampleRate,
+    pub(crate) samples: usize,
+    pub(crate) words: Vec<WordTiming>,
+}
+
+/// Converts the loop's byte ranges and millisecond timings into the shared
+/// codepoint-coordinate words. The lookup table is built from the same input
+/// text the model received; a non-boundary byte floors to its character.
+pub(crate) fn timed_words(text: &str, words: Vec<WordTiming>) -> Vec<TimedWord> {
+    let mut offsets: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
+    offsets.push(text.len());
+    let char_index = |byte: usize| {
+        offsets
+            .partition_point(|&start| start <= byte)
+            .saturating_sub(1)
+    };
+    words
+        .into_iter()
+        .map(|word| TimedWord {
+            start_char: char_index(word.source.begin),
+            end_char: char_index(word.source.begin + word.source.size),
+            word: word.text,
+            start: f64::from(word.start_ms) / 1000.0,
+            end: f64::from(word.end_ms) / 1000.0,
+        })
+        .collect()
 }
 
 /// What one sentence contributed to the audio: the samples emitted through
@@ -280,4 +373,60 @@ struct PendingWord {
 
 fn shift(base: TextRange, range: TextRange) -> TextRange {
     TextRange::new(base.begin + range.begin, range.size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_ranges_become_codepoint_ranges() {
+        let text = "ёж мир";
+        let words = vec![
+            WordTiming {
+                text: "ёж".to_string(),
+                source: TextRange::new(0, 4),
+                start_ms: 0,
+                end_ms: 400,
+            },
+            WordTiming {
+                text: "мир".to_string(),
+                source: TextRange::new(5, 6),
+                start_ms: 400,
+                end_ms: 900,
+            },
+        ];
+        let mapped = timed_words(text, words);
+        assert_eq!(mapped[0].start_char, 0);
+        assert_eq!(mapped[0].end_char, 2);
+        assert_eq!(mapped[1].start_char, 3);
+        assert_eq!(mapped[1].end_char, 6);
+        assert!((mapped[1].end - 0.9).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn stress_hints_are_already_stripped_from_word_text() {
+        let words = vec![WordTiming {
+            text: "замок".to_string(),
+            source: TextRange::new(0, 12),
+            start_ms: 0,
+            end_ms: 500,
+        }];
+        let mapped = timed_words("з+амок", words);
+        assert_eq!(mapped[0].word, "замок");
+        assert_eq!((mapped[0].start_char, mapped[0].end_char), (0, 6));
+    }
+    #[test]
+    fn a_mid_character_byte_floors_to_its_codepoint() {
+        let words = timed_words(
+            "ёж",
+            vec![WordTiming {
+                text: "ёж".to_string(),
+                source: TextRange::new(1, 3),
+                start_ms: 0,
+                end_ms: 100,
+            }],
+        );
+        assert_eq!((words[0].start_char, words[0].end_char), (0, 2));
+    }
 }

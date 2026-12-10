@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use teratts::{Engine, Language, SAMPLE_RATE, Segment};
-use tts_contract::{Chunk, Limit, Pauses};
-
+use tts_contract::{Chunk, Limit, Pauses, Span, SpanKind};
+use tts_engine::{CancelToken, SynthesisInput, TimedEngine};
 /// Long enough that the chunk budget splits it into several parts with pauses.
 const TEXT: &str = "Привет, это короткая проверка потоковой синтезации. \
 Второе предложение подлиннее, чтобы чанкер разрезал текст на несколько кусков \
@@ -227,4 +227,116 @@ fn streamed_timestamps_match_the_buffered_path() {
         streamed_words, buffered.timestamps,
         "streamed word timings differ from the buffered path"
     );
+}
+
+/// The shared timed call is the host's route to this same buffered timeline.
+/// It must not re-plan the text or change a single word offset.
+#[test]
+fn shared_timed_timestamps_match_the_buffered_path() {
+    let Some(dir) = bundle() else {
+        eprintln!("TERATTS_BUNDLE is not set: skipping the timed parity test");
+        return;
+    };
+    let (mut engine, voice) = load(&dir);
+    let policy = teratts::profile::CHUNK;
+    let segments = teratts::plan::segments_for(TEXT, &[]);
+    let buffered = engine
+        .synthesize_segments(
+            &segments,
+            &voice,
+            &policy,
+            &AtomicBool::new(false),
+            policy.pauses.segment_ms,
+        )
+        .expect("buffered synthesis");
+
+    let mut samples = Vec::new();
+    let mut words = Vec::new();
+    let mut progress = Vec::new();
+    let summary = engine
+        .synthesize_timed(
+            &SynthesisInput::without_spans(TEXT),
+            &voice,
+            &CancelToken::new(),
+            &mut |chunk| samples.extend_from_slice(chunk),
+            &mut words,
+            &mut |done, total| progress.push((done, total)),
+        )
+        .expect("timed synthesis");
+
+    assert_eq!(
+        words, buffered.timestamps,
+        "timed words differ from buffered"
+    );
+    assert_eq!(
+        samples, buffered.samples,
+        "timed audio differs from buffered"
+    );
+    assert_eq!(summary.samples, samples.len() as u64);
+    assert!(
+        progress.len() > 1,
+        "one report per finished chunk: {progress:?}"
+    );
+    assert_eq!(
+        progress.first().map(|(_, total)| *total),
+        progress.last().map(|(done, _)| *done)
+    );
+}
+
+/// Code markup and manual stress hints must not move the shared word ranges.
+#[test]
+fn shared_timed_words_keep_code_span_and_stress_coordinates() {
+    let Some(dir) = bundle() else {
+        eprintln!("TERATTS_BUNDLE is not set: skipping the timed span test");
+        return;
+    };
+    let (mut engine, voice) = load(&dir);
+    let text = "Вызови Vec<T> и з+амок";
+    let spans = [
+        Span {
+            kind: SpanKind::CodeBlock,
+            lang: Some("en"),
+            start: 7,
+            end: 13,
+        },
+        Span {
+            kind: SpanKind::DictionaryOverride,
+            lang: None,
+            start: 16,
+            end: 22,
+        },
+    ];
+    let mut words = Vec::new();
+    engine
+        .synthesize_timed(
+            &SynthesisInput::new(text, &spans),
+            &voice,
+            &CancelToken::new(),
+            &mut |_| {},
+            &mut words,
+            &mut |_, _| {},
+        )
+        .expect("timed synthesis with spans");
+
+    assert!(!words.is_empty());
+    for word in &words {
+        assert!(!word.word.contains('+'), "stress mark in {:?}", word.word);
+        let source: String = text
+            .chars()
+            .skip(word.start_char)
+            .take(word.end_char - word.start_char)
+            .collect();
+        let source = source.replace('+', "");
+        // A manual stress mark is removed from the timestamp text, so its
+        // range can end one codepoint before the source word while still
+        // starting at the same character. Everything else maps exactly.
+        assert!(
+            source == word.word || word.word.starts_with(&source),
+            "range {}..{} selects {:?} for word {:?}",
+            word.start_char,
+            word.end_char,
+            source,
+            word.word
+        );
+    }
 }
