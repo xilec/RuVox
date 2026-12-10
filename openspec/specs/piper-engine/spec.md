@@ -270,16 +270,21 @@ emitted samples, and `Summary::sample_rate` SHALL equal `sample_rate()`.
 
 ### Requirement: Chunk progress reporting
 
-The chunk driver SHALL expose `synthesize_chunked_with_progress(text, limit,
-cancelled, synth, progress)` alongside `synthesize_chunked`. Both SHALL use one
-chunk plan; `progress` SHALL receive `(0, N)` before the first chunk and
-`(index + 1, N)` after each of the N chunks completes. Reports SHALL be
+The chunk driver SHALL expose `synthesize_chunked(text, rate, cancelled, synth,
+sink)` and `synthesize_chunked_with_progress(text, rate, cancelled, synth, sink,
+progress)`. `synth` SHALL render one chunk and return its samples; the driver
+SHALL read the chunk bound from `profile::CHUNK`, emit the declared paragraph
+pause as zero samples, clamp every sample to `-1.0..=1.0` and hand each chunk's
+audio to `sink`; every emitted sample SHALL be at `rate`. Both entry points
+SHALL use one chunk plan; `progress` SHALL receive `(0, N)` before the first
+chunk and `(index + 1, N)` after each of the N chunks completes. Reports SHALL be
 monotonic in `done` and SHALL end at `(N, N)` on success. `synthesize_chunked`
 SHALL use a no-op callback.
 
 The application adapter SHALL forward these reports to the queue card's
-`ProgressSink` on the span-aware synthesis path. Its plain `synthesize` path
-SHALL stay silent because that path has no queue card.
+`ProgressSink` on the span-aware synthesis path, and its WAV writer SHALL be the
+driver's sink. Its plain `synthesize` path SHALL stay silent because that path
+has no queue card.
 
 #### Scenario: A multi-chunk run reports progress
 
