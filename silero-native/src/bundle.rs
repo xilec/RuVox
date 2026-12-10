@@ -474,4 +474,39 @@ mod tests {
         assert_eq!(manifest.files.len(), 1);
         assert_eq!(manifest.files[0].path, "a.onnx");
     }
+
+    #[test]
+    fn missing_manifest_is_bundle_not_installed() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let err = Manifest::load(tmp.path()).expect_err("must fail");
+        match err {
+            Error::BundleNotInstalled(dir) => assert_eq!(dir, tmp.path()),
+            other => panic!("expected BundleNotInstalled, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn absent_format_version_reads_as_version_1() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_manifest(tmp.path(), &[("a.bin", "abc", 3)]);
+        let manifest = Manifest::load(tmp.path()).expect("load manifest");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(manifest.format_version, 1);
+    }
+
+    #[test]
+    fn unsupported_format_version_is_rejected_before_the_full_parse() {
+        // The header gate must stand on its own: a future manifest may carry
+        // fields this version cannot parse, and it still has to report a
+        // version mismatch rather than "malformed".
+        let bytes = serde_json::json!({"format_version": 2}).to_string();
+        let err = Manifest::parse(bytes.as_bytes()).expect_err("must fail");
+        match err {
+            Error::BundleIncompatible { found, expected } => {
+                assert_eq!(found, 2);
+                assert_eq!(expected, FORMAT_VERSION);
+            }
+            other => panic!("expected BundleIncompatible, got {other:?}"),
+        }
+    }
 }

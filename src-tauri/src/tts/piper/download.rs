@@ -258,6 +258,10 @@ mod tests {
 
         let (emitter, log) = recording_emitter();
         download_voice(dir.path(), voice, &emitter).await.unwrap();
+        let manifest = Manifest::load(&voice_dir).expect("manifest written by the download");
+        manifest
+            .verify(&voice_dir)
+            .expect("manifest matches the files on disk");
 
         let log = log.lock().unwrap();
         let names: Vec<&str> = log.iter().map(|(n, _)| n.as_str()).collect();

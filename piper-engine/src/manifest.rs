@@ -170,12 +170,20 @@ impl Manifest {
         let path = Self::path_in(bundle_dir);
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|e| Error::BundleCorrupt(format!("cannot encode manifest.json: {e}")))?;
-        let partial = path.with_extension("json.partial");
+        // The backfill can race with a concurrent load (warmup plus a user
+        // action on the first run after an upgrade), so the partial file
+        // carries a unique suffix: the loser's rename then overwrites the
+        // winner's manifest instead of failing on a vanished temp file.
+        static WRITE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = WRITE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let partial = path.with_extension(format!("json.partial.{}.{seq}", std::process::id()));
         std::fs::write(&partial, &bytes).map_err(|e| {
             Error::BundleCorrupt(format!("cannot write {}: {e}", partial.display()))
         })?;
-        std::fs::rename(&partial, &path)
-            .map_err(|e| Error::BundleCorrupt(format!("cannot rename {}: {e}", partial.display())))
+        std::fs::rename(&partial, &path).map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            Error::BundleCorrupt(format!("cannot rename {}: {e}", partial.display()))
+        })
     }
 }
 
@@ -283,5 +291,29 @@ mod tests {
             loaded.verify(dir.path()),
             Err(Error::BundleCorrupt(_))
         ));
+    }
+
+    #[test]
+    fn concurrent_writes_leave_one_valid_manifest() {
+        // The backfill can run from the warmup and from a user action at the
+        // same time; a fixed partial name made the loser's rename fail.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("voice.onnx"), b"model bytes").expect("write model");
+        let manifest =
+            Manifest::build("ruslan", dir.path(), &["voice.onnx".to_string()]).expect("build");
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let dir = dir.path().to_path_buf();
+                let manifest = manifest.clone();
+                std::thread::spawn(move || manifest.write(&dir))
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("join").expect("write");
+        }
+        Manifest::load(dir.path())
+            .expect("one manifest survives")
+            .verify(dir.path())
+            .expect("verifies");
     }
 }

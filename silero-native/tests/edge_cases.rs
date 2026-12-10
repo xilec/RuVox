@@ -1,5 +1,6 @@
 //! Edge-case tests (spec "Edge Cases" + "Speakers and Sample Rates"):
-//! invalid inputs must fail with typed `BadInput` before any inference runs.
+//! invalid inputs must fail with a typed error (`InvalidText` / `VoiceUnknown`)
+//! before any inference runs.
 //! Bundle-gated like the other integration tests.
 
 use silero_native::Error;

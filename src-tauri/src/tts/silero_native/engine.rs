@@ -8,9 +8,9 @@
 //!
 //! ## Failure mapping
 //! - bundle missing on disk → `TtsError::Ttsd { code: "bundle_not_installed", … }`
-//! - bundle corrupt / ONNX session failure → `TtsError::Ttsd { code: "silero_native_load_failed", … }`
-//! - bad synthesize input (unknown speaker / sample rate) → `TtsError::Ttsd { code: "bad_input", … }`
-//! - inference failure → `TtsError::Ttsd { code: "silero_native_synthesis_failed", … }`
+//! - bundle corrupt / incompatible → `bundle_corrupt` / `bundle_incompatible`
+//! - unknown speaker or unusable text → `voice_unknown` / `text_invalid_tags`
+//! - inference failure → `synthesis_failed`; cancellation → `silero_cancelled`
 //! - WAV write failure → `TtsError::Ipc(io::Error)`
 //!
 //! ## Word timestamps
@@ -129,7 +129,7 @@ impl SileroNativeEngine {
                 code: "silero_native_load_panic".to_string(),
                 message: format!("silero-native load task panicked: {e}"),
             })?
-            .map_err(map_load_error)?;
+            .map_err(map_error)?;
 
         let engine = Arc::new(engine);
         let mut guard = loaded.write().await;
@@ -165,28 +165,41 @@ impl SileroNativeEngine {
     }
 }
 
-fn map_load_error(e: EngineError) -> TtsError {
+/// Map a crate error to the user-facing code/message pair. One mapper for
+/// load and synthesis: the variants are disjoint, and a second table would
+/// drift.
+fn map_error(e: EngineError) -> TtsError {
     match e {
-        EngineError::BundleNotInstalled(_) => TtsError::Ttsd {
+        EngineError::BundleNotInstalled(dir) => TtsError::Ttsd {
             code: "bundle_not_installed".to_string(),
-            message: "модель Silero не установлена".to_string(),
+            message: bundle_missing_message(&dir),
         },
-        other => TtsError::Ttsd {
-            code: "silero_native_load_failed".to_string(),
-            message: format!("не удалось загрузить бандл Silero: {other}"),
+        EngineError::BundleIncompatible { found, expected } => TtsError::Ttsd {
+            code: "bundle_incompatible".to_string(),
+            message: format!(
+                "Бандл Silero формата {found} не поддерживается этой версией \
+                 (нужен формат {expected}). Обновите приложение или перекачайте бандл."
+            ),
         },
-    }
-}
-
-fn map_synthesis_error(e: EngineError) -> TtsError {
-    match e {
-        e @ (EngineError::VoiceUnknown { .. } | EngineError::InvalidText(_)) => TtsError::Ttsd {
-            code: "bad_input".to_string(),
-            message: e.to_string(),
+        EngineError::BundleCorrupt(detail) => TtsError::Ttsd {
+            code: "bundle_corrupt".to_string(),
+            message: format!("Бандл Silero повреждён: {detail}. Перекачайте его в настройках."),
         },
-        other => TtsError::Ttsd {
-            code: "silero_native_synthesis_failed".to_string(),
-            message: format!("silero-native synthesis failed: {other}"),
+        EngineError::VoiceUnknown { voice, available } => TtsError::Ttsd {
+            code: "voice_unknown".to_string(),
+            message: format!("Голос «{voice}» не найден. Доступны: {available}."),
+        },
+        EngineError::InvalidText(detail) => TtsError::Ttsd {
+            code: "text_invalid_tags".to_string(),
+            message: format!("Текст не подходит для Silero: {detail}"),
+        },
+        EngineError::Synthesis(detail) => TtsError::Ttsd {
+            code: "synthesis_failed".to_string(),
+            message: format!("Ошибка синтеза Silero: {detail}"),
+        },
+        EngineError::Cancelled => TtsError::Ttsd {
+            code: "silero_cancelled".to_string(),
+            message: "Синтез отменён.".to_string(),
         },
     }
 }
@@ -279,7 +292,7 @@ impl TtsEngine for SileroNativeEngine {
             code: "silero_native_synthesis_panic".to_string(),
             message: format!("synthesis task panicked: {e}"),
         })?
-        .map_err(map_synthesis_error)?;
+        .map_err(map_error)?;
 
         let out_path = PathBuf::from(&out_wav);
         if let Some(parent) = out_path.parent() {
@@ -313,6 +326,60 @@ impl TtsEngine for SileroNativeEngine {
 mod tests {
     use super::*;
     use crate::tts::supervisor::test_helpers::recording_emitter;
+
+    #[test]
+    fn error_mapping_pins_the_wire_codes() {
+        let cases = [
+            (
+                EngineError::BundleNotInstalled(std::path::PathBuf::from("/bundle")),
+                "bundle_not_installed",
+            ),
+            (
+                EngineError::BundleCorrupt("sha256 mismatch".into()),
+                "bundle_corrupt",
+            ),
+            (
+                EngineError::BundleIncompatible {
+                    found: 2,
+                    expected: 1,
+                },
+                "bundle_incompatible",
+            ),
+            (
+                EngineError::VoiceUnknown {
+                    voice: "nobody".into(),
+                    available: "xenia".into(),
+                },
+                "voice_unknown",
+            ),
+            (
+                EngineError::InvalidText("no speakable content".into()),
+                "text_invalid_tags",
+            ),
+            (
+                EngineError::Synthesis("ort failed".into()),
+                "synthesis_failed",
+            ),
+            (EngineError::Cancelled, "silero_cancelled"),
+        ];
+        for (error, expected) in cases {
+            let TtsError::Ttsd { code, message } = map_error(error) else {
+                panic!("expected a Ttsd error with code {expected}")
+            };
+            assert_eq!(code, expected);
+            assert!(
+                message.contains(|c: char| c.is_alphabetic()),
+                "{expected}: empty message"
+            );
+        }
+        // The leak the single mapper replaces: an untranslated English detail
+        // on the Russian UI.
+        let TtsError::Ttsd { message, .. } = map_error(EngineError::BundleCorrupt("x".into()))
+        else {
+            unreachable!()
+        };
+        assert!(message.starts_with("Бандл Silero повреждён"), "{message}");
+    }
 
     fn engine_at(dir: &std::path::Path) -> SileroNativeEngine {
         let (emitter, _) = recording_emitter();

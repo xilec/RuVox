@@ -97,12 +97,29 @@ impl PiperEngine {
         }
     }
 
-    /// Resolve `<voices_dir>/<voice_id>/ru_RU-<voice_id>-medium.onnx.json`.
-    /// Matches the rhasspy file naming convention.
-    fn config_path_for(voices_dir: &Path, voice_id: &str) -> PathBuf {
-        voices_dir
-            .join(voice_id)
-            .join(format!("ru_RU-{voice_id}-medium.onnx.json"))
+    /// The voice config file the loader will read for `voice_id`, resolved
+    /// through the catalogue's naming rule; `None` for a voice the catalogue
+    /// does not know.
+    fn voice_config_path(voices_dir: &Path, voice_id: &str) -> Option<PathBuf> {
+        let voice = catalog::lookup(voice_id)?;
+        Some(
+            voices_dir
+                .join(voice_id)
+                .join(voice.model_config_filename()),
+        )
+    }
+
+    /// The error both the fast path and the warmup report for a voice that is
+    /// not on disk; its code drives the automatic download on the next
+    /// synthesis.
+    fn voice_not_installed(voices_dir: &Path, voice_id: &str) -> TtsError {
+        TtsError::Ttsd {
+            code: "voice_not_installed".to_string(),
+            message: format!(
+                "Piper voice \"{voice_id}\" не установлен ({}).",
+                voices_dir.join(voice_id).display()
+            ),
+        }
     }
 
     /// Load (or reload, if voice changed) the Piper model.
@@ -120,15 +137,8 @@ impl PiperEngine {
             }
         }
 
-        let config_path = Self::config_path_for(&self.voices_dir, voice_id);
-        if !config_path.exists() {
-            return Err(TtsError::Ttsd {
-                code: "voice_not_installed".to_string(),
-                message: format!(
-                    "Piper voice \"{voice_id}\" не установлен ({}).",
-                    config_path.display()
-                ),
-            });
+        if !Self::voice_config_path(&self.voices_dir, voice_id).is_some_and(|p| p.exists()) {
+            return Err(Self::voice_not_installed(&self.voices_dir, voice_id));
         }
 
         let voice_id_owned = voice_id.to_string();
@@ -245,11 +255,12 @@ impl TtsEngine for PiperEngine {
         tokio::spawn(async move {
             (emitter)("model_loading", json!({ "engine": "piper" }));
 
-            let config_path = PiperEngine::config_path_for(&voices_dir, &voice_id);
-            if !config_path.exists() {
+            let config_installed =
+                PiperEngine::voice_config_path(&voices_dir, &voice_id).is_some_and(|p| p.exists());
+            if !config_installed {
                 let msg = format!(
                     "Piper voice \"{voice_id}\" не установлен ({}).",
-                    config_path.display()
+                    voices_dir.join(&voice_id).display()
                 );
                 warn!(target: "tts::piper", "warmup skipped: {msg}");
                 (emitter)("model_error", json!({ "engine": "piper", "message": msg }));
@@ -330,6 +341,10 @@ impl TtsEngine for PiperEngine {
             let mut writer = hound::WavWriter::create(&out_wav_for_write, wav_spec(sample_rate))
                 .map_err(map_hound_err)?;
             let probe = || cancelled.load(Ordering::Relaxed);
+            // A disk error must not masquerade as an inference failure: the
+            // driver's error type is the engine error, so the sink stashes the
+            // real `TtsError::Ipc` here and aborts the driver with a marker.
+            let mut wav_failure: Option<TtsError> = None;
             let chunk_limit = CHUNK
                 .char_limit()
                 .expect("the Piper profile declares a codepoint chunk limit");
@@ -341,14 +356,16 @@ impl TtsEngine for PiperEngine {
                     if pause_before > 0.0 {
                         let silence = (pause_before * f64::from(sample_rate)).round() as usize;
                         for _ in 0..silence {
-                            writer.write_sample(0.0f32).map_err(wav_error)?;
+                            writer
+                                .write_sample(0.0f32)
+                                .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
                         }
                     }
                     let samples = engine.synthesize_chunk(chunk)?;
                     for &sample in &samples {
                         writer
                             .write_sample(sample.clamp(-1.0, 1.0))
-                            .map_err(wav_error)?;
+                            .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
                     }
                     Ok(samples.len() as f64 / f64::from(sample_rate))
                 },
@@ -374,6 +391,9 @@ impl TtsEngine for PiperEngine {
                 // writer is dropped without `finalize`, so the stub file
                 // it already created must be removed explicitly.
                 Err(e) => {
+                    // A stashed disk error wins: the driver's marker only says
+                    // that the sink stopped.
+                    let error = wav_failure.unwrap_or(e);
                     drop(writer);
                     if let Err(remove_err) = std::fs::remove_file(&out_wav_for_write)
                         && remove_err.kind() != std::io::ErrorKind::NotFound
@@ -384,7 +404,7 @@ impl TtsEngine for PiperEngine {
                             out_wav_for_write
                         );
                     }
-                    Err(e)
+                    Err(error)
                 }
             }
         })
@@ -410,6 +430,12 @@ impl TtsEngine for PiperEngine {
     /// chunk inference; the chunk in flight still finishes. A cancelled
     /// synthesis returns `piper_cancelled`, discards all synthesized samples
     /// and writes no WAV.
+    ///
+    /// Best effort by construction: the flag is registered when a synthesis
+    /// starts and only the most recent registration is kept, so this targets
+    /// the newest synthesis and an older one that still waits for the model
+    /// lock finishes on its own. The application only kills on an engine
+    /// switch, where a single synthesis is running.
     async fn kill_current(&self) {
         let registered = self
             .cancel_current
@@ -455,13 +481,12 @@ fn wav_spec(sample_rate: u32) -> hound::WavSpec {
     }
 }
 
-/// Inside the chunk loop the driver's error type is the engine contract's, so
-/// a WAV write failure travels as a synthesis error and is reported as one.
-fn wav_error(error: hound::Error) -> EngineError {
-    match error {
-        hound::Error::IoError(io) => EngineError::Synthesis(format!("wav write failed: {io}")),
-        other => EngineError::Synthesis(format!("wav write failed: {other}")),
-    }
+/// A WAV write failure is `TtsError::Ipc`, but the chunk driver's error type
+/// is the engine contract's; stash the real error and abort the driver with a
+/// marker that the caller replaces.
+fn stash_wav_error(slot: &mut Option<TtsError>, error: hound::Error) -> EngineError {
+    *slot = Some(map_hound_err(error));
+    EngineError::Synthesis("cannot write the audio file".to_string())
 }
 
 fn map_hound_err(e: hound::Error) -> TtsError {
@@ -524,6 +549,9 @@ mod tests {
     /// reported as a load failure, not silently repaired.
     #[test]
     fn manifest_backfill_runs_before_the_load() {
+        // A voice directory installed before the manifest format existed:
+        // the load path must write the manifest itself (the load then fails on
+        // the dummy weights, which is beside the point).
         let dir = tempfile::tempdir().expect("tempdir");
         let voice_dir = dir.path().join("ruslan");
         std::fs::create_dir_all(&voice_dir).expect("voice dir");
@@ -531,17 +559,19 @@ mod tests {
             .expect("write model");
         std::fs::write(voice_dir.join("ru_RU-ruslan-medium.onnx.json"), b"{}")
             .expect("write config");
+        assert!(!Manifest::is_installed(&voice_dir));
 
-        let files = vec![
-            "ru_RU-ruslan-medium.onnx".to_string(),
-            "ru_RU-ruslan-medium.onnx.json".to_string(),
-        ];
-        let manifest = Manifest::build("ruslan", &voice_dir, &files).expect("build manifest");
-        manifest.write(&voice_dir).expect("write manifest");
-        assert!(Manifest::is_installed(&voice_dir));
-
-        let loaded = Manifest::load(&voice_dir).expect("load manifest");
-        loaded.verify(&voice_dir).expect("verify manifest");
+        let error = match load_voice_blocking(dir.path(), "ruslan") {
+            Ok(_) => panic!("dummy weights must not load"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(&error, TtsError::Ttsd { code, .. } if code != "voice_not_installed"),
+            "unexpected mapping: {error:?}"
+        );
+        let manifest = Manifest::load(&voice_dir).expect("backfilled manifest");
+        assert_eq!(manifest.model_id, "ruslan");
+        manifest.verify(&voice_dir).expect("verify manifest");
     }
 
     /// `wav_spec` must produce a mono 32-bit-float WAV — the exact format

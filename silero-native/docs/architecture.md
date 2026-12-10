@@ -44,7 +44,8 @@ usable after a failed call.
 `SILERO_NATIVE_BUNDLE` (tests/examples). `manifest.json` records the
 upstream model version, per-file sha256 + size, ONNX opset, source `.pt`
 hash, export date (UTC). The loader verifies every file before opening
-sessions; a mismatch fails with `EngineError::Bundle` naming the file.
+sessions; a mismatch fails with `Error::BundleCorrupt` naming the file, and an unsupported
+`format_version` fails with `Error::BundleIncompatible` before the full parse.
 The downloader (`src-tauri/src/tts/silero_native/download.rs`) fetches the
 manifest first, streams files with on-the-fly hashing, and only renames
 `.partial` → final after verification.
@@ -53,8 +54,9 @@ manifest first, streams files with on-the-fly hashing, and only renames
 
 `bundle_not_installed`, `bundle_download_failed`, `bundle_manifest_invalid`,
 `bundle_checksum_failed`, `bundle_path_unsafe`, `engine_unavailable`,
-`silero_native_load_failed`, `bad_input` (empty text / unknown speaker /
-unsupported sample rate), `synthesis_failed`.
+`silero_native_load_failed` (adapter-side failures such as a panicked load task),
+`bundle_corrupt`, `bundle_incompatible`, `voice_unknown`, `text_invalid_tags`
+(empty text / unsupported sample rate), `synthesis_failed`, `silero_cancelled`.
 
 ## Debugging guide
 
