@@ -1,6 +1,7 @@
 //! The text the acoustic stage sees: lower case, no typographic dashes or
 //! quotes, a period instead of an ellipsis, every byte mapped back to the input.
 //!
+//! Paragraph breaks stay as newlines so the engine can chunk by paragraph.
 //! RuVox normalizes the text before the engine (numbers, units, Latin words,
 //! links), so this stage only folds case and the marks the voice alphabet does
 //! not know.
@@ -50,7 +51,8 @@ pub fn format(input: &str) -> FormattedText {
         let end = index + ch.len_utf8();
         let replacement = match ch {
             '\u{2014}' | '\u{2013}' => Some('-'),
-            '\u{00a0}' | '\t' | '\r' | '\n' => Some(' '),
+            '\u{00a0}' | '\t' => Some(' '),
+            '\r' | '\n' => Some('\n'),
             '\u{2026}' => Some('.'),
             '«' | '»' | '“' | '”' | '„' => Some('"'),
             _ => None,
@@ -113,5 +115,11 @@ mod tests {
     fn non_breaking_space_becomes_a_space() {
         let formatted = format("а\u{00a0}б");
         assert_eq!(formatted.text(), "а б");
+    }
+
+    #[test]
+    fn paragraph_breaks_are_preserved() {
+        let formatted = format("Первый.\n\nВторой.");
+        assert_eq!(formatted.text(), "первый.\n\nвторой.");
     }
 }

@@ -10,6 +10,7 @@
 pub mod homographs;
 pub mod letters;
 pub mod marked;
+pub mod paragraph;
 pub mod sentence;
 pub mod stress;
 pub mod stress_dict;
@@ -17,6 +18,7 @@ pub mod stress_model;
 mod table;
 
 pub use homographs::HomographTable;
+pub use paragraph::{MAX_PARAGRAPH_CHARS, ParagraphChunk, split_paragraph_chunks};
 pub use sentence::{Sentence, SentenceParams, split_sentences};
 pub use stress::{Join, StressItem, StressParams, StressSource, Stresser};
 pub use stress_dict::StressDict;

@@ -76,10 +76,11 @@ above the voice's `pause_threshold`; without the file pauses come from the
 text only.
 
 Inference parameters SHALL come from `voice.json`: `blank_intersperse`,
-`length_scale`, `noise_scale`, `noise_scale_w`, `gain_db`, the streaming
-windows (`num_frames`, `flow_overlap`, `decoder_overlap`) and
-`model_sample_rate`. Output gain SHALL follow the voice reference level; the
-engine's own `speed` SHALL stay 1.0. The engine SHALL reject at load a voice
+`length_scale`, `gain_db`, the streaming windows (`num_frames`,
+`flow_overlap`, `decoder_overlap`) and `model_sample_rate`. The
+`noise_scale` and `noise_scale_w` values SHALL be fixed at 0.0 so the same
+paragraph produces the same audio. Output gain SHALL follow the voice
+reference level; the engine's own `speed` SHALL stay 1.0. The engine SHALL reject at load a voice
 whose speaker is negative or beyond `n_speakers`.
 
 #### Scenario: WAV header and rate
@@ -106,7 +107,7 @@ whose speaker is negative or beyond `n_speakers`.
 
 - GIVEN a bundle without `models/pause_predictor.onnx`
 - WHEN the text has no pause marks
-- THEN synthesis succeeds and inserts only the sentence and punctuation pauses
+- THEN synthesis succeeds and inserts only the paragraph-chunk and punctuation pauses
 
 ### Requirement: Text preparation from normalized input
 
@@ -123,9 +124,12 @@ The preparation SHALL, in order:
    marks and recording a codepoint map back to the input;
 2. drop codepoints the voice alphabet does not contain, replacing a separator
    with a space, and report the dropped set in one `tracing::warn`;
-3. split the text into sentences at `.`, `?` and `!` under the engine's
-   sentence limit (180 code points by default, never above the acoustic
-   ceiling of 400), with a pause after every sentence except the last;
+3. split the normalized text into paragraphs at blank lines; a paragraph of
+   at most 700 code points is one acoustic chunk, and a longer paragraph is
+   cut at a sentence boundary, then at a word boundary, then at the 700-code-
+   point budget, so every chunk stays below the 800 marked symbols of the
+   acoustic model; the engine inserts the 500 ms paragraph pause after a
+   chunk;
 4. stress every word that has a vowel through the ported `Stresser` in its
    documented order — explicit `+` from the user dictionary, hyphenated
    words, ё, homograph rules and priors, overrides, one-vowel words, the
@@ -138,10 +142,18 @@ The preparation SHALL, in order:
 
 #### Scenario: Two sentences get a pause between them
 
-- GIVEN the normalized text "Привет, мир. Как дела?"
+- GIVEN the normalized text "Привет, мир.\n\nКак дела?"
 - WHEN the engine prepares it
-- THEN the marked text ends the first sentence with `.` and the second with
-  `?`, and a sentence pause is emitted between the two audio segments
+- THEN the first paragraph chunk ends with `.`, the second with `?`, and a
+  500 ms paragraph pause is emitted between the two audio segments
+
+#### Scenario: A long paragraph is cut below the acoustic limit
+
+- GIVEN a normalized paragraph longer than 700 code points
+- WHEN the engine prepares it
+- THEN it is split into chunks of at most 700 code points at sentence or word
+  boundaries, no chunk crosses the paragraph, and synthesis does not fail with
+  a model-limit error
 
 #### Scenario: Explicit stress wins over the dictionary
 
@@ -216,7 +228,7 @@ The engine SHALL derive word timestamps from the model's duration output
 (`w_ceil` of `full_text`) instead of a post-hoc character estimate: the frames
 of every symbol inside a word range of the marked text are summed, converted to
 seconds with the frame length observed from the decoded audio, and shifted by
-the pauses the engine inserts before the sentence or word. Each timestamp SHALL
+the pauses the engine inserts before the chunk or word. Each timestamp SHALL
 carry the word text and its `[start, end)` in seconds, and its char offsets SHALL
 be translated through the codepoint map back to the normalized text the
 application passed.
@@ -224,12 +236,12 @@ application passed.
 Timestamps SHALL be monotonic, non-overlapping, and inside `[0, duration]`; a
 word with no frames SHALL get a zero-length interval at the previous end. If
 the duration output or the frame ratio cannot be used, the engine SHALL fall
-back to the proportional estimate at sentence granularity instead of failing
+back to the proportional estimate at chunk granularity instead of failing
 synthesis.
 
 #### Scenario: Words stay in order inside the duration
 
-- GIVEN a two-sentence text synthesized successfully
+- GIVEN a two-paragraph text synthesized successfully
 - WHEN the timestamps are read
 - THEN every word starts at or after the previous word's end, every end is at
   or before the reported duration, and the last word ends at the last spoken
@@ -244,13 +256,13 @@ synthesis.
 
 #### Scenario: A pause is included in the timeline
 
-- GIVEN two sentences with a sentence pause between them
+- GIVEN two paragraphs with a paragraph pause between them
 - WHEN the timestamps are read
-- THEN the first word of the second sentence starts after the pause
+- THEN the first word of the second paragraph starts after the pause
 
 ### Requirement: Cancellation
 
-The engine SHALL check a cancellation flag before every sentence and before
+The engine SHALL check a cancellation flag before every paragraph chunk and before
 every flow/decoder window, drop the phrase and return a `gigaedge_cancelled`
 error without writing a WAV. The engine SHALL remain usable after a
 cancellation: a subsequent synthesis on the same instance succeeds.
@@ -264,9 +276,9 @@ cancellation: a subsequent synthesis on the same instance succeeds.
 
 #### Scenario: Cancel while playing a long text
 
-- GIVEN a synthesis of a multi-sentence text
-- WHEN the cancellation flag is set between sentences
-- THEN the engine stops before the next sentence and the adapter reports the
+- GIVEN a synthesis of a multi-paragraph text
+- WHEN the cancellation flag is set between chunks
+- THEN the engine stops before the next chunk and the adapter reports the
   entry as cancelled
 
 ### Requirement: Typed errors and model identity
@@ -326,7 +338,7 @@ missing, corrupt or incompatible bundle as the shared typed error variants.
 The contract accessors SHALL report the engine identity `gigaedge-tts`, the
 manifest sample rate, the manifest voices in manifest order with language
 `ru`, the engine text profile `gigaedge::profile::PROFILE`, and the 500 ms
-paragraph pause its sentence splitter inserts, pinned to
+paragraph pause its paragraph splitter inserts, pinned to
 `gigaedge::profile::CHUNK.pauses.paragraph_ms` by a unit test.
 
 `synthesize` SHALL validate in order: the voice (an unknown id returns
@@ -335,11 +347,11 @@ whitespace-only or unreadable text returns `InvalidText`), then the
 cancellation token. Nothing SHALL reach the sink before those checks pass.
 
 After validation the engine SHALL own the text plan: it splits the normalized
-text into sentences under its own limit (180 codepoints by default, never
-above the 400-codepoint acoustic ceiling), stresses and prepares
-each phrase, and emits every decoded acoustic window through the sink as soon
-as the model returns it, instead of accumulating the utterance. Silence between
-sentences SHALL be emitted as zero samples of the declared length. The input
+text into paragraph chunks of at most 700 code points (sentence boundaries
+first, then word boundaries, then a hard split), stresses and prepares each
+phrase, and emits every decoded acoustic window through the sink as soon as the
+model returns it, instead of accumulating the utterance. Silence between chunks
+SHALL be emitted as zero samples of the declared length. The input
 spans SHALL be ignored: the Russian-only frontend renders no language segments
 and no markup, and `<` and `>` are ordinary characters.
 
@@ -364,6 +376,13 @@ number of samples emitted, and `Summary::sample_rate` SHALL equal
 - WHEN it is synthesized through the contract
 - THEN the sink is called at least three times and the first call carries less
   than a third of the total samples
+
+#### Scenario: A long paragraph stays one stream
+
+- GIVEN a paragraph longer than 700 code points
+- WHEN it is synthesized through the contract
+- THEN the engine emits its chunks into the same sink and no synthesis error
+  names the 800-symbol model limit
 
 #### Scenario: Cancellation from the sink stops the stream
 
@@ -392,7 +411,7 @@ number of samples emitted, and `Summary::sample_rate` SHALL equal
 
 ### Requirement: Timed synthesis path
 
-GigaEdge SHALL implement `tts_engine::TimedEngine` over the same sentence
+GigaEdge SHALL implement `tts_engine::TimedEngine` over the same paragraph-chunk
 loop and acoustic timing data used by the inherent `synthesize` and
 `StreamingEngine::synthesize` paths. Before a word enters the shared `words`
 buffer, the engine SHALL convert its byte range in the normalized input text to
@@ -401,9 +420,9 @@ stress hints from the word string. The last word SHALL end at the duration of
 the produced audio. Validation order and cancellation checks SHALL match the
 `StreamingEngine` path.
 
-Sentence boundaries SHALL be the progress units: `(0, sentence_count)` before
-the first sentence, one increasing report per finished sentence, and
-`(sentence_count, sentence_count)` on success.
+Paragraph chunks SHALL be the progress units: `(0, chunk_count)` before the
+first chunk, one increasing report per finished chunk, and
+`(chunk_count, chunk_count)` on success.
 
 #### Scenario: Multibyte words use codepoint ranges
 
@@ -429,7 +448,7 @@ the first sentence, one increasing report per finished sentence, and
 
 #### Scenario: Progress counts sentences
 
-- GIVEN a text that the sentence splitter divides into N sentences
+- GIVEN a text that the paragraph splitter divides into N chunks
 - WHEN `synthesize_timed` succeeds
 - THEN progress starts at `(0, N)` and ends at `(N, N)` with no decreasing
   `done`

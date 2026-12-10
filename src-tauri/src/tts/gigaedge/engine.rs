@@ -6,7 +6,7 @@
 //! Silero Native and TeraTTS engines.
 //!
 //! The crate takes the text the RuVox pipeline already normalized and applies
-//! only its pronunciation stage (stress, ё, homographs, sentence splitting,
+//! only its pronunciation stage (stress, ё, homographs, paragraph chunking,
 //! pauses and the acoustic alphabet). It has no language segments, no code
 //! markup and one voice id from `gigaedge_voice`, so this adapter is a plain
 //! one-voice mapping — unlike the TeraTTS adapter.
@@ -17,12 +17,12 @@
 //!   `bundle_incompatible` / `synthesis_failed`
 //! - unknown voice → `voice_unknown`
 //! - text the model cannot read (empty alphabet, bad mark) → `text_invalid`
-//! - cancellation between sentences → `gigaedge_cancelled`
+//! - cancellation between paragraph chunks → `gigaedge_cancelled`
 //! - WAV write failure → `TtsError::Ttsd { code: "synthesis_failed", … }`
 //!
 //! ## Cancellation
 //! Each call installs a fresh shared `CancelToken`; `kill_current` cancels the
-//! current one and the engine polls it before every sentence and every flow /
+//! current one and the engine polls it before every paragraph chunk and every flow /
 //! decoder window. A cancelled call returns an error and writes no WAV, which
 //! the synthesis worker reports as the entry's cancellation, matching the other
 //! in-process engines.

@@ -107,14 +107,14 @@ fn rejects_an_unknown_voice() {
 }
 
 #[test]
-fn a_sentence_pause_shifts_the_next_sentence() {
+fn a_paragraph_pause_shifts_the_next_paragraph() {
     let Some(dir) = bundle() else {
         eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
         return;
     };
     let mut engine = Engine::load(&dir).expect("load");
     let synthesis = engine
-        .synthesize("Раз. Привет.", "voice_2", &|| false)
+        .synthesize("Раз.\n\nПривет.", "voice_2", &|| false)
         .expect("synthesize");
     let first = synthesis
         .words
@@ -128,7 +128,7 @@ fn a_sentence_pause_shifts_the_next_sentence() {
         .expect("Привет");
     assert!(
         second.start_ms >= first.end_ms + 400,
-        "{} -> {}, no sentence pause between",
+        "{} -> {}, no paragraph pause between",
         first.end_ms,
         second.start_ms
     );
@@ -140,7 +140,7 @@ fn source_ranges_survive_the_formatting() {
         eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
         return;
     };
-    let text = "Привет — «мир»!";
+    let text = "Привет — «мир»!\n\nВторой абзац.";
     let mut engine = Engine::load(&dir).expect("load");
     let synthesis = engine
         .synthesize(text, "voice_2", &|| false)
@@ -164,4 +164,38 @@ fn a_user_stress_mark_is_not_part_of_the_word() {
     let first = synthesis.words.first().expect("words");
     assert_eq!(first.text, "замок");
     assert!(!synthesis.words.iter().any(|word| word.text.contains('+')));
+}
+
+#[test]
+fn a_long_paragraph_is_chunked_below_the_model_limit() {
+    let Some(dir) = bundle() else {
+        eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
+        return;
+    };
+    let mut engine = Engine::load(&dir).expect("load");
+    let text = "Это длинный абзац для проверки предела модели. ".repeat(20);
+    assert!(text.chars().count() > gigaedge::MAX_PARAGRAPH_CHARS);
+    let synthesis = engine
+        .synthesize(&text, "voice_2", &|| false)
+        .expect("a long paragraph must be chunked, not rejected");
+    assert!(synthesis.samples.len() > 24_000);
+    assert!(!synthesis.words.is_empty());
+}
+
+#[test]
+fn zero_noise_makes_the_same_text_bit_identical() {
+    let Some(dir) = bundle() else {
+        eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
+        return;
+    };
+    let mut engine = Engine::load(&dir).expect("load");
+    let text = "Привет, мир! Это проверка устойчивости.";
+    let first = engine
+        .synthesize(text, "voice_2", &|| false)
+        .expect("first");
+    let second = engine
+        .synthesize(text, "voice_2", &|| false)
+        .expect("second");
+    assert_eq!(first.samples, second.samples);
+    assert_eq!(first.words.len(), second.words.len());
 }

@@ -189,6 +189,14 @@ impl AcousticModel {
         self.voice.model_sample_rate
     }
 
+    /// Override the VITS noise scales. The engine uses zero to make the same
+    /// paragraph produce the same audio; the setter stays available to the
+    /// benchmark harnesses.
+    pub fn set_noise_scales(&mut self, noise_scale: f32, noise_scale_w: f32) {
+        self.noise_scale = noise_scale;
+        self.noise_scale_w = noise_scale_w;
+    }
+
     /// Prepare one phrase; `next_chunk` then streams it.
     pub fn start(&mut self, sentence: &PreparedSentence, speaker: i64) -> Result<()> {
         self.reset();

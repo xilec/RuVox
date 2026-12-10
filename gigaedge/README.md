@@ -5,7 +5,7 @@ Runtime the app already vendors, with no Python or PyTorch at synthesis time.
 
 The crate owns the model bundle format and verification, the pronunciation
 stage ported from the upstream C++ SDK (stress dictionary, `ё` restoration,
-homographs, sentence splitting, pause marks), BERT wordpieces, the prosody
+homographs, paragraph chunking, pause marks), BERT wordpieces, the prosody
 labels, the seven ONNX graphs of the acoustic pipeline, the streaming flow and
 decoder windows, word timestamps derived from the model's own durations, and
 the 24 kHz mono sample buffer. The application adapter
@@ -14,7 +14,7 @@ the 24 kHz mono sample buffer. The application adapter
 Normalization stays in `tts-normalize`: the crate receives already-normalized
 Russian text and never expands numbers, URLs or English. The voice alphabet is
 the model one (Cyrillic, `ё`, `^`, punctuation), so a codepoint it does not
-contain is dropped and reported through the prepared sentence.
+contain is dropped and reported through the prepared chunk.
 
 ## Layout
 
@@ -23,11 +23,11 @@ contain is dropped and reported through the prepared sentence.
 | `bundle` | Bundle directory, `manifest.json`, size and sha256 verification, format gate |
 | `voice` | `voice.json`: alphabet, gain, pause threshold, feature dims, streaming windows |
 | `format` | Input cleanup (`—`→`-`, `…`→`.`, quotes, case) with a source map back to the caller's text |
-| `text` | Sentence splitting, dictionary and model stress, homographs, `ё`, prepared/marked text with word ranges |
+| `text` | Paragraph chunking, dictionary and model stress, homographs, `ё`, prepared/marked text with word ranges |
 | `acoustic` | BERT window, `text_qf0`, `full_text`, length regulator, flow/decoder streaming, prosody labels, question rules |
 | `engine` | Public `Engine`: load, voices, `synthesize`, timings and cancellation |
 
-`Engine::synthesize` checks the cancellation closure before every sentence and
+`Engine::synthesize` checks the cancellation closure before every paragraph chunk and
 before every flow/decoder window; a cancelled call returns `Error::Cancelled`
 and leaves the engine usable.
 
@@ -61,7 +61,7 @@ GIGAEDGE_BUNDLE=/path/to/bundle cargo test --manifest-path gigaedge/Cargo.toml
 
 The gated suite checks the manifest hashes, the voice profile, real synthesis
 (a second or more of finite, non-silent audio), monotone word timestamps inside
-the reported duration, the sentence pause in the timeline, source ranges back
+the reported duration, the paragraph pause in the timeline, source ranges back
 to the input text, cancellation followed by a successful synthesis, and the
 unknown-voice error.
 
