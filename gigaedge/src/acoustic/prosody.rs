@@ -241,6 +241,20 @@ mod tests {
         voice
     }
 
+    fn shipped_voice() -> VoiceConfig {
+        let mut voice = voice();
+        voice.feature_names = vec![
+            "loudness".to_string(),
+            "mean_f0".to_string(),
+            "left_slope".to_string(),
+            "right_slope".to_string(),
+            "speed".to_string(),
+        ];
+        voice.embedding_dims = vec![5; 5];
+        voice.blank_intersperse = false;
+        voice
+    }
+
     fn speed_label(voice: &VoiceConfig, logits: &[f32]) -> i64 {
         let tokens = vec![WordPieceToken {
             id: 1,
@@ -279,6 +293,68 @@ mod tests {
         voice.embedding_dims = vec![6];
         voice.blank_intersperse = false;
         assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 0.0, 0.0, 10.0]), 5);
+    }
+
+    #[test]
+    fn shipped_layout_clamps_only_the_speed_column() {
+        let voice = shipped_voice();
+        let tokens = vec![WordPieceToken {
+            id: 1,
+            range: TextRange::new(0, 4),
+            unknown: false,
+        }];
+        let mut logits = vec![0.0f32; 6 * 5];
+        logits[4 * 5] = 10.0; // loudness: label 4
+        logits[2 * 5 + 1] = 10.0; // mean_f0: label 2
+        logits[7] = 10.0; // left_slope: label 1
+        logits[3] = 10.0; // right_slope: label 0
+        logits[4] = 10.0; // speed: label 0, raised to 3
+        let labels =
+            make_labels(&sentence(), &tokens, &logits, &[1, 1, 6, 5], &voice, None).unwrap();
+        assert_eq!(&labels[0..5], [4, 2, 1, 0, 3]);
+        assert_eq!(&labels[5..10], [4, 2, 1, 0, 3]);
+    }
+
+    #[test]
+    fn speed_clamp_respects_embedding_dims() {
+        let mut voice = speed_voice();
+        voice.embedding_dims = vec![3];
+        assert_eq!(speed_label(&voice, &[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 2);
+    }
+
+    #[test]
+    fn question_speed_label_bypasses_the_clamp() {
+        let plain = "аб?".to_string();
+        let marked = "Аб?".to_string();
+        let sentence = PreparedSentence {
+            words: vec![PreparedWord {
+                plain: TextRange::new(0, 4),
+                marked: TextRange::new(0, 4),
+                source: TextRange::new(0, 4),
+            }],
+            plain,
+            marked,
+        };
+        let tokens = vec![WordPieceToken {
+            id: 1,
+            range: TextRange::new(0, 4),
+            unknown: false,
+        }];
+        let rules = QuestionRules::parse(r#"{"before_question_mark": ["аб"]}"#, "rules").unwrap();
+        let mut voice = speed_voice();
+        voice.use_questions_rules = true;
+        voice.question_label_dict.insert("speed".to_string(), 1);
+        let logits = vec![10.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let labels = make_labels(
+            &sentence,
+            &tokens,
+            &logits,
+            &[1, 1, 6, 1],
+            &voice,
+            Some(&rules),
+        )
+        .unwrap();
+        assert_eq!(labels[0], 1);
     }
 
     #[test]

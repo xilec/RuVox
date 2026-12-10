@@ -56,7 +56,7 @@ that prosody dimension.
 ### Alternatives rejected
 
 - **Fixed `speed=3`**: measured +8.3% speech rate on the adjacent `cargo fmt`
-  line, because tokens that were already slow (label 4/5) got faster.
+  line, because tokens that were already slow (label 3/4) got faster.
 - **Fixed `speed=4`**: flattened the whole fragment, +25% duration on the
   fragment and +36% on the full message, and removed all fast/slow contrast.
 - **Clamp `[2,3]`**: kept the fast line too fast (6.01 vowel-groups/s in the
@@ -78,8 +78,10 @@ that prosody dimension.
 - **Tests can drift from the ONNX graph** → unit tests pin label values, while
   the bundle-gated engine suite still checks end-to-end synthesis; the change
   touches only the tensor fed to the graph, not the graph contract.
-- **Slightly longer audio** → the measured trade-off is about +12% on a
-  code-heavy fragment; the changelog calls the behavior out.
+- **Slightly longer audio** → the measured trade-off is +12% on the whole
+  measured chunk (26.3 s → 29.5 s); the fast line itself slows more (7.18 →
+  5.90 vowel-groups/s), while its neighbour stays close to baseline (5.04 →
+  4.89). The changelog calls the behavior out.
 
 ## Migration Plan
 
