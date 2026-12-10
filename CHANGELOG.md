@@ -198,6 +198,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **Silero Native reports synthesis progress** — a long run now reports each
+  finished chunk, so the queue card shows «осталось ~N мин» instead of an
+  open-ended stage clock.
 - **A `+` in the text no longer fails the whole narration** — TeraTTS read a
   literal plus as its stress mark, so a plus between words (a diff notation, an
   expression, a version range) made the prepared text one word longer than the

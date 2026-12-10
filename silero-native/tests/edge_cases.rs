@@ -95,9 +95,30 @@ fn long_text_is_chunked_with_monotonic_timestamps() {
     // contract: audio concatenated, timeline monotonic, duration summed.
     let text = "Это тест. ".repeat(100);
     assert!(text.chars().count() > silero_native::chunking::MAX_CHUNK_SIZE);
+    let mut events = Vec::new();
     let result = engine
-        .synthesize(&text, "aidar", 24000)
+        .synthesize_with_progress(&text, "aidar", 24000, &mut |done, total| {
+            events.push((done, total));
+        })
         .expect("long text must synthesize in chunks");
+    let total = events
+        .first()
+        .expect("progress must start before the first chunk")
+        .1;
+    assert!(total > 1, "the long text must produce several chunks");
+    assert_eq!(events.first().copied(), Some((0, total)));
+    assert_eq!(events.last().copied(), Some((total, total)));
+    assert_eq!(
+        events.len() as u64,
+        total + 1,
+        "every chunk must report exactly once: {events:?}"
+    );
+    assert!(
+        events
+            .windows(2)
+            .all(|pair| pair[1].0 == pair[0].0 + 1 && pair[1].1 == total),
+        "progress must advance by one with a stable total: {events:?}"
+    );
     assert!(result.duration_sec > 0.0);
     assert!(result.timestamps.len() > 100);
     for pair in result.timestamps.windows(2) {
@@ -113,4 +134,20 @@ fn long_text_is_chunked_with_monotonic_timestamps() {
         "last word must end within the total duration: {last_end} vs {}",
         result.duration_sec
     );
+}
+
+#[test]
+fn a_failed_run_does_not_report_completion() {
+    let Some(engine) = engine() else { return };
+    let text = "Это тест. ".repeat(100);
+    let mut events = Vec::new();
+    let error = engine
+        .synthesize_with_progress(&text, "unknown", 24000, &mut |done, total| {
+            events.push((done, total));
+        })
+        .expect_err("an unknown speaker must fail");
+    assert!(matches!(error, Error::VoiceUnknown { .. }), "got {error}");
+    assert_eq!(events.len(), 1, "only the plan may be reported: {events:?}");
+    assert_eq!(events[0].0, 0);
+    assert!(events[0].1 > 1, "the long text must plan several chunks");
 }

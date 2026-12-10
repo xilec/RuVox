@@ -157,6 +157,10 @@ impl SileroNative {
     ///
     /// `cancel` is polled before each chunk and again after every emitted
     /// piece, so a host that cancels from inside the sink stops immediately.
+    ///
+    /// `progress` receives `(0, total)` before the first chunk and
+    /// `(index + 1, total)` after each top-level chunk; the streaming contract
+    /// passes a no-op.
     fn synthesize_chunks(
         &self,
         text: &str,
@@ -164,10 +168,12 @@ impl SileroNative {
         sample_rate: u32,
         cancel: Option<&dyn Fn() -> bool>,
         on_output: &mut dyn FnMut(ChunkOutput) -> Result<()>,
+        progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()> {
-        for (chunk_text, chunk_start) in
-            tts_contract::chunk::split_with_limit(text, self.chunk_limit)
-        {
+        let chunks = tts_contract::chunk::split_with_limit(text, self.chunk_limit);
+        let total = chunks.len() as u64;
+        progress(0, total);
+        for (index, (chunk_text, chunk_start)) in chunks.into_iter().enumerate() {
             if cancelled(cancel) {
                 return Err(Error::Cancelled);
             }
@@ -179,6 +185,7 @@ impl SileroNative {
                 cancel,
                 on_output,
             )?;
+            progress((index + 1) as u64, total);
         }
         Ok(())
     }
@@ -259,12 +266,24 @@ impl SileroNative {
     /// the audio is concatenated; word timestamps are shifted by the accumulated
     /// chunk durations. A chunk that still overflows the exported decoder's
     /// fixed positional table is re-split in half until it fits.
-    #[instrument(skip_all, fields(speaker, sample_rate, text_len = text.len()))]
     pub fn synthesize(
         &self,
         text: &str,
         speaker: &str,
         sample_rate: u32,
+    ) -> Result<SynthesisResult> {
+        self.synthesize_with_progress(text, speaker, sample_rate, &mut |_, _| {})
+    }
+
+    /// Like [`Self::synthesize`], reporting `(done, total)` chunks so the host
+    /// can estimate the remaining time of a long text.
+    #[instrument(skip_all, fields(speaker, sample_rate, text_len = text.len()))]
+    pub fn synthesize_with_progress(
+        &self,
+        text: &str,
+        speaker: &str,
+        sample_rate: u32,
+        progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SynthesisResult> {
         // The single strip point for the whole crate: markup is removed
         // before chunking so chunk offsets and word timestamps are in
@@ -277,10 +296,17 @@ impl SileroNative {
         }
 
         let mut outputs: Vec<ChunkOutput> = Vec::new();
-        self.synthesize_chunks(&stripped, speaker, sample_rate, None, &mut |output| {
-            outputs.push(output);
-            Ok(())
-        })?;
+        self.synthesize_chunks(
+            &stripped,
+            speaker,
+            sample_rate,
+            None,
+            &mut |output| {
+                outputs.push(output);
+                Ok(())
+            },
+            progress,
+        )?;
 
         let mut timings_total = StageTimings::default();
         let t = Instant::now();
