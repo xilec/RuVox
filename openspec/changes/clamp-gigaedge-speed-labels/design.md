@@ -56,7 +56,7 @@ that prosody dimension.
 ### Alternatives rejected
 
 - **Fixed `speed=3`**: measured +8.3% speech rate on the adjacent `cargo fmt`
-  line, because tokens that were already slow (label 3/4) got faster.
+  line, because tokens that were already slow (label 4) got faster.
 - **Fixed `speed=4`**: flattened the whole fragment, +25% duration on the
   fragment and +36% on the full message, and removed all fast/slow contrast.
 - **Clamp `[2,3]`**: kept the fast line too fast (6.01 vowel-groups/s in the
