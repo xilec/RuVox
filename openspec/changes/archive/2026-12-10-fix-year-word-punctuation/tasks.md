@@ -43,5 +43,5 @@
       samples shows no regression versus `origin/main` (record the numbers in
       `design.md`).
 - [x] 4.4 `openspec validate fix-year-word-punctuation` passes.
-- [ ] 4.5 Archive the change and commit the synced spec (autonomous per the
+- [x] 4.5 Archive the change and commit the synced spec (autonomous per the
       branch workflow).
