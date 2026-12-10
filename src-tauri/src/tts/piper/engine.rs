@@ -27,11 +27,10 @@ use piper_engine::PiperEngine as VoiceEngine;
 use piper_engine::catalog;
 use piper_engine::chunked::{ChunkedTimeline, synthesize_chunked_with_progress};
 use piper_engine::manifest::Manifest;
-use piper_engine::profile::CHUNK;
 use serde_json::json;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
-use tts_engine::Error as EngineError;
+use tts_engine::{Error as EngineError, SampleRate};
 
 use super::timestamps::estimate_timestamps_chunked;
 use crate::tts::engine::{EngineKind, TtsEngine};
@@ -209,38 +208,38 @@ impl PiperEngine {
             let mut writer = hound::WavWriter::create(&out_wav_for_write, wav_spec(sample_rate))
                 .map_err(map_hound_err)?;
             let probe = || cancelled.load(Ordering::Relaxed);
-            // A disk error must not masquerade as an inference failure: the
-            // driver's error type is the engine error, so the sink stashes the
-            // real `TtsError::Ipc` here and aborts the driver with a marker.
             let mut wav_failure: Option<TtsError> = None;
-            let chunk_limit = CHUNK
-                .char_limit()
-                .expect("the Piper profile declares a codepoint chunk limit");
-            let result = synthesize_chunked_with_progress(
-                &text_for_blocking,
-                chunk_limit,
-                &probe,
-                |chunk, pause_before| {
-                    if pause_before > 0.0 {
-                        let silence = (pause_before * f64::from(sample_rate)).round() as usize;
-                        for _ in 0..silence {
-                            writer
-                                .write_sample(0.0f32)
-                                .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
+            let rate = SampleRate::new(sample_rate).ok_or_else(|| TtsError::Ttsd {
+                code: "piper_synthesis_failed".to_string(),
+                message: "the Piper voice reports a zero sample rate".to_string(),
+            })?;
+            let cancel_on_write_error = Arc::clone(&cancelled);
+            // The crate's driver owns the chunk bound, the pause rounding and
+            // the clamp; this adapter supplies the inference and the WAV sink.
+            // The sink cannot fail, so a write error stashes the real
+            // `TtsError` and cancels the run: the driver stops at its next
+            // check and the caller reports the stashed error.
+            let result = {
+                let mut sink = |part: &[f32]| {
+                    for &sample in part {
+                        if let Err(error) = writer.write_sample(sample) {
+                            wav_failure = Some(map_hound_err(error));
+                            cancel_on_write_error.store(true, Ordering::Relaxed);
+                            break;
                         }
                     }
-                    let samples = engine.synthesize_chunk(chunk)?;
-                    for &sample in &samples {
-                        writer
-                            .write_sample(sample.clamp(-1.0, 1.0))
-                            .map_err(|e| stash_wav_error(&mut wav_failure, e))?;
-                    }
-                    Ok(samples.len() as f64 / f64::from(sample_rate))
-                },
-                &mut |done, total| {
-                    progress_for_blocking.report(SynthesisStage::Synthesizing, done, total);
-                },
-            )
+                };
+                synthesize_chunked_with_progress(
+                    &text_for_blocking,
+                    rate,
+                    &probe,
+                    |chunk| engine.synthesize_chunk(chunk),
+                    &mut sink,
+                    &mut |done, total| {
+                        progress_for_blocking.report(SynthesisStage::Synthesizing, done, total);
+                    },
+                )
+            }
             .map_err(map_synthesis_error);
             // Unregister only if we still own the slot — a successor may
             // have installed its own flag after we released the model
@@ -516,14 +515,6 @@ fn wav_spec(sample_rate: u32) -> hound::WavSpec {
     }
 }
 
-/// A WAV write failure is `TtsError::Ipc`, but the chunk driver's error type
-/// is the engine contract's; stash the real error and abort the driver with a
-/// marker that the caller replaces.
-fn stash_wav_error(slot: &mut Option<TtsError>, error: hound::Error) -> EngineError {
-    *slot = Some(map_hound_err(error));
-    EngineError::Synthesis("cannot write the audio file".to_string())
-}
-
 fn map_hound_err(e: hound::Error) -> TtsError {
     match e {
         hound::Error::IoError(io) => TtsError::Ipc(io),
@@ -613,20 +604,18 @@ mod tests {
     /// `crate::audio::encode_wav_to_opus` accepts — so a Piper clip transcodes
     /// to Opus instead of being rejected (`expected 32-bit float PCM`) and
     /// kept as a large `.wav` (#206). The samples must round-trip without any
-    /// i16 quantization; this is the same write path the streaming chunk loop
-    /// uses.
+    /// i16 quantization. The samples are written already clamped: the chunk
+    /// driver owns the `-1.0..=1.0` range before the sink sees a sample.
     #[test]
     fn wav_spec_produces_float_mono_wav() {
         let dir = tempfile::tempdir().expect("tempdir");
         let wav_path = dir.path().join("out.wav");
-        let samples: Vec<f32> = vec![-1.0, -0.5, 0.0, 0.25, 0.9, 1.5, -2.0];
+        let samples: Vec<f32> = vec![-1.0, -0.5, 0.0, 0.25, 0.9, 1.0];
 
         let mut writer =
             hound::WavWriter::create(&wav_path, wav_spec(22_050)).expect("create writer");
         for &s in &samples {
-            writer
-                .write_sample(s.clamp(-1.0, 1.0))
-                .expect("write sample");
+            writer.write_sample(s).expect("write sample");
         }
         writer.finalize().expect("finalize");
 
@@ -645,10 +634,10 @@ mod tests {
             .samples::<f32>()
             .collect::<Result<Vec<f32>, hound::Error>>()
             .expect("read samples");
-        let expected: Vec<f32> = vec![-1.0, -0.5, 0.0, 0.25, 0.9, 1.0, -1.0];
+        let expected: Vec<f32> = vec![-1.0, -0.5, 0.0, 0.25, 0.9, 1.0];
         assert_eq!(
             read, expected,
-            "in-range samples must round-trip without quantization; out-of-range must clamp to ±1.0"
+            "float samples must round-trip without quantization"
         );
     }
 
