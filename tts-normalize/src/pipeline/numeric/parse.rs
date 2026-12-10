@@ -73,7 +73,7 @@ impl YearWord {
     /// Russian year words are normally lowercase, so the common path allocates
     /// nothing; only a token that actually carries an uppercase letter is
     /// lowercased, which keeps a capitalized "Год" working.
-    fn from_token_ci(token: &str) -> Option<Self> {
+    pub(crate) fn from_token_ci(token: &str) -> Option<Self> {
         Self::from_token(token).or_else(|| {
             if token.chars().any(char::is_uppercase) {
                 Self::from_token(&token.to_lowercase())
@@ -88,6 +88,21 @@ impl YearWord {
         matches!(
             self,
             Self::Nominative
+                | Self::Plural
+                | Self::PluralGenitive
+                | Self::PluralPrepositional
+                | Self::RangeAbbreviation
+        )
+    }
+
+    /// Whether the word can head a two-digit decade ("в 30-х годах", "в
+    /// 90-е гг.").
+    pub(crate) fn is_decade_head(self) -> bool {
+        matches!(
+            self,
+            Self::Nominative
+                | Self::Genitive
+                | Self::Dative
                 | Self::Plural
                 | Self::PluralGenitive
                 | Self::PluralPrepositional
@@ -113,15 +128,28 @@ const YEAR_WORD_PUNCTUATION: &[char] = &[
 /// A year word that follows `pos`, matched case-insensitively and ignoring
 /// punctuation glued to it ("2024 год,", "2024 году.", "**2024 год**").
 ///
-/// The word may sit on the next source line: any whitespace separates it from
-/// the digits, exactly as the reader's previous token lookup did. The exact
-/// token is tried first so the abbreviation keeps its period; a
-/// trailing-punctuation retry follows. The returned end is the end of the word
-/// itself, never the punctuation: a caller that consumes the word leaves the
-/// sentence punctuation in the text.
+/// The word may sit on the next source line (a hard wrap), but a blank line is
+/// a paragraph boundary: the year and its word must belong to one paragraph.
+/// The exact token is tried first so the abbreviation keeps its period; a
+/// trailing-punctuation retry follows, and it too stops at the period of
+/// "г."/"гг." when another mark follows ("г.**", "г.,"). The returned end is
+/// the end of the word itself, never the following punctuation: a caller that
+/// consumes the word leaves sentence punctuation in the text.
 pub(crate) fn year_word_at(text: &str, pos: usize) -> Option<(YearWord, usize)> {
-    let rest = &text[pos..];
-    let start = pos + rest.len() - rest.trim_start_matches(char::is_whitespace).len();
+    let mut start = pos;
+    let mut line_breaks = 0;
+    for ch in text[pos..].chars() {
+        if !ch.is_whitespace() {
+            break;
+        }
+        if ch == '\n' {
+            line_breaks += 1;
+            if line_breaks > 1 {
+                return None;
+            }
+        }
+        start += ch.len_utf8();
+    }
     let (token_end, token) = read_token(text, start);
     if let Some(word) = YearWord::from_token_ci(token) {
         return Some((word, token_end));
@@ -129,6 +157,11 @@ pub(crate) fn year_word_at(text: &str, pos: usize) -> Option<(YearWord, usize)> 
     let mut end = token_end;
     while let Some(ch) = text[start..end].chars().next_back() {
         if !YEAR_WORD_PUNCTUATION.contains(&ch) {
+            break;
+        }
+        // The period belongs to an abbreviation ("г.", "гг.") even when
+        // another mark follows it ("г.**", "г.,").
+        if ch == '.' && YearWord::from_token_ci(&text[start..end]).is_some() {
             break;
         }
         end -= ch.len_utf8();
@@ -1220,14 +1253,16 @@ fn parse_trailing(
 
     // "г." after a year is the year abbreviation; after any other number the
     // "г" is a gram unit and the dot stays as punctuation.
-    if token_lower == "г." && is_year_value(&number.int) {
-        return Some((
-            Some(Trailing {
-                kind: TrailingKind::YearAbbreviation,
-                currency: None,
-            }),
-            start + token.len(),
-        ));
+    if is_year_value(&number.int) {
+        if let Some((YearWord::Abbreviation, end)) = year_word_at(text, pos) {
+            return Some((
+                Some(Trailing {
+                    kind: TrailingKind::YearAbbreviation,
+                    currency: None,
+                }),
+                end,
+            ));
+        }
     }
 
     if text[start..].starts_with('°') {
@@ -1639,5 +1674,14 @@ mod tests {
         );
         assert_eq!(token_at("2024 годовой.", 4), None);
         assert_eq!(token_at("2024 ...", 4), None);
+        assert_eq!(
+            token_at("2024 г.,", 4),
+            Some((YearWord::Abbreviation, "2024 г."))
+        );
+        assert_eq!(
+            token_at("2024 г.**", 4),
+            Some((YearWord::Abbreviation, "2024 г."))
+        );
+        assert_eq!(token_at("2024\n\nгод", 4), None);
     }
 }

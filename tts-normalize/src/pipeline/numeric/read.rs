@@ -738,12 +738,11 @@ fn decade_case(value: u64, suffix: OrdinalSuffix, text: &str, end: usize) -> Opt
         return morphology::is_decade(value).then_some(case);
     }
     if (20..=90).contains(&value) && morphology::is_decade(value) {
-        let next = next_word(text, end);
-        let year_head = next.is_empty()
-            || matches!(
-                next.as_str(),
-                "год" | "года" | "году" | "годах" | "годы" | "годов" | "гг"
-            );
+        let year_head = match year_word_at(text, end) {
+            Some((word, _)) => word.is_decade_head(),
+            // The end of the text still reads as a decade ("в 90-е").
+            None => next_word(text, end).is_empty(),
+        };
         if year_head {
             return Some(case);
         }
