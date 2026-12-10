@@ -24,8 +24,8 @@ boundary, instead of failing synthesis.
   model's 800 marked symbols and its frame/position guard.
 - The VITS noise scales are fixed at 0.0, so the same paragraph produces
   bit-identical audio. A repeated 10-text run confirmed this.
-- `format` preserves line breaks for paragraph splitting while the acoustic
-  frontend still sees spaces.
+- `format` preserves line breaks for paragraph splitting, collapses a CRLF
+  pair into one newline, and still shows the acoustic frontend spaces.
 - `gigaedge::profile::CHUNK.limit` follows the 700-code-point chunk budget.
 - The GigaEdge engine spec, unit tests, bundle-gated tests and the
   `[Unreleased]` CHANGELOG entry are updated.
