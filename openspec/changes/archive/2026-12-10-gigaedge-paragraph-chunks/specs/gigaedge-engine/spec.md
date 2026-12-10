@@ -64,11 +64,11 @@ The preparation SHALL, in order:
 2. drop codepoints the voice alphabet does not contain, replacing a separator
    with a space, and report the dropped set in one `tracing::warn`;
 3. split the normalized text into paragraphs at blank lines; a paragraph of
-   at most 700 code points and 600 marked symbols is one acoustic chunk, and a
+   at most 700 code points and 650 marked symbols is one acoustic chunk, and a
    longer paragraph is cut at a sentence boundary, then at a word boundary,
-   then at the 700-code-point and 600-marked-symbol budgets, so every chunk
-   stays below the 800 marked symbols of the acoustic model; the engine inserts the 500 ms paragraph pause after a
-   chunk;
+   then at the 700-code-point and 650-marked-symbol budgets, so every chunk
+   stays below the 800 marked symbols of the acoustic model; the engine inserts
+   the 500 ms paragraph pause after a chunk;
 4. stress every word that has a vowel through the ported `Stresser` in its
    documented order — explicit `+` from the user dictionary, hyphenated
    words, ё, homograph rules and priors, overrides, one-vowel words, the
@@ -88,11 +88,18 @@ The preparation SHALL, in order:
 
 #### Scenario: A long paragraph is cut below the acoustic limit
 
-- GIVEN a normalized paragraph longer than 700 code points or 600 marked symbols
+- GIVEN a normalized paragraph longer than 700 code points or 650 marked symbols
 - WHEN the engine prepares it
-- THEN it is split into chunks of at most 700 code points and 600 marked symbols at sentence or word
+- THEN it is split into chunks of at most 700 code points and 650 marked symbols at sentence or word
   boundaries, no chunk crosses the paragraph, and synthesis does not fail with
   a model-limit error
+
+#### Scenario: A Windows line break is not a paragraph break
+
+- GIVEN the text "а\r\nб" or "а\r\n\r\nб"
+- WHEN the engine prepares it
+- THEN one CRLF pair is one newline, so the first text is one chunk and only
+  the second gets a paragraph pause
 
 #### Scenario: Explicit stress wins over the dictionary
 
@@ -210,9 +217,9 @@ whitespace-only or unreadable text returns `InvalidText`), then the
 cancellation token. Nothing SHALL reach the sink before those checks pass.
 
 After validation the engine SHALL own the text plan: it splits the normalized
-text into paragraph chunks of at most 700 code points and 600 marked symbols
-(sentence boundaries first, then word boundaries, then a hard split), stresses and prepares each
-phrase, and emits every decoded acoustic window through the sink as soon as the
+text into paragraph chunks of at most 700 code points and 650 marked symbols
+(sentence boundaries first, then word boundaries, then a hard split), stresses
+and prepares each phrase, and emits every decoded acoustic window through the sink as soon as the
 model returns it, instead of accumulating the utterance. Silence between chunks
 SHALL be emitted as zero samples of the declared length. The input
 spans SHALL be ignored: the Russian-only frontend renders no language segments
@@ -242,7 +249,7 @@ number of samples emitted, and `Summary::sample_rate` SHALL equal
 
 #### Scenario: A long paragraph stays one stream
 
-- GIVEN a paragraph longer than 700 code points
+- GIVEN a paragraph longer than 700 code points or 650 marked symbols
 - WHEN it is synthesized through the contract
 - THEN the engine emits its chunks into the same sink and no synthesis error
   names the 800-symbol model limit

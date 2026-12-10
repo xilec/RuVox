@@ -101,8 +101,8 @@ impl Engine {
             })
             .collect();
         let mut model = AcousticModel::load(&models, voice, &params.acoustic)?;
-        // Paragraph chunks of 700 characters stay below the model's 800-symbol
-        // limit; zero noise makes the same paragraph produce the same audio.
+        // Chunks are capped at 700 raw code points and 650 marked symbols;
+        // zero noise makes the same paragraph produce the same audio.
         model.set_noise_scales(0.0, 0.0);
         Ok(Self {
             bundle,

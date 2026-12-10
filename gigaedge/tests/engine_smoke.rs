@@ -135,6 +135,34 @@ fn a_paragraph_pause_shifts_the_next_paragraph() {
 }
 
 #[test]
+fn a_crlf_soft_wrap_is_not_a_paragraph_pause() {
+    let Some(dir) = bundle() else {
+        eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
+        return;
+    };
+    let mut engine = Engine::load(&dir).expect("load");
+    let synthesis = engine
+        .synthesize("Раз\r\nПривет.", "voice_2", &|| false)
+        .expect("synthesize");
+    let first = synthesis
+        .words
+        .iter()
+        .find(|word| word.text == "Раз")
+        .expect("Раз");
+    let second = synthesis
+        .words
+        .iter()
+        .find(|word| word.text == "Привет")
+        .expect("Привет");
+    assert!(
+        second.start_ms < first.end_ms + 400,
+        "{} -> {}, a soft CRLF wrap became a paragraph pause",
+        first.end_ms,
+        second.start_ms
+    );
+}
+
+#[test]
 fn source_ranges_survive_the_formatting() {
     let Some(dir) = bundle() else {
         eprintln!("GIGAEDGE_BUNDLE is not set, skipping");

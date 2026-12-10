@@ -16,7 +16,7 @@ pub const MAX_PARAGRAPH_CHARS: usize = 700;
 /// The marked-symbol budget of one paragraph chunk. Pause marks can make a
 /// punctuation-heavy chunk longer than its raw text, and the decoder also
 /// rejects very long frame/position products, so both budgets apply.
-const MAX_PARAGRAPH_MARKED_SYMBOLS: usize = 600;
+const MAX_PARAGRAPH_MARKED_SYMBOLS: usize = 650;
 
 fn fits(text: &str) -> bool {
     text.chars().count() <= MAX_PARAGRAPH_CHARS
@@ -201,6 +201,16 @@ mod tests {
         assert!(parts.iter().all(|part| {
             text[part.range.begin..part.range.end()].chars().count() <= MAX_PARAGRAPH_CHARS
         }));
+    }
+
+    #[test]
+    fn an_inner_cut_keeps_its_clause_pause() {
+        let clause = format!("{}, ", "а".repeat(300));
+        let text = format!("{clause}{clause}{clause}");
+        let parts = split_paragraph_chunks(&text, &SentenceParams::default());
+        assert!(parts.len() >= 2);
+        assert_eq!(parts[0].pause_after_ms, 150);
+        assert_eq!(parts.last().unwrap().pause_after_ms, 500);
     }
 
     #[test]

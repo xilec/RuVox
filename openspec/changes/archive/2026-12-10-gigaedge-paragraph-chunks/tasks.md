@@ -1,7 +1,7 @@
 # Tasks
 
 - [x] 1.1 Add `text::split_paragraph_chunks` with blank-line paragraphs, the
-  700-code-point and 600-marked-symbol budgets, sentence/word cuts and the
+  700-code-point and 650-marked-symbol budgets, sentence/word cuts and the
   500 ms pause.
 - [x] 1.2 Preserve paragraph breaks through `format` and turn them into spaces
   only for the acoustic frontend.

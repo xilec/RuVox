@@ -18,9 +18,9 @@ boundary, instead of failing synthesis.
 
 - GigaEdge prepares one paragraph per acoustic-model start. Blank lines separate
   paragraphs; the 500 ms paragraph pause is inserted between chunks.
-- A paragraph longer than 700 code points or 600 marked symbols is cut at a
+- A paragraph longer than 700 code points or 650 marked symbols is cut at a
   sentence boundary, then a word boundary, then at either budget. No chunk
-  exceeds 700 code points or 600 marked symbols, leaving room below the
+  exceeds 700 code points or 650 marked symbols, leaving room below the
   model's 800 marked symbols and its frame/position guard.
 - The VITS noise scales are fixed at 0.0, so the same paragraph produces
   bit-identical audio. A repeated 10-text run confirmed this.
