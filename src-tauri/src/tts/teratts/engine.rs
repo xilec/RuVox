@@ -235,6 +235,10 @@ impl TeraTtsEngine {
                                     wav_error = Some(teratts::Error::Synthesis(format!(
                                         "wav write: {error}"
                                     )));
+                                    // Stop the engine at once: a full article
+                                    // must not keep synthesizing into a broken
+                                    // output file just to fail at the end.
+                                    cancel.cancel();
                                     break;
                                 }
                             }

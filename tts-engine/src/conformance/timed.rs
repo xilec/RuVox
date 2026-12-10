@@ -5,7 +5,7 @@
 
 use crate::TimedEngine;
 use crate::conformance::report::{Failure, Report};
-use crate::conformance::support::{Captured, SHORT, first_voice, long_text};
+use crate::conformance::support::{Captured, EMPTY, SHORT, first_voice, long_text};
 use crate::error::Error;
 use crate::types::{CancelToken, Summary, SynthesisInput, TimedWord};
 
@@ -197,20 +197,22 @@ fn check_parity<E: TimedEngine>(engine: &mut E, voice: &str) -> Result<(), Failu
             "route the timed path through the streaming synthesis loop",
         )
     })?;
-    // Some engines sample a stochastic duration predictor; compare magnitudes,
-    // not bytes, so a valid model run does not fail the contract.
-    let plain_samples = plain_summary.samples;
-    let timed_samples = timed_summary.samples;
     if plain_summary.sample_rate != timed_summary.sample_rate
-        || plain_samples == 0
-        || (plain_samples as f64 - timed_samples as f64).abs() > plain_samples as f64 * 0.2
+        || plain.0.samples.is_empty()
+        || plain.0.samples != timed.audio.samples
+        || plain.0.calls != timed.audio.calls
     {
         return Err(Failure::new(
             format!(
-                "plain {plain_samples} samples at {}, timed {timed_samples} at {}",
-                plain_summary.sample_rate, timed_summary.sample_rate
+                "plain {:?} calls / {} samples at {}, timed {:?} calls / {} samples at {}",
+                plain.0.calls,
+                plain.0.samples.len(),
+                plain_summary.sample_rate,
+                timed.audio.calls,
+                timed.audio.samples.len(),
+                timed_summary.sample_rate
             ),
-            "the same rate and sample count within the engine's duration variation",
+            "the same rate, sink calls and sample sequence",
             "make both traits call the same synthesis loop",
         ));
     }
@@ -230,6 +232,7 @@ pub fn t3_cancellation<E: TimedEngine>(engine: &mut E) -> Result<(), Report> {
     report.scenario("cancel before start", check_cancel_before(engine, &voice));
     report.scenario("cancel from sink", check_cancel_mid(engine, &voice));
     report.scenario("reuse after cancel", check_reuse(engine, &voice));
+    report.scenario("validation before output", check_validation(engine, &voice));
     report.finish()
 }
 
@@ -292,6 +295,13 @@ fn check_cancel_mid<E: TimedEngine>(engine: &mut E, voice: &str) -> Result<(), F
             format!("result was {:?}", result.map(|summary| summary.samples)),
             "Error::Cancelled when the sink cancels",
             "poll the token after every sink call",
+        ));
+    }
+    if !words.is_empty() {
+        return Err(Failure::new(
+            format!("{} words were appended before cancellation", words.len()),
+            "no words after the token was cancelled",
+            "fill the word buffer only for completed chunks",
         ));
     }
     if audio.calls.len() > 1 || late_progress > 0 {
@@ -377,6 +387,45 @@ fn check_progress<E: TimedEngine>(engine: &mut E, voice: &str) -> Result<(), Fai
             ));
         }
         previous = done;
+    }
+    Ok(())
+}
+
+/// Validation must precede every output channel, including the timed ones.
+fn check_validation<E: TimedEngine>(engine: &mut E, _voice: &str) -> Result<(), Failure> {
+    let mut audio = Captured::default();
+    let mut words = Vec::new();
+    let mut progress = Vec::new();
+    let result = {
+        let mut sink = |chunk: &[f32]| audio.push(chunk);
+        let mut report = |done: u64, total: u64| progress.push((done, total));
+        engine.synthesize_timed(
+            &SynthesisInput::without_spans(EMPTY),
+            "conformance-unknown-voice",
+            &CancelToken::new(),
+            &mut sink,
+            &mut words,
+            &mut report,
+        )
+    };
+    if !matches!(result, Err(Error::VoiceUnknown { .. })) {
+        return Err(Failure::new(
+            format!("result was {:?}", result.map(|summary| summary.samples)),
+            "Error::VoiceUnknown before text validation",
+            "keep the trait's validation order",
+        ));
+    }
+    if !audio.calls.is_empty() || !words.is_empty() || !progress.is_empty() {
+        return Err(Failure::new(
+            format!(
+                "{} sink calls, {} words, {} progress reports",
+                audio.calls.len(),
+                words.len(),
+                progress.len()
+            ),
+            "no output after a validation failure",
+            "validate before filling any output buffer",
+        ));
     }
     Ok(())
 }

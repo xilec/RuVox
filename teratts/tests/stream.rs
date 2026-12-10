@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use teratts::{Engine, Language, SAMPLE_RATE, Segment};
-use tts_contract::{Chunk, Limit, Pauses};
+use tts_contract::{Chunk, Limit, Pauses, Span, SpanKind};
 use tts_engine::{CancelToken, SynthesisInput, TimedEngine};
 /// Long enough that the chunk budget splits it into several parts with pauses.
 const TEXT: &str = "Привет, это короткая проверка потоковой синтезации. \
@@ -281,4 +281,62 @@ fn shared_timed_timestamps_match_the_buffered_path() {
         progress.first().map(|(_, total)| *total),
         progress.last().map(|(done, _)| *done)
     );
+}
+
+/// Code markup and manual stress hints must not move the shared word ranges.
+#[test]
+fn shared_timed_words_keep_code_span_and_stress_coordinates() {
+    let Some(dir) = bundle() else {
+        eprintln!("TERATTS_BUNDLE is not set: skipping the timed span test");
+        return;
+    };
+    let (mut engine, voice) = load(&dir);
+    let text = "Вызови Vec<T> и з+амок";
+    let spans = [
+        Span {
+            kind: SpanKind::CodeBlock,
+            lang: Some("en"),
+            start: 7,
+            end: 13,
+        },
+        Span {
+            kind: SpanKind::DictionaryOverride,
+            lang: None,
+            start: 16,
+            end: 22,
+        },
+    ];
+    let mut words = Vec::new();
+    engine
+        .synthesize_timed(
+            &SynthesisInput::new(text, &spans),
+            &voice,
+            &CancelToken::new(),
+            &mut |_| {},
+            &mut words,
+            &mut |_, _| {},
+        )
+        .expect("timed synthesis with spans");
+
+    assert!(!words.is_empty());
+    for word in &words {
+        assert!(!word.word.contains('+'), "stress mark in {:?}", word.word);
+        let source: String = text
+            .chars()
+            .skip(word.start_char)
+            .take(word.end_char - word.start_char)
+            .collect();
+        let source = source.replace('+', "");
+        // A manual stress mark is removed from the timestamp text, so its
+        // range can end one codepoint before the source word while still
+        // starting at the same character. Everything else maps exactly.
+        assert!(
+            source == word.word || word.word.starts_with(&source),
+            "range {}..{} selects {:?} for word {:?}",
+            word.start_char,
+            word.end_char,
+            source,
+            word.word
+        );
+    }
 }

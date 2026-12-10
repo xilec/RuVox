@@ -416,4 +416,17 @@ mod tests {
         assert_eq!(mapped[0].word, "замок");
         assert_eq!((mapped[0].start_char, mapped[0].end_char), (0, 6));
     }
+    #[test]
+    fn a_mid_character_byte_floors_to_its_codepoint() {
+        let words = timed_words(
+            "ёж",
+            vec![WordTiming {
+                text: "ёж".to_string(),
+                source: TextRange::new(1, 3),
+                start_ms: 0,
+                end_ms: 100,
+            }],
+        );
+        assert_eq!((words[0].start_char, words[0].end_char), (0, 2));
+    }
 }

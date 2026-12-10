@@ -89,11 +89,13 @@ impl Engine {
             Output::Audio => None,
             Output::Timed { .. } => Some(&mut collected),
         };
+        let live = || cancel.is_cancelled();
         let result = self.synthesize_stream_impl(
             &segments,
             voice,
             &CHUNK,
             &cancelled,
+            Some(&live),
             CHUNK.pauses.segment_ms,
             words,
             &mut |part: AudioPart<'_>| {
@@ -107,6 +109,10 @@ impl Engine {
                         progress(0, part.chunk_total as u64);
                     }
                 }
+                if cancel.is_cancelled() {
+                    cancelled.store(true, Ordering::Relaxed);
+                    return Err(Error::Cancelled);
+                }
                 sink(part.samples);
                 samples += part.samples.len() as u64;
                 if cancel.is_cancelled() {
@@ -119,6 +125,10 @@ impl Engine {
                     if let Some(index) = part.chunk_index {
                         progress(index as u64 + 1, part.chunk_total as u64);
                     }
+                }
+                if cancel.is_cancelled() {
+                    cancelled.store(true, Ordering::Relaxed);
+                    return Err(Error::Cancelled);
                 }
                 Ok(())
             },
