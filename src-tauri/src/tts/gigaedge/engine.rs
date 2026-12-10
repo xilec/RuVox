@@ -21,24 +21,20 @@
 //! - WAV write failure → `TtsError::Ttsd { code: "synthesis_failed", … }`
 //!
 //! ## Cancellation
-//! Every call captures a generation from an `AtomicU64`; the crate compares it
-//! before every sentence and every flow / decoder window. `kill_current` bumps
-//! the counter, so only the running call is cancelled and a later call cannot
-//! revive it. A cancelled call returns an error and writes no WAV, which the
-//! synthesis worker reports as the entry's cancellation, matching the other
+//! Each call installs a fresh shared `CancelToken`; `kill_current` cancels the
+//! current one and the engine polls it before every sentence and every flow /
+//! decoder window. A cancelled call returns an error and writes no WAV, which
+//! the synthesis worker reports as the entry's cancellation, matching the other
 //! in-process engines.
 //!
 //! ## Word timestamps
-//! The crate derives timings from the model's duration output and reports them
-//! as millisecond offsets plus a byte range in the normalized text it was
-//! given. The adapter converts the range to char offsets (the pipeline's
-//! `char_mapping` is char-based) and maps them back to original-text offsets
-//! through `tts::map_via_spans`, the same span-merge logic ttsd, Piper,
-//! silero-native and TeraTTS use.
+//! The engine converts its model word timings to normalized-text codepoint
+//! ranges in the shared contract. The adapter only maps those ranges back to
+//! original-text offsets through `tts::map_via_spans`, the same span-merge
+//! logic ttsd, Piper, silero-native and TeraTTS use.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use parking_lot::Mutex as BlockingMutex;
@@ -53,6 +49,7 @@ use crate::tts::{
     CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
     WordTimestamp,
 };
+use tts_engine::{CancelToken, SynthesisInput, TimedEngine, TimedWord};
 
 /// In-process GigaEdge engine (ONNX Runtime, no Python).
 pub struct GigaEdgeEngine {
@@ -66,11 +63,8 @@ pub struct GigaEdgeEngine {
     /// callers on a cold engine each pay for their own load (the bundle is
     /// verified and the dictionaries are parsed on every load).
     load_lock: Arc<Mutex<()>>,
-    /// Bumped by `kill_current` and by every new synthesis. A call captures
-    /// its own value and stops when the counter moves on, so cancelling one
-    /// request cannot un-cancel another and a later call cannot revive a
-    /// cancelled one.
-    generation: Arc<AtomicU64>,
+    /// Cancels the in-flight call only; replaced on every synthesis.
+    cancel: Arc<RwLock<CancelToken>>,
     /// Frontend event emitter.
     emitter: Emitter,
 }
@@ -93,7 +87,7 @@ impl GigaEdgeEngine {
             bundle_dir,
             loaded: Arc::new(RwLock::new(None)),
             load_lock: Arc::new(Mutex::new(())),
-            generation: Arc::new(AtomicU64::new(0)),
+            cancel: Arc::new(RwLock::new(CancelToken::new())),
             emitter,
         }
     }
@@ -181,20 +175,27 @@ impl GigaEdgeEngine {
     ) -> Result<SynthesizeOutput, TtsError> {
         let engine = self.ensure_loaded().await?;
 
-        // A new call starts a new generation; `kill_current` bumps the counter
-        // and the crate stops before the next sentence or window.
-        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let current = Arc::clone(&self.generation);
-
-        progress.report(SynthesisStage::Synthesizing, 0, 1);
+        // A fresh token per call: `kill_current` cancels only this run.
+        let cancel = CancelToken::new();
+        *self.cancel.write().await = cancel.clone();
         let (timestamps, duration_sec, audio) = tokio::task::spawn_blocking(move || {
-            let synthesis = {
+            let mut samples = Vec::new();
+            let mut words = Vec::new();
+            let summary = {
                 let mut engine = engine.lock();
-                engine.synthesize(&text, &voice, &|| {
-                    current.load(Ordering::SeqCst) != generation
-                })
+                engine.synthesize_timed(
+                    &SynthesisInput::without_spans(&text),
+                    &voice,
+                    &cancel,
+                    &mut |chunk| samples.extend_from_slice(chunk),
+                    &mut words,
+                    &mut |done, total| {
+                        progress.report(SynthesisStage::Synthesizing, done, total);
+                    },
+                )
             }
             .map_err(map_error)?;
+            let sample_rate = summary.sample_rate.get();
 
             let staged_path = PathBuf::from(&out_wav);
             if let Some(parent) = staged_path.parent() {
@@ -207,19 +208,13 @@ impl GigaEdgeEngine {
             // The engine returns the whole phrase at once; write the WAV and
             // only then encode. The WAV stays a valid recording even when the
             // encode fails (the command publishes it as the fallback).
-            if let Err(error) = write_wav(&staged_path, synthesis.sample_rate, &synthesis.samples) {
+            if let Err(error) = write_wav(&staged_path, sample_rate, &samples) {
                 let _ = std::fs::remove_file(&staged_path);
                 return Err(error);
             }
-            let audio = encode_opus(&staged_path, synthesis.sample_rate, &synthesis.samples);
-            progress.report(SynthesisStage::Synthesizing, 1, 1);
-
-            let duration_sec = if synthesis.sample_rate == 0 {
-                0.0
-            } else {
-                synthesis.samples.len() as f64 / f64::from(synthesis.sample_rate)
-            };
-            let timestamps = map_timestamps(synthesis.words, &text, char_mapping.as_deref());
+            let audio = encode_opus(&staged_path, sample_rate, &samples);
+            let duration_sec = summary.samples as f64 / f64::from(sample_rate);
+            let timestamps = map_timestamps(words, char_mapping.as_deref());
             Ok::<_, TtsError>((timestamps, duration_sec, audio))
         })
         .await
@@ -324,45 +319,22 @@ fn map_error(e: gigaedge::Error) -> TtsError {
     }
 }
 
-/// Char-offset lookup table for a text: the byte offset of every char start
-/// plus one sentinel at `text.len()`.
-fn char_offsets(text: &str) -> Vec<usize> {
-    let mut offsets: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
-    offsets.push(text.len());
-    offsets
-}
-
-/// Char index of a byte offset that the engine guarantees to sit on a char
-/// boundary. A non-boundary offset (never produced in practice) floors to the
-/// char that contains it instead of panicking.
-fn char_index(offsets: &[usize], byte: usize) -> usize {
-    offsets
-        .partition_point(|&start| start <= byte)
-        .saturating_sub(1)
-}
-
-/// Map engine word timings (byte ranges in the synthesized text) back to
+/// Map shared timed words (codepoint ranges in the normalized text) back to
 /// original-text offsets through the pipeline char mapping.
 fn map_timestamps(
-    engine_ts: Vec<gigaedge::WordTiming>,
-    text: &str,
+    engine_ts: Vec<TimedWord>,
     char_mapping: Option<&[CharMappingEntry]>,
 ) -> Vec<WordTimestamp> {
-    let offsets = char_offsets(text);
     engine_ts
         .into_iter()
-        .map(|word| {
-            let start_char = char_index(&offsets, word.source.begin);
-            let end_char = char_index(&offsets, word.source.begin + word.source.size);
-            WordTimestamp {
-                word: word.text,
-                start: f64::from(word.start_ms) / 1000.0,
-                end: f64::from(word.end_ms) / 1000.0,
-                original_pos: match char_mapping {
-                    Some(spans) => map_via_spans(spans, start_char, end_char),
-                    None => (start_char, end_char),
-                },
-            }
+        .map(|word| WordTimestamp {
+            word: word.word,
+            start: word.start,
+            end: word.end,
+            original_pos: match char_mapping {
+                Some(spans) => map_via_spans(spans, word.start_char, word.end_char),
+                None => (word.start_char, word.end_char),
+            },
         })
         .collect()
 }
@@ -451,7 +423,7 @@ impl TtsEngine for GigaEdgeEngine {
     }
 
     async fn kill_current(&self) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel.read().await.cancel();
     }
 
     async fn shutdown(&self) -> Result<(), TtsError> {
@@ -527,22 +499,23 @@ mod tests {
     }
 
     #[test]
-    fn timings_map_to_char_offsets_and_original_spans() {
-        // "ёж" occupies bytes 0..4, "мир" bytes 5..11: a multibyte first word
-        // proves the byte→char conversion, the spans prove the mapping back.
-        let text = "ёж мир";
+    fn timed_words_map_back_to_original_spans() {
+        // Codepoint ranges (0..2 and 3..6) are supplied by the engine; the
+        // spans prove the adapter's mapping back to original-text offsets.
         let words = vec![
-            gigaedge::WordTiming {
-                text: "ёж".to_string(),
-                source: gigaedge::text::TextRange::new(0, 4),
-                start_ms: 0,
-                end_ms: 400,
+            TimedWord {
+                word: "ёж".to_string(),
+                start: 0.0,
+                end: 0.4,
+                start_char: 0,
+                end_char: 2,
             },
-            gigaedge::WordTiming {
-                text: "мир".to_string(),
-                source: gigaedge::text::TextRange::new(5, 6),
-                start_ms: 400,
-                end_ms: 900,
+            TimedWord {
+                word: "мир".to_string(),
+                start: 0.4,
+                end: 0.9,
+                start_char: 3,
+                end_char: 6,
             },
         ];
         let spans = [
@@ -560,7 +533,7 @@ mod tests {
             },
         ];
 
-        let mapped = map_timestamps(words, text, Some(&spans));
+        let mapped = map_timestamps(words, Some(&spans));
         assert_eq!(mapped.len(), 2);
         assert_eq!(mapped[0].word, "ёж");
         assert!((mapped[0].start - 0.0).abs() < f64::EPSILON);
@@ -570,16 +543,16 @@ mod tests {
     }
 
     #[test]
-    fn timings_without_a_mapping_keep_normalized_offsets() {
-        let text = "привет мир";
-        let words = vec![gigaedge::WordTiming {
-            text: "привет".to_string(),
-            source: gigaedge::text::TextRange::new(0, 12),
-            start_ms: 0,
-            end_ms: 500,
+    fn timed_words_without_a_mapping_keep_normalized_offsets() {
+        let words = vec![TimedWord {
+            word: "привет".to_string(),
+            start: 0.0,
+            end: 0.5,
+            start_char: 0,
+            end_char: 6,
         }];
 
-        let mapped = map_timestamps(words, text, None);
+        let mapped = map_timestamps(words, None);
         assert_eq!(mapped[0].original_pos, (0, 6));
     }
 
@@ -607,17 +580,5 @@ mod tests {
         let outcome = encode_opus(&wav, 24_000, &[0.0; 480]);
         assert!(matches!(outcome, crate::tts::AudioOutcome::WavFallback));
         assert!(wav.exists(), "the WAV stays the fallback recording");
-    }
-
-    #[test]
-    fn char_index_floors_a_mid_character_byte() {
-        let offsets = char_offsets("ёж мир");
-        assert_eq!(offsets, vec![0, 2, 4, 5, 7, 9, 11]);
-        assert_eq!(char_index(&offsets, 0), 0);
-        // Offsets inside a multi-byte character floor to its start.
-        assert_eq!(char_index(&offsets, 1), 0);
-        assert_eq!(char_index(&offsets, 3), 1);
-        // The text length maps to the exclusive end index.
-        assert_eq!(char_index(&offsets, 11), 6);
     }
 }

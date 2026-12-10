@@ -30,12 +30,17 @@
 mod report;
 mod rules;
 mod support;
+mod timed;
 
 pub use report::Report;
 pub use rules::{
     g1_output_format_and_rate, g2_accounting_and_completeness, g3_engine_owned_processing,
     g4_progressive_emission, g5_cancellation, g6_validation_order, g7_voices, g8_input_contract,
     g9_sink_contract, g10_threading, g11_bundle_integrity, g12_no_panics,
+};
+
+pub use timed::{
+    t1_word_shape_and_codepoints, t2_audio_parity, t3_cancellation, t4_progress_accounting,
 };
 
 /// Declares the twelve conformance tests for one engine.
@@ -161,4 +166,73 @@ macro_rules! suite {
     };
 }
 
-pub use crate::suite;
+/// Declares the four timed conformance tests for one engine.
+///
+/// The engine must implement both [`$crate::StreamingEngine`] and
+/// [`$crate::TimedEngine`]. The bundle is loaded once per test binary and an
+/// unset environment variable skips every test with a printed line.
+#[macro_export]
+macro_rules! timed_suite {
+    ($engine:ty, $env:literal) => {
+        mod timed_conformance {
+            static ENGINE: ::std::sync::OnceLock<
+                ::std::result::Result<::std::sync::Mutex<$engine>, ::std::string::String>,
+            > = ::std::sync::OnceLock::new();
+
+            fn run(
+                id: &'static str,
+                rule: fn(&mut $engine) -> ::std::result::Result<(), $crate::conformance::Report>,
+            ) {
+                let path = match ::std::env::var_os($env) {
+                    ::std::option::Option::Some(path) => ::std::path::PathBuf::from(path),
+                    ::std::option::Option::None => {
+                        eprintln!("skipping [{id}]: {} is not set", $env);
+                        return;
+                    }
+                };
+                let loaded = ENGINE.get_or_init(|| {
+                    <$engine as $crate::StreamingEngine>::load(&path)
+                        .map(::std::sync::Mutex::new)
+                        .map_err(|error| error.to_string())
+                });
+                let engine = match loaded {
+                    ::std::result::Result::Err(message) => {
+                        panic!("[{id}] the engine failed to load: {message}")
+                    }
+                    ::std::result::Result::Ok(engine) => engine,
+                };
+                let mut engine = engine
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let ::std::result::Result::Err(report) = rule(&mut engine) {
+                    panic!("\n{}", report.render());
+                }
+            }
+
+            #[test]
+            fn t1_word_shape_and_codepoints() {
+                run(
+                    "T1",
+                    $crate::conformance::t1_word_shape_and_codepoints::<$engine>,
+                );
+            }
+
+            #[test]
+            fn t2_audio_parity() {
+                run("T2", $crate::conformance::t2_audio_parity::<$engine>);
+            }
+
+            #[test]
+            fn t3_cancellation() {
+                run("T3", $crate::conformance::t3_cancellation::<$engine>);
+            }
+
+            #[test]
+            fn t4_progress_accounting() {
+                run("T4", $crate::conformance::t4_progress_accounting::<$engine>);
+            }
+        }
+    };
+}
+
+pub use crate::{suite, timed_suite};

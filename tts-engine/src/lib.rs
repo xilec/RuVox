@@ -18,8 +18,10 @@
 pub mod conformance;
 pub mod engine;
 pub mod error;
+pub mod timed;
 pub mod types;
 
 pub use engine::StreamingEngine;
 pub use error::{Error, Result};
-pub use types::{CancelToken, SampleRate, Summary, SynthesisInput, Voice};
+pub use timed::TimedEngine;
+pub use types::{CancelToken, SampleRate, Summary, SynthesisInput, TimedWord, Voice};

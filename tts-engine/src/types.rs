@@ -117,6 +117,26 @@ pub struct Summary {
     pub samples: u64,
 }
 
+/// One word of a timed synthesis, in normalized-text codepoint coordinates.
+///
+/// `start_char`/`end_char` are a half-open range in `SynthesisInput::text`
+/// codepoints (not UTF-8 bytes or UTF-16 units). `start`/`end` are seconds from
+/// the beginning of the utterance. A host maps the range back to original text
+/// with its own char mapping.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimedWord {
+    /// The word as it appears in the normalized text, without stress hints.
+    pub word: String,
+    /// Start in seconds from the beginning of the utterance.
+    pub start: f64,
+    /// End in seconds.
+    pub end: f64,
+    /// Inclusive start codepoint in the normalized text.
+    pub start_char: usize,
+    /// Exclusive end codepoint in the normalized text.
+    pub end_char: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
