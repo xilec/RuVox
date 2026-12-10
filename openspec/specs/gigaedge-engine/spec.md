@@ -125,10 +125,10 @@ The preparation SHALL, in order:
 2. drop codepoints the voice alphabet does not contain, replacing a separator
    with a space, and report the dropped set in one `tracing::warn`;
 3. split the normalized text into paragraphs at blank lines; a paragraph of
-   at most 700 code points is one acoustic chunk, and a longer paragraph is
-   cut at a sentence boundary, then at a word boundary, then at the 700-code-
-   point budget, so every chunk stays below the 800 marked symbols of the
-   acoustic model; the engine inserts the 500 ms paragraph pause after a
+   at most 700 code points and 600 marked symbols is one acoustic chunk, and a
+   longer paragraph is cut at a sentence boundary, then at a word boundary,
+   then at the 700-code-point and 600-marked-symbol budgets, so every chunk
+   stays below the 800 marked symbols of the acoustic model; the engine inserts the 500 ms paragraph pause after a
    chunk;
 4. stress every word that has a vowel through the ported `Stresser` in its
    documented order — explicit `+` from the user dictionary, hyphenated
@@ -347,8 +347,8 @@ whitespace-only or unreadable text returns `InvalidText`), then the
 cancellation token. Nothing SHALL reach the sink before those checks pass.
 
 After validation the engine SHALL own the text plan: it splits the normalized
-text into paragraph chunks of at most 700 code points (sentence boundaries
-first, then word boundaries, then a hard split), stresses and prepares each
+text into paragraph chunks of at most 700 code points and 600 marked symbols
+(sentence boundaries first, then word boundaries, then a hard split), stresses and prepares each
 phrase, and emits every decoded acoustic window through the sink as soon as the
 model returns it, instead of accumulating the utterance. Silence between chunks
 SHALL be emitted as zero samples of the declared length. The input

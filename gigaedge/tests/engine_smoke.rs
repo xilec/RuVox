@@ -199,3 +199,18 @@ fn zero_noise_makes_the_same_text_bit_identical() {
     assert_eq!(first.samples, second.samples);
     assert_eq!(first.words.len(), second.words.len());
 }
+
+#[test]
+fn a_punctuation_heavy_paragraph_stays_below_the_model_limit() {
+    let Some(dir) = bundle() else {
+        eprintln!("GIGAEDGE_BUNDLE is not set, skipping");
+        return;
+    };
+    let mut engine = Engine::load(&dir).expect("load");
+    let text = "а. ".repeat(233);
+    assert!(text.chars().count() > 600);
+    let synthesis = engine
+        .synthesize(&text, "voice_2", &|| false)
+        .expect("punctuation-heavy paragraph must be split before the symbol limit");
+    assert!(!synthesis.samples.is_empty());
+}

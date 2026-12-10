@@ -8,9 +8,33 @@
 
 use super::{SentenceParams, TextRange, split_sentences};
 
-/// The character budget of one paragraph chunk. The acoustic model accepts 800
-/// marked symbols; 700 leaves room for pause marks and the token reserve.
+/// The raw-character budget of one paragraph chunk. The acoustic model accepts
+/// 800 marked symbols; 700 raw characters leave room for the stress/pause
+/// spelling.
 pub const MAX_PARAGRAPH_CHARS: usize = 700;
+
+/// The marked-symbol budget of one paragraph chunk. Pause marks can make a
+/// punctuation-heavy chunk longer than its raw text, and the decoder also
+/// rejects very long frame/position products, so both budgets apply.
+const MAX_PARAGRAPH_MARKED_SYMBOLS: usize = 600;
+
+fn fits(text: &str) -> bool {
+    text.chars().count() <= MAX_PARAGRAPH_CHARS
+        && estimated_marked_symbols(text) <= MAX_PARAGRAPH_MARKED_SYMBOLS
+}
+
+/// Upper bound of the marked spelling: every source character plus one pause
+/// mark for each punctuation character that can receive one.
+fn estimated_marked_symbols(text: &str) -> usize {
+    text.chars()
+        .map(|symbol| {
+            1 + usize::from(matches!(
+                symbol,
+                '.' | ',' | ';' | ':' | '?' | '!' | ')' | '-'
+            ))
+        })
+        .sum()
+}
 
 /// One paragraph (or a piece of an over-long paragraph) and the pause after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +44,8 @@ pub struct ParagraphChunk {
 }
 
 /// Split `text` into paragraph chunks. Blank lines separate paragraphs; a
-/// paragraph longer than [`MAX_PARAGRAPH_CHARS`] is cut at sentence or word
-/// boundaries so no chunk crosses the budget.
+/// paragraph over [`MAX_PARAGRAPH_CHARS`] or over the marked-symbol budget is
+/// cut at sentence or word boundaries so no chunk crosses either budget.
 pub fn split_paragraph_chunks(text: &str, params: &SentenceParams) -> Vec<ParagraphChunk> {
     let mut chunks = Vec::new();
     for paragraph in paragraph_ranges(text) {
@@ -29,7 +53,7 @@ pub fn split_paragraph_chunks(text: &str, params: &SentenceParams) -> Vec<Paragr
         if !plain.chars().any(char::is_alphabetic) {
             continue;
         }
-        if plain.chars().count() <= MAX_PARAGRAPH_CHARS {
+        if fits(plain) {
             chunks.push(ParagraphChunk {
                 range: paragraph,
                 pause_after_ms: params.sentence_pause_ms,
@@ -59,7 +83,7 @@ pub fn split_paragraph_chunks(text: &str, params: &SentenceParams) -> Vec<Paragr
                 group_pause = sentence.pause_after_ms;
                 continue;
             };
-            if text[start..end].chars().count() > MAX_PARAGRAPH_CHARS {
+            if !fits(&text[start..end]) {
                 chunks.push(ParagraphChunk {
                     range: TextRange::new(start, group_end - start),
                     pause_after_ms: group_pause,
@@ -192,6 +216,18 @@ mod tests {
             &text[parts[1].range.begin..parts[1].range.end()],
             "б".repeat(400)
         );
+    }
+
+    #[test]
+    fn punctuation_heavy_paragraph_is_below_the_marked_budget() {
+        let text = "а. ".repeat(233);
+        let parts = split_paragraph_chunks(&text, &SentenceParams::default());
+        assert!(parts.len() > 1);
+        for part in &parts {
+            let piece = &text[part.range.begin..part.range.end()];
+            assert!(piece.chars().count() <= MAX_PARAGRAPH_CHARS);
+            assert!(estimated_marked_symbols(piece) <= MAX_PARAGRAPH_MARKED_SYMBOLS);
+        }
     }
 
     #[test]

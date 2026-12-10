@@ -5,13 +5,16 @@
 `split_paragraph_chunks` is a separate text-stage function, not a new mode of
 `split_sentences`. Paragraph ranges come from blank lines; a short paragraph is
 one chunk. A long paragraph is passed through the existing sentence splitter
-with a 700-code-point budget, then adjacent pieces are merged while the combined
-range stays within 700. This keeps sentence punctuation and word boundaries in
+with the 700-code-point and 600-marked-symbol budgets, then adjacent pieces are
+merged while the combined range stays within both. This keeps sentence
+punctuation and word boundaries in
 the existing, tested splitter and avoids duplicating its cut order.
 
-The 700 budget leaves 100 of the model's 800 symbols for pause marks and the
-token reserve. A chunk is measured in code points, the unit the user and the
-model limit use.
+The chunk has two budgets: at most 700 raw code points and at most 600
+estimated marked symbols (source characters plus one pause per punctuation
+character). The 600 cap leaves 200 of the model's 800 symbols for pause marks
+and the token reserve, and keeps the frame/position product below the
+decoder guard; the pathological `"а. "` paragraph test pins it.
 
 ## Pause policy
 
