@@ -11,8 +11,8 @@
 
 - [x] 3.1 Run `cargo fmt --check` and the GigaEdge crate tests.
 - [x] 3.2 Run the relevant lint gate for the touched crate and `openspec validate --changes --strict` on the change.
-- [ ] 3.3 Audition the measured fragment on the shipped bundle and confirm the fast line no longer outruns its neighbours.
+- [x] 3.3 Audition the measured fragment on the shipped bundle and confirm the fast line no longer outruns its neighbours.
 
 ## 4. Archive
 
-- [ ] 4.1 Archive the change and commit the synced spec with the implementation.
+- [x] 4.1 Archive the change and commit the synced spec with the implementation.
