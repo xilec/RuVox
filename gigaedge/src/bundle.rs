@@ -298,4 +298,19 @@ mod tests {
         fs::write(tmp.path().join("models/decoder.onnx"), b"broken").unwrap();
         assert!(manifest.check_sizes(tmp.path()).is_err());
     }
+    #[test]
+    fn malformed_sha256_is_rejected_and_hex_case_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut manifest = write_bundle(tmp.path(), &[("models/decoder.onnx", b"decoder")]);
+        write_manifest(tmp.path(), &manifest);
+        Bundle::load(tmp.path()).expect("bundle loads");
+        manifest.files[0].sha256 = manifest.files[0].sha256.to_uppercase();
+        write_manifest(tmp.path(), &manifest);
+        Bundle::load(tmp.path()).expect("hex case is ignored");
+        manifest.files[0].sha256 = "not-a-hash".to_string();
+        write_manifest(tmp.path(), &manifest);
+        let error = Bundle::load(tmp.path()).unwrap_err();
+        assert!(matches!(error, Error::BundleCorrupt(_)), "{error:?}");
+        assert!(error.to_string().contains("malformed sha256"), "{error}");
+    }
 }

@@ -148,7 +148,8 @@ impl TeraTtsEngine {
     fn bundle_model_info(bundle_dir: &Path) -> Option<ModelInfo> {
         let manifest = teratts::bundle::Manifest::load(bundle_dir).ok()?;
         let sha256 =
-            teratts::bundle::sha256_file(&bundle_dir.join(teratts::bundle::MANIFEST_NAME)).ok();
+            tts_engine::manifest::sha256_file(&bundle_dir.join(teratts::bundle::MANIFEST_NAME))
+                .ok();
         Some(ModelInfo {
             name: format!("{} bundle v{}", manifest.model_id, manifest.bundle_version),
             sha256,

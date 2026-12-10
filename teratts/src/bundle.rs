@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use tts_engine::manifest::{ListedFile, check_format_version, verify_files};
-
-pub use tts_engine::manifest::sha256_file;
+use tts_engine::manifest::{ListedFile, check_format_version, sha256_file, verify_files};
 
 use crate::error::{Error, Result};
 

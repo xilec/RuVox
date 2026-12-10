@@ -264,4 +264,17 @@ mod tests {
             .verify(dir.path())
             .expect("verifies");
     }
+    #[test]
+    fn malformed_sha256_is_rejected_and_hex_case_is_ignored() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("voice.onnx"), b"model bytes").expect("write model");
+        let mut manifest =
+            Manifest::build("ruslan", dir.path(), &["voice.onnx".to_string()]).expect("build");
+        manifest.files[0].sha256 = manifest.files[0].sha256.to_uppercase();
+        manifest.verify(dir.path()).expect("hex case is ignored");
+        manifest.files[0].sha256 = "not-a-hash".to_string();
+        let error = manifest.verify(dir.path()).unwrap_err();
+        assert!(matches!(error, Error::BundleCorrupt(_)), "{error:?}");
+        assert!(error.to_string().contains("malformed sha256"), "{error}");
+    }
 }

@@ -256,4 +256,31 @@ mod tests {
         let error = write_atomic(&path, b"bytes").unwrap_err();
         assert!(matches!(error, Error::BundleCorrupt(_)), "{error:?}");
     }
+    #[test]
+    fn an_uppercase_sha256_is_accepted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write_file(dir.path(), "a.bin", b"hello");
+        let uppercase = ListedFile::new("a.bin", 5, file.sha256.to_uppercase());
+        verify_files(dir.path(), &[uppercase]).expect("hex is case-insensitive");
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_partial_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("manifest.json");
+        // A directory at the target makes the final rename fail.
+        fs::create_dir(&path).expect("target directory");
+        let error = write_atomic(&path, b"bytes").unwrap_err();
+        assert!(matches!(error, Error::BundleCorrupt(_)), "{error:?}");
+        let names: Vec<String> = fs::read_dir(dir.path())
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec![String::from("manifest.json")],
+            "no partial may survive"
+        );
+    }
 }
