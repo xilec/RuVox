@@ -23,4 +23,4 @@
 
 - [x] 5.1 Add a 1–2 line `[Unreleased]` CHANGELOG note for the shared timed path.
 - [x] 5.2 Run `cargo fmt`, `cargo clippy -- -D warnings`, all crate unit tests, both bundle-gated conformance suites where bundles are available, and the app synthesis tests.
-- [ ] 5.3 Run `openspec validate --specs --strict`, sync the delta specs and archive the change.
+- [x] 5.3 Run `openspec validate --specs --strict`, sync the delta specs and archive the change.
