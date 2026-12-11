@@ -9,7 +9,7 @@ use super::lexicon::{self, Currency, MONTHS_GENITIVE, MONTHS_NOMINATIVE, Referen
 use super::morphology::{self, Case, Gender, ends_in_one};
 use super::parse::{
     Approx, Body, Date, MixedFraction, Number, OrdinalSuffix, Sign, Span, Time, Trailing,
-    TrailingKind, is_year, read_digits, read_word, skip_spaces,
+    TrailingKind, YearWord, is_year, read_digits, read_word, skip_spaces, year_word_at,
 };
 
 /// Percent noun forms by count.
@@ -211,10 +211,11 @@ fn read_year(number: &Number, text: &str, span: &Span) -> Option<String> {
     if number.int.len() != 4 || !is_year(value) {
         return None;
     }
-    let next = next_token(text, span.end);
     let prev = prev_word(text, span.start);
-    if let Some(case) = year_word_case(&next, &prev) {
-        return Some(morphology::ordinal(value, Gender::Masculine, case));
+    if let Some((word, _)) = year_word_at(text, span.end) {
+        if let Some(case) = year_word_case(word, &prev) {
+            return Some(morphology::ordinal(value, Gender::Masculine, case));
+        }
     }
     let season_before = lexicon::month_from_nominative(&prev).is_some()
         || lexicon::YEAR_CONTEXT_WORDS.contains(&prev.as_str());
@@ -224,32 +225,38 @@ fn read_year(number: &Number, text: &str, span: &Span) -> Option<String> {
             morphology::ordinal(value, Gender::Masculine, Case::Genitive)
         ));
     }
-    if matches!(prev.as_str(), "с" | "со" | "от") && matches!(next.as_str(), "по" | "до") {
-        return Some(morphology::ordinal(
-            value,
-            Gender::Masculine,
-            Case::Genitive,
-        ));
+    if matches!(prev.as_str(), "с" | "со" | "от") {
+        let next = next_token(text, span.end);
+        if matches!(next.as_str(), "по" | "до") {
+            return Some(morphology::ordinal(
+                value,
+                Gender::Masculine,
+                Case::Genitive,
+            ));
+        }
     }
+
     None
 }
 
 /// Case a year takes from the word that follows it.
-fn year_word_case(token: &str, prev: &str) -> Option<Case> {
-    match token {
-        "год" => Some(Case::Nominative),
-        "года" => Some(Case::Genitive),
-        "году" => Some(if matches!(prev, "к" | "ко" | "по") {
+///
+/// Exhaustive on [`YearWord`]: a new form cannot reach the reader without a
+/// case decision, so a year word cannot be half-supported.
+fn year_word_case(word: YearWord, prev: &str) -> Option<Case> {
+    match word {
+        YearWord::Nominative | YearWord::Plural => Some(Case::Nominative),
+        YearWord::Genitive | YearWord::PluralGenitive => Some(Case::Genitive),
+        YearWord::Dative => Some(if matches!(prev, "к" | "ко" | "по") {
             Case::Dative
         } else {
             Case::Prepositional
         }),
-        "годом" => Some(Case::Instrumental),
-        "годе" => Some(Case::Prepositional),
-        "годы" => Some(Case::Nominative),
-        "годов" => Some(Case::Genitive),
-        "годах" => Some(Case::Prepositional),
-        _ => None,
+        YearWord::Instrumental => Some(Case::Instrumental),
+        YearWord::Prepositional | YearWord::PluralPrepositional => Some(Case::Prepositional),
+        // The parser consumes an abbreviation as a trailing construct and the
+        // reading re-emits "года"/"год", so it never selects a case here.
+        YearWord::Abbreviation | YearWord::RangeAbbreviation => None,
     }
 }
 
@@ -659,15 +666,16 @@ fn read_suffix(number: &Number, suffix: OrdinalSuffix, text: &str, span: &Span) 
         OrdinalSuffix::Genitive => morphology::ordinal_plural(value, Case::Genitive),
         OrdinalSuffix::Dative => morphology::ordinal_plural(value, Case::Dative),
         OrdinalSuffix::AmbiguousM => {
-            let next = next_token(text, span.end);
             let prev = prev_word(text, span.start);
-            let case = year_word_case(&next, &prev).unwrap_or_else(|| {
-                if matches!(prev.as_str(), "в" | "во" | "на" | "по") {
-                    Case::Prepositional
-                } else {
-                    lexicon::preposition_case(&prev).unwrap_or(Case::Instrumental)
-                }
-            });
+            let case = year_word_at(text, span.end)
+                .and_then(|(word, _)| year_word_case(word, &prev))
+                .unwrap_or_else(|| {
+                    if matches!(prev.as_str(), "в" | "во" | "на" | "по") {
+                        Case::Prepositional
+                    } else {
+                        lexicon::preposition_case(&prev).unwrap_or(Case::Instrumental)
+                    }
+                });
             morphology::ordinal(value, Gender::Masculine, case)
         }
         OrdinalSuffix::MascPrepositional => {
@@ -730,12 +738,11 @@ fn decade_case(value: u64, suffix: OrdinalSuffix, text: &str, end: usize) -> Opt
         return morphology::is_decade(value).then_some(case);
     }
     if (20..=90).contains(&value) && morphology::is_decade(value) {
-        let next = next_word(text, end);
-        let year_head = next.is_empty()
-            || matches!(
-                next.as_str(),
-                "год" | "года" | "году" | "годах" | "годы" | "годов" | "гг"
-            );
+        let year_head = match year_word_at(text, end) {
+            Some((word, _)) => word.is_decade_head(),
+            // The end of the text still reads as a decade ("в 90-е").
+            None => next_word(text, end).is_empty(),
+        };
         if year_head {
             return Some(case);
         }

@@ -2440,6 +2440,14 @@ the leading "одна" and keep "тысяча" ("1900" → "тысяча дев�
 "тысяча девятьсот девяносто девятый"); "2000" SHALL read as one word
 ("двухтысячный").
 
+Punctuation or Markdown markup glued to the year word SHALL NOT change the
+reading: the word SHALL be recognized as if that punctuation were absent, and the
+punctuation SHALL stay in the output ("2026 год," → "две тысячи двадцать шестой
+год,"). The same rule SHALL hold for a written date's year word ("15 января 2026
+года." → "пятнадцатое января две тысячи двадцать шестого года") and for the
+year-range word ("2020–2024 годы." → "с две тысячи двадцатого по две тысячи
+двадцать четвёртый год.").
+
 An ordinal suffix — a hyphen plus a case ending from "-й", "-я", "-е", "-ю",
 "-го", "-му", "-м", "-ми", "-х", "-ых", "-ые", "-ым", "-ом", "-ем", "-им",
 "-ой", "-ый", "-ое", "-ая", "-ую", "-его", "-ому", "-ыми" — SHALL select
@@ -2546,6 +2554,45 @@ SHALL agree the same way ("в 20-м веке" → "в двадцатом век�
 - GIVEN the inputs "в XX веке" and "в 20-м веке"
 - WHEN the pipeline processes them with the reference profile
 - THEN both read as "в двадцатом веке"
+
+#### Scenario: Sentence punctuation after the year word
+
+- GIVEN the inputs "2026 год,", "в 2024 году." and "к 2030 году,"
+- WHEN the pipeline processes them with the reference profile
+- THEN the years read as ordinals in the required case: "две тысячи двадцать
+  шестой год,", "в две тысячи двадцать четвёртом году." and "к две тысячи
+  тридцатому году,"
+
+#### Scenario: Markup around the year word
+
+- GIVEN the inputs "(2024 год)" and "**2024 год**"
+- WHEN the pipeline processes them with the reference profile
+- THEN the year reads as an ordinal and the markup survives: "(две тысячи
+  двадцать четвёртый год)" and "**две тысячи двадцать четвёртый год**"
+
+#### Scenario: Year word after a written date is read once
+
+- GIVEN the input "1 января 2024 года."
+- WHEN the pipeline processes it with the reference profile
+- THEN the date reads "первое января две тысячи двадцать четвёртого года." with
+  the year word consumed once, not "года года"
+
+#### Scenario: Year-range word keeps the range reading
+
+- GIVEN the inputs "2020–2024 годы." and "с 2020 по 2024 год."
+- WHEN the pipeline processes them with the reference profile
+- THEN both read "с две тысячи двадцатого по две тысячи двадцать четвёртый
+  год.", with the sentence period kept
+
+#### Scenario: Mixed paragraph with a glued year word
+
+- GIVEN the paragraph "Четвёртый абзац проверяет цифры и знаки: 2026 год, 44,1
+  килогерца, 100 процентов. Цифры должны читаться так же, как в обычном
+  ответе."
+- WHEN the pipeline processes it with the reference profile
+- THEN the year reads as an ordinal and the neighbouring values keep their
+  readings: "…: две тысячи двадцать шестой год, сорок четыре целых одна
+  десятая килогерца, сто процентов. …"
 
 ### Requirement: Money, units, and identifiers
 
