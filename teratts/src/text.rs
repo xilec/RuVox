@@ -440,6 +440,18 @@ mod tests {
     }
 
     #[test]
+    fn the_probe_reports_what_the_gate_would_drop() {
+        let indexer = indexer();
+
+        // NFKD decomposes `й` into `и` + U+0306, and the table has both.
+        assert_eq!(first_dropped("привет, й", &indexer), None);
+        // Line breaks become a space in the frontend instead of being dropped.
+        assert_eq!(first_dropped("привет\nмир", &indexer), None);
+        assert_eq!(first_dropped("привет 😀", &indexer), Some(('😀', 7)));
+        assert_eq!(first_dropped("привет | мир", &indexer), Some(('|', 7)));
+    }
+
+    #[test]
     fn yo_words_are_applied() {
         let tmp = tempfile::tempdir().unwrap();
         let prepared = prepare("елка", &accentizer(tmp.path()), &indexer(), Language::Ru).unwrap();

@@ -112,13 +112,17 @@ fn a_second_dump_in_the_same_second_gets_its_own_name() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("2026-01-01T00-00-00.txt"), "first").unwrap();
 
-    let path = unique_report_path(&dir, "2026-01-01T00-00-00");
+    let path = write_new_report(&dir, "2026-01-01T00-00-00", "second").unwrap();
 
     assert_eq!(
         path.file_name().unwrap().to_str().unwrap(),
         "2026-01-01T00-00-00-1.txt"
     );
-    assert!(!path.exists());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("2026-01-01T00-00-00.txt")).unwrap(),
+        "first"
+    );
 }
 
 #[test]

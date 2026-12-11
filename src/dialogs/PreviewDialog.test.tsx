@@ -368,6 +368,8 @@ describe('PreviewDialog regeneration mode', () => {
       ).toBeTruthy();
     }, DEBOUNCE_WAIT);
     expect(confirmButton().disabled).toBe(false);
+    // Nothing is blocked here, so the button is not described by the card.
+    expect(confirmButton().getAttribute('aria-describedby')).toBeNull();
   });
 });
 
@@ -557,5 +559,43 @@ describe('PreviewDialog unreadable character', () => {
       expect(confirmButton().disabled).toBe(false);
     }, DEBOUNCE_WAIT);
     expect(screenCard()).toBeNull();
+  });
+
+  it('announces the card and ties it to the blocked confirmation', async () => {
+    await renderDialog();
+
+    expect(card().getAttribute('role')).toBe('alert');
+    expect(confirmButton().getAttribute('aria-describedby')).toBe(
+      'preview-unreadable',
+    );
+  });
+
+  it('ignores a second click while the report is being prepared', async () => {
+    await renderDialog();
+    let resolveSave: (path: string) => void = () => {};
+    savePreviewSourceMock.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+    const item = buttonWithText('Скопировать промпт ошибки');
+
+    act(() => {
+      item.click();
+    });
+    await vi.waitFor(() => {
+      expect(item.disabled).toBe(true);
+    }, DEBOUNCE_WAIT);
+    act(() => {
+      item.click();
+    });
+    resolveSave('/tmp/bug-reports/2026-12-11T16-00-01.txt');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savePreviewSourceMock).toHaveBeenCalledTimes(1);
+    expect(item.disabled).toBe(false);
   });
 });

@@ -323,30 +323,17 @@ impl Engine {
 
     /// The first character the text frontend would drop, if any.
     ///
-    /// Mirrors `text::prepare_with`'s gate: NFKD-normalize the character (the
-    /// frontend normalizes the whole string, and NFKD decomposes per
-    /// character) and ask the model's own indexer whether it has a token.
-    /// Whitespace is never reported: the frontend maps it to a space instead
-    /// of dropping it, and paragraph breaks belong to the chunker.
+    /// Answers what [`text::first_dropped`] answers: the same NFKD + indexer
+    /// question `text::prepare_with` asks, and whitespace never reported
+    /// (the frontend maps it to a space instead of dropping it).
     pub fn text_readability(&self, text: &str) -> tts_contract::TextReadability {
-        use unicode_normalization::UnicodeNormalization as _;
-
-        for (index, original) in text.chars().enumerate() {
-            if original.is_whitespace() {
-                continue;
-            }
-            let dropped = original
-                .to_string()
-                .nfkd()
-                .any(|c| !c.is_whitespace() && !self.indexer.supports(c));
-            if dropped {
-                return tts_contract::TextReadability::Unreadable {
-                    character: original,
-                    char_index: index,
-                };
-            }
+        match text::first_dropped(text, &self.indexer) {
+            Some((character, char_index)) => tts_contract::TextReadability::Unreadable {
+                character,
+                char_index,
+            },
+            None => tts_contract::TextReadability::Readable,
         }
-        tts_contract::TextReadability::Readable
     }
 
     /// Model identity for the generation snapshot.

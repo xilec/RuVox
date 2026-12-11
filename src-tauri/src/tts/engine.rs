@@ -145,11 +145,11 @@ pub type SharedEngine = Arc<dyn TtsEngine>;
 
 /// Probe a loaded engine's text frontend off the async reactor.
 ///
-/// The alphabet tables are big and the engines are not `Sync`, so the probe
-/// runs on a blocking thread under the engine's own mutex — the same mutex
-/// synthesis holds for a whole article. The probe therefore only *tries* to
-/// take it: a long synthesis must not freeze the preview pane, and `Unknown`
-/// (a warning the dialog does not show) is the honest answer while the engine
+/// The probe walks the alphabet table and the engines are not cheap to share
+/// for CPU work, so it runs on a blocking thread under the engine's own mutex —
+/// the same mutex a whole article's synthesis holds. The probe therefore only
+/// *tries* to take it: a long synthesis must not freeze the preview pane, and
+/// `Unknown` (a state the dialog does not warn about) is the honest answer while
 /// is busy.
 pub async fn probe_readability<E, F>(
     engine: Option<Arc<parking_lot::Mutex<E>>>,

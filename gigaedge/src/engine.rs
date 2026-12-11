@@ -59,7 +59,7 @@ fn first_unreadable(
     alphabet: &str,
 ) -> Option<(char, usize)> {
     for (byte, character) in formatted.text().char_indices() {
-        if character.is_whitespace() || alphabet.contains(character) {
+        if character.is_whitespace() || crate::text::marked::accepts_text(alphabet, character) {
             continue;
         }
         return Some((character, byte));
@@ -458,6 +458,22 @@ mod tests {
         let (character, byte) = first_unreadable(&formatted, "ёж -мир").expect("pipe is missing");
         assert_eq!(character, '|');
         assert_eq!(source_position(text, &formatted, byte), Some(('|', 3)));
+    }
+
+    /// The voice alphabet may name a character the acoustic contract never
+    /// keeps: `^` (the stage's own pauses) and separators outside
+    /// `CONTRACT_SYMBOLS`, which the stage drops or reads as a space.
+    #[test]
+    fn probe_reports_a_character_the_stage_never_keeps() {
+        let text = "раз^два";
+        let formatted = format(text);
+        let (_, byte) = first_unreadable(&formatted, "раз^два").expect("pause is not kept");
+        assert_eq!(source_position(text, &formatted, byte), Some(('^', 3)));
+
+        let text = "кот_пёс";
+        let formatted = format(text);
+        let (_, byte) = first_unreadable(&formatted, "котпёс_").expect("underscore is not kept");
+        assert_eq!(source_position(text, &formatted, byte), Some(('_', 3)));
     }
 
     #[test]

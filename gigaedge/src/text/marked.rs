@@ -25,6 +25,25 @@ fn is_contract_symbol(symbol: char) -> bool {
     is_russian_lower(symbol) || CONTRACT_SYMBOLS.contains(symbol)
 }
 
+/// Whether the encoder may write `symbol` to the acoustic input: the acoustic
+/// contract accepts it and the voice alphabet knows it.
+///
+/// The `^` pause is such a symbol — the stage writes its own, see
+/// [`accepts_text`] for the caller's text.
+pub(crate) fn accepts(alphabet: &str, symbol: char) -> bool {
+    is_contract_symbol(symbol) && alphabet.contains(symbol)
+}
+
+/// Whether the stage keeps `symbol` of the caller's text.
+///
+/// Everything [`accepts`] keeps, minus a `^`: pauses are the stage's own, so a
+/// `^` typed in the text is always dropped. The encoder and the readability
+/// probe ask this question, so a character cannot be "readable" and dropped at
+/// once.
+pub(crate) fn accepts_text(alphabet: &str, symbol: char) -> bool {
+    symbol != PAUSE && accepts(alphabet, symbol)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TokenKind {
     Word,
@@ -204,7 +223,7 @@ impl Stresser {
                 "the voice alphabet has no space".to_string(),
             ));
         }
-        let is_known = |symbol: char| is_contract_symbol(symbol) && alphabet.contains(symbol);
+        let is_known = |symbol: char| accepts(alphabet, symbol);
         let mut dropped = Dropped(Vec::new());
         let e_to_eh = self.e_to_eh();
 

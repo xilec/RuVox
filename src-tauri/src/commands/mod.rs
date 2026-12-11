@@ -554,21 +554,36 @@ pub struct PreviewPronunciationResult {
 fn write_preview_source(dir: &Path, text: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let stamp = chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S").to_string();
-    let path = unique_report_path(dir, &stamp);
-    std::fs::write(&path, text.as_bytes())?;
-    Ok(path)
+    write_new_report(dir, &stamp, text)
 }
 
-/// The first free `<dir>/<stamp>[-N].txt`: a second click inside the same
-/// second must not overwrite the dump the first one reported.
-fn unique_report_path(dir: &Path, stamp: &str) -> PathBuf {
-    let mut candidate = dir.join(format!("{stamp}.txt"));
-    let mut suffix = 1usize;
-    while candidate.exists() {
-        candidate = dir.join(format!("{stamp}-{suffix}.txt"));
-        suffix += 1;
+/// Create the first free `<dir>/<stamp>[-N].txt` exclusively and write `text`
+/// into it.
+///
+/// The existence check and the create are one filesystem step, so two dumps in
+/// the same second cannot pick the same name and the second one cannot overwrite
+/// a path the first one already reported.
+fn write_new_report(dir: &Path, stamp: &str, text: &str) -> std::io::Result<PathBuf> {
+    let mut suffix = 0usize;
+    loop {
+        let candidate = if suffix == 0 {
+            dir.join(format!("{stamp}.txt"))
+        } else {
+            dir.join(format!("{stamp}-{suffix}.txt"))
+        };
+        let created = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate);
+        match created {
+            Ok(mut file) => {
+                std::io::Write::write_all(&mut file, text.as_bytes())?;
+                return Ok(candidate);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => suffix += 1,
+            Err(err) => return Err(err),
+        }
     }
-    candidate
 }
 
 /// Dump the preview source text into `<app data>/bug-reports/` so a bug report
@@ -581,14 +596,20 @@ pub async fn save_preview_source(text: String) -> CmdResult<String> {
     let dir = crate::paths::data_root()
         .ok_or_else(|| {
             warn!("report dump: no per-user data directory");
-            CommandError::storage("report.save_failed", vec![])
+            CommandError::storage(
+                "report.save_failed",
+                vec!["no per-user data directory".to_string()],
+            )
         })?
         .join("bug-reports");
     let path = tokio::task::spawn_blocking(move || write_preview_source(&dir, &text))
         .await
         .map_err(|err| {
             warn!(%err, "report dump task panicked");
-            CommandError::storage("report.save_failed", vec![])
+            CommandError::storage(
+                "report.save_failed",
+                vec![format!("report task panicked: {err}")],
+            )
         })?
         .map_err(|err| CommandError::storage("report.save_failed", vec![err.to_string()]))?;
     Ok(path.display().to_string())
