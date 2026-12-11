@@ -66,10 +66,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
-- **GigaEdge bounds its speed outlier** — the duration model's per-token
-  `speed` prosody label is clamped to the slower `3..=4` range, so a long
-  code-heavy line no longer runs away from its neighbours; an explicit voice
-  override still wins.
+- **GigaEdge pins its speed label** — the duration model's per-token `speed`
+  prosody label is fixed at `2` instead of following the prediction (the
+  previous `3..=4` clamp made ordinary prose read slowly); a voice without the
+  feature and an explicit override still win.
 - **GigaEdge speaks whole paragraphs** — the engine now sends one paragraph per
   model start and uses zero noise, which keeps the rate and F0 steadier than
   sentence-by-sentence synthesis; a paragraph longer than 700 characters or

@@ -9,12 +9,12 @@ use crate::error::{Error, Result};
 use crate::text::{PreparedSentence, TextRange};
 use crate::voice::VoiceConfig;
 
-/// The slower end of the `speed` prosody scale. The duration model reads
-/// higher labels as slower speech; bounding the prediction here keeps a
-/// code-heavy line from running away from its neighbours without collapsing
-/// the whole scale to one value.
-const MIN_SPEED_LABEL: i64 = 3;
-const MAX_SPEED_LABEL: i64 = 4;
+/// The `speed` prosody label every token carries. The duration model reads
+/// higher labels as slower speech; the model's own prediction drifts with the
+/// text (a number-heavy line ran away from its neighbours), and bounding it to
+/// `3..=4` kept the whole voice slow. One fixed label keeps the voice's tempo
+/// stable across texts.
+const SPEED_LABEL: i64 = 2;
 /// Build `q_labels` of the marked text, row by row.
 pub fn make_labels(
     sentence: &PreparedSentence,
@@ -26,17 +26,13 @@ pub fn make_labels(
 ) -> Result<Vec<i64>> {
     let dims = &voice.embedding_dims;
     let features = dims.len();
-    let speed_clamp = voice
+    let speed_fix = voice
         .feature_names
         .iter()
         .position(|name| name == "speed")
         .and_then(|feature| {
             let last = i64::from((*voice.embedding_dims.get(feature)?).saturating_sub(1));
-            Some((
-                feature,
-                MIN_SPEED_LABEL.min(last),
-                MAX_SPEED_LABEL.min(last),
-            ))
+            Some((feature, SPEED_LABEL.min(last)))
         });
     check_shape(qf0_shape, tokens.len(), voice)?;
     sentence
@@ -117,8 +113,8 @@ pub fn make_labels(
                 }
                 row[feature] = best as i64;
             }
-            if let Some((feature, min, max)) = speed_clamp {
-                row[feature] = row[feature].clamp(min, max);
+            if let Some((feature, label)) = speed_fix {
+                row[feature] = label;
             }
             for (name, label) in &voice.force_feature_label_dict {
                 if let Some(feature) = voice.feature_names.iter().position(|known| known == name) {
@@ -269,16 +265,16 @@ mod tests {
     }
 
     #[test]
-    fn speed_prediction_is_clamped_to_the_slow_range() {
+    fn speed_prediction_is_fixed_at_the_default() {
         let voice = speed_voice();
-        assert_eq!(speed_label(&voice, &[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 3);
-        assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 10.0, 0.0, 0.0]), 3);
-        assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 0.0, 10.0, 0.0]), 4);
-        assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 0.0, 0.0, 10.0]), 4);
+        assert_eq!(speed_label(&voice, &[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 2);
+        assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 10.0, 0.0, 0.0]), 2);
+        assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 0.0, 10.0, 0.0]), 2);
+        assert_eq!(speed_label(&voice, &[0.0, 0.0, 0.0, 0.0, 0.0, 10.0]), 2);
     }
 
     #[test]
-    fn explicit_speed_label_bypasses_the_clamp() {
+    fn explicit_speed_label_bypasses_the_fix() {
         let mut voice = speed_voice();
         voice
             .force_feature_label_dict
@@ -296,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn shipped_layout_clamps_only_the_speed_column() {
+    fn shipped_layout_fixes_only_the_speed_column() {
         let voice = shipped_voice();
         let tokens = vec![WordPieceToken {
             id: 1,
@@ -308,22 +304,24 @@ mod tests {
         logits[2 * 5 + 1] = 10.0; // mean_f0: label 2
         logits[7] = 10.0; // left_slope: label 1
         logits[3] = 10.0; // right_slope: label 0
-        logits[4] = 10.0; // speed: label 0, raised to 3
+        logits[4] = 10.0; // speed: label 0, fixed to 2
         let labels =
             make_labels(&sentence(), &tokens, &logits, &[1, 1, 6, 5], &voice, None).unwrap();
-        assert_eq!(&labels[0..5], [4, 2, 1, 0, 3]);
-        assert_eq!(&labels[5..10], [4, 2, 1, 0, 3]);
+        assert_eq!(&labels[0..5], [4, 2, 1, 0, 2]);
+        assert_eq!(&labels[5..10], [4, 2, 1, 0, 2]);
     }
 
     #[test]
-    fn speed_clamp_respects_embedding_dims() {
+    fn speed_fix_respects_embedding_dims() {
         let mut voice = speed_voice();
         voice.embedding_dims = vec![3];
         assert_eq!(speed_label(&voice, &[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 2);
+        voice.embedding_dims = vec![2];
+        assert_eq!(speed_label(&voice, &[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 1);
     }
 
     #[test]
-    fn question_speed_label_bypasses_the_clamp() {
+    fn question_speed_label_bypasses_the_fix() {
         let plain = "аб?".to_string();
         let marked = "Аб?".to_string();
         let sentence = PreparedSentence {
