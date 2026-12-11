@@ -19,7 +19,6 @@ import { ACCENT_COMPONENT_ID, commands, events } from '../lib/tauri';
 import type {
   AccentStatus,
   AccentVariant,
-  ModelAssetId,
   ModelAssetStatus,
   ModelStatus,
 } from '../lib/tauri';
@@ -54,40 +53,6 @@ interface DownloadState {
   percent: number;
 }
 
-// Coarse 20-point quality guide from the internal TTS research. It combines
-// UTMOS/DNSMOS with the practical caveat from REPORT.md: Silero has a full
-// band but more hiss and a synthetic timbre; TeraTTSv2 is the cleanest
-// full-band compromise; GigaEdge has no UTMOS measurement in the repository
-// yet, so it sits between Silero Native and TeraTTSv2 instead of claiming a
-// ranking. The exact numbers stay out of the UI by design.
-const QUALITY_SCORES = {
-  silero_native: 15,
-  teratts: 18,
-  gigaedge: 17,
-} as const;
-
-function EngineQualityBar({ score, label }: { score: number; label: string }) {
-  return (
-    <Tooltip label={label} withArrow zIndex={600}>
-      <Progress.Root
-        size="sm"
-        radius="xl"
-        w={150}
-        role="img"
-        aria-label={label}
-        data-quality-bar
-      >
-        {Array.from({ length: 20 }, (_, index) => (
-          <Progress.Section
-            key={index}
-            value={5}
-            color={index < score ? 'teal.5' : 'dark.4'}
-          />
-        ))}
-      </Progress.Root>
-    </Tooltip>
-  );
-}
 
 /** Filled radio marker for the asset the current engine is using. */
 function ActiveAssetIcon({ hint }: { hint: string }) {
@@ -127,14 +92,6 @@ function assetLabel(asset: ModelAssetStatus, t: ReturnType<typeof useT>): string
   return asset.id;
 }
 
-/** Quality guide of a bundle row. */
-function bundleQualityScore(id: ModelAssetId): number {
-  return id === 'silero_native'
-    ? QUALITY_SCORES.silero_native
-    : id === 'gigaedge'
-      ? QUALITY_SCORES.gigaedge
-      : QUALITY_SCORES.teratts;
-}
 
 /**
  * Model inventory as one table per model family: the first column owns the
@@ -438,10 +395,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
               </Badge>
             )}
           </Group>
-          <EngineQualityBar
-            score={bundleQualityScore(asset.id)}
-            label={t('settings.models.quality_hint')}
-          />
+<EngineMetrics metric={engineMetric(asset.id)} />
           <Text size="xs" c="dimmed" mt={8}>
             {t('settings.models.version_label')}: {version}
           </Text>

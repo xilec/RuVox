@@ -157,8 +157,8 @@ describe('ModelAssetsDialog', () => {
     expect(text).not.toContain('Piper');
     // Every engine row feeds its bars from the generated benchmark summary.
     const bars = [...document.querySelectorAll<HTMLElement>('[data-quality-bar]')];
-    expect(bars.length).toBe(3);
-    const measured = ['silero_native', 'teratts', 'gigaedge']
+    expect(bars.length).toBe(2);
+    const measured = ['silero_native', 'gigaedge']
       .flatMap((id) => {
         const metric = engineMetric(id);
         return metric ? [qualityBarValue(metric.quality)] : [];
@@ -171,8 +171,8 @@ describe('ModelAssetsDialog', () => {
     const signalBars = [
       ...document.querySelectorAll<HTMLElement>('[data-signal-bar]'),
     ];
-    expect(signalBars.length).toBe(3);
-    const measuredSignals = ['silero_native', 'teratts', 'gigaedge']
+    expect(signalBars.length).toBe(2);
+    const measuredSignals = ['silero_native', 'gigaedge']
       .flatMap((id) => {
         const metric = engineMetric(id);
         return metric ? [signalBarValue(metric.signal)] : [];

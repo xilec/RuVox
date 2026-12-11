@@ -9,7 +9,7 @@ import {
   signalBarValue,
 } from './engineMetrics';
 
-const ENGINE_IDS = ['teratts', 'gigaedge', 'silero_native', 'piper'] as const;
+const ENGINE_IDS = ['teratts', 'gigaedge', 'silero_native'] as const;
 
 describe('engineMetrics', () => {
   it.each(ENGINE_IDS)('%s has a complete generated sample', (id) => {

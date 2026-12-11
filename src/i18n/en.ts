@@ -321,7 +321,6 @@ export const en: Record<MessageKey, string> = {
   'settings.models.note.silero_native': 'Fastest: ×142 on an article, 34 ms per phrase.',
 'settings.models.note.gigaedge': '220 MB and 3–4 CPU threads versus 12 in TeraTTSv2.',
   'settings.models.note.teratts': 'Balanced quality, speed and clean audio; easy to use.',
-  'settings.models.note.piper': 'Built-in lightweight fallback: the voice downloads separately, noticeably noisier.',
   'settings.models.bundled_voices': 'Bundled: {0}',
   'settings.models.bundled_note': 'Installed and removed together with the model.',
   'settings.models.bundled_unknown': 'The voice list appears after installation.',

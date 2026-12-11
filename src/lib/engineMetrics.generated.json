@@ -19,19 +19,6 @@
       "bundle_version": 1,
       "model_id": "tts.oss.1.0.0"
     },
-    "piper": {
-      "quality": 58,
-      "signal": 36,
-      "speed_x": 40.12,
-      "short_ms": 59.223,
-      "voices": [
-        "irina",
-        "ruslan"
-      ],
-      "sample_size": 2,
-      "bundle_version": null,
-      "model_id": null
-    },
     "silero_native": {
       "quality": 81,
       "signal": 66,

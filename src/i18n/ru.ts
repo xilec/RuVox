@@ -322,7 +322,6 @@ export const ru = {
   'settings.models.note.silero_native': 'Самый быстрый: ×142 на статье, 34 мс на фразу.',
 'settings.models.note.gigaedge': '220 МБ и 3–4 потока ЦПУ против 12 у TeraTTSv2.',
   'settings.models.note.teratts': 'Баланс качества, скорости и чистоты звука; простой в использовании.',
-  'settings.models.note.piper': 'Встроенный лёгкий fallback: голос скачивается отдельно, заметно шумнее остальных.',
   'settings.models.bundled_voices': 'В комплекте: {0}',
   'settings.models.bundled_note': 'Устанавливаются и удаляются вместе с моделью.',
   'settings.models.bundled_unknown': 'Список голосов появится после установки.',
