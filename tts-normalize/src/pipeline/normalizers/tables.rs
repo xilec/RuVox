@@ -17,11 +17,6 @@ struct TableRow {
 }
 
 fn table_row(line_start: usize, line: &str) -> Option<TableRow> {
-    // A delimiter row after the first body row starts another table; without
-    // this guard the row loop would narrate it as "---. ---.".
-    if is_table_separator(line) {
-        return None;
-    }
     let mut segments = Vec::new();
     let mut segment_start = 0;
     for (offset, byte) in line.bytes().enumerate() {
@@ -138,6 +133,11 @@ pub(crate) fn normalize(tracked: &mut TrackedText) {
             continue;
         }
         let (header_start, header_content_end, _) = lines[index - 1];
+        if is_table_separator(&snapshot[header_start..header_content_end]) {
+            // Two delimiter rows in a row: the first one has no header.
+            index += 1;
+            continue;
+        }
         let Some(header) = table_row(header_start, &snapshot[header_start..header_content_end])
         else {
             index += 1;
@@ -154,14 +154,15 @@ pub(crate) fn normalize(tracked: &mut TrackedText) {
         let mut next = index + 1;
         while next < lines.len() {
             let (row_start, row_content_end, row_end) = lines[next];
-            let Some(row) = table_row(row_start, &snapshot[row_start..row_content_end]) else {
-                // A delimiter row here starts no new table (the line above
-                // already belongs to this one); drop it and keep reading rows.
-                if is_table_separator(&snapshot[row_start..row_content_end]) {
-                    replacements.push((row_start, row_end, String::new()));
-                    next += 1;
-                    continue;
-                }
+            let content = &snapshot[row_start..row_content_end];
+            if is_table_separator(content) {
+                // A stray delimiter row is structure, not a data row: drop it
+                // and keep reading rows into this block.
+                replacements.push((row_start, row_end, String::new()));
+                next += 1;
+                continue;
+            }
+            let Some(row) = table_row(row_start, content) else {
                 break;
             };
             table_row_replacements(

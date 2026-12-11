@@ -903,7 +903,7 @@ fn a_table_label_ending_in_a_colon_gets_one_stop() {
 }
 
 #[test]
-fn a_delimiter_row_after_data_rows_starts_a_new_table() {
+fn a_stray_delimiter_row_is_dropped() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine(
         "| A | B |\n|---|---|\n| 1 | 2 |\n| C | D |\n|---|---|\n| 3 | 4 |",
