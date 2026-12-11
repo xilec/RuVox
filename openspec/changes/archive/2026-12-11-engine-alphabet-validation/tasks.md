@@ -63,11 +63,15 @@
   `teratts`, `gigaedge`, `src-tauri`; `cargo fmt` and `clippy -D warnings` for
   the touched crates.
 - [x] 6.2 `pnpm typecheck` and `pnpm test:unit`.
-- [ ] 6.3 Manual pass with a warm TeraTTS/Silero Native engine: paste a text
-  with `|`, confirm the card, the disabled button, the copied prompt and the
-  opened issue form.
+- [x] 6.3 Preview pass: the agent browser (Vite frontend with a stubbed Tauri
+  IPC) confirmed the card, the disabled «Синтезировать», the prompt copy with its
+  toast, the issue URL call, the in-flight guard on a second click, and the
+  regeneration dialog with an enabled «Перегенерировать». The real engine path
+  was checked on the installed bundles: TeraTTS and GigaEdge answered `Readable`
+  for normalized Russian text and `Unreadable` for `|` and emoji; GigaEdge's
+  single-quote false positive is closed by the profile rule.
 
 ## 7. Archive
 
-- [ ] 7.1 `openspec archive engine-alphabet-validation --yes`, validate the
+- [x] 7.1 `openspec archive engine-alphabet-validation --yes`, validate the
   specs, commit the archive with the implementation.

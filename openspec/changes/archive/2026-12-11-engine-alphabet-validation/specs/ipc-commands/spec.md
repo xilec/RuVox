@@ -24,7 +24,7 @@ TTS engine.
 - WHEN the frontend invokes `preview_normalize`
 - THEN the response is `{ normalized: "<pipeline output>", unreadable: null }` and no new entry appears in `get_entries`
 
-#### Scenario: oversized preview input is normalized when Piper is active
+#### Scenario: oversized preview input is rejected when Piper is active
 
 - GIVEN the active TTS engine is Piper
 - WHEN the frontend invokes `preview_normalize` with text longer than 100 000 codepoints
