@@ -202,6 +202,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **Year words survive punctuation** — «2026 год,» / «в 2024 году.» now
+  read as ordinals, a written date no longer says «года года», and
+  «2020–2024 годы.» keeps its range reading instead of dropping to a cardinal.
 - **Silero Native reports synthesis progress** — a long run now reports each
   finished chunk, so the queue card shows «осталось ~N мин» instead of an
   open-ended stage clock.

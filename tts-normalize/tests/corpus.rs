@@ -9,10 +9,11 @@
 //!
 //! - `locked` — the pipeline already reads the case correctly; the
 //!   [`corpus_locked_matches_current_behavior`] test fails on drift.
-//! - `target` — the desired reading that phases B and C implement; the
-//!   [`corpus_target_rate`] test is ignored so the known gap does not turn CI
-//!   red before the epic lands. Run it with `--ignored --nocapture` for the
-//!   per-category pass rate.
+//! - `target` — the desired reading a later epic implements; the
+//!   [`corpus_target_rate`] test is ignored so a known gap does not turn CI
+//!   red before the implementation lands. Run it with `--ignored --nocapture`
+//!   for the per-category pass rate. All phase B/C targets have landed and
+//!   flipped to `locked`; the harness stays for the next epic.
 //!
 //! [`corpus_runtime_within_budget`] pins the runtime side of the yardstick: a
 //! sample assembled from the corpus (256 KB by default, overridable through
@@ -344,7 +345,7 @@ fn corpus_distribution_is_balanced() {
 }
 
 #[test]
-#[ignore = "phase B/C yardstick: expected to fail until the target corpus is implemented"]
+#[ignore = "phase B/C yardstick: no targets left; run it after a new corpus epic adds some"]
 fn corpus_target_rate() {
     let _guard = CORPUS_LOCK.lock().expect("corpus lock");
     let cases = load_corpus();
