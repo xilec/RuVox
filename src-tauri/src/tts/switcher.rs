@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(parse_kind("gigaedge").unwrap(), EngineKind::GigaEdge);
     }
 
-/// The stub engine has no readability probe, so the trait default answers
+    /// The stub engine has no readability probe, so the trait default answers
     /// `Unknown`.
     #[tokio::test]
     async fn text_readability_follows_the_active_engine() {

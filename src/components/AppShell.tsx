@@ -95,6 +95,7 @@ export function AppShell() {
   const [regenEntry, setRegenEntry] = useState<TextEntry | null>(null);
   const [config, setConfig] = useState<UIConfig | null>(null);
   const configLoaded = useRef(false);
+  const previewEngine = config?.engine === 'piper' ? undefined : config?.engine;
   const [promptEngine, setPromptEngine] = useState<BundlePromptEngine | null>(null);
   const [navWidth, setNavWidth] = useState(280);
   const navResizeRef = useRef<{
@@ -873,7 +874,7 @@ export function AppShell() {
         opened={previewOpen}
         suppressed={dictModalOpened}
         text={previewText}
-        engine={config?.engine}
+        engine={previewEngine}
         initialFormat={previewFormat ?? undefined}
         onSynthesize={handlePreviewSynthesize}
         onCancel={handlePreviewCancel}
@@ -894,7 +895,7 @@ export function AppShell() {
         suppressed={dictModalOpened}
         mode="regenerate"
         text={regenEntry?.original_text ?? ''}
-        engine={config?.engine}
+        engine={previewEngine}
         onSynthesize={(_finalText, _skipShortTexts, playWhenReady) => {
           // Pass the entry this instance was opened for explicitly instead
           // of letting the helper fall back to the current selection.

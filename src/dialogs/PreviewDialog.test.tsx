@@ -545,7 +545,7 @@ describe('PreviewDialog unreadable character', () => {
           <PreviewDialog
             text={TEXT}
             opened
-            engine="piper"
+            engine="teratts"
             onSynthesize={vi.fn()}
             onCancel={vi.fn()}
           />
