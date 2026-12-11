@@ -3,6 +3,9 @@
   "ignore": [
     // Utility scripts for external tools (KWin scripting, screenshots) —
     // used by shell, invisible to knip's static analysis.
-    "scripts/**"
+    "scripts/**",
+    // Agent-skill helper scripts (normalization-audit scans): run by hand
+    // from a skill, not imported by the app or the test suite.
+    ".agents/**"
   ]
 }
