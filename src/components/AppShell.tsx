@@ -59,6 +59,9 @@ export function AppShell() {
   const { setColorScheme } = useMantineColorScheme();
   const [pending, setPending] = useState(false);
   const [settingsOpened, setSettingsOpened] = useState(false);
+  // Set by the first-run prompt's decline: open Settings straight into the
+  // «Модели и голоса» dialog without touching the saved engine.
+  const [settingsModelsOpen, setSettingsModelsOpen] = useState(false);
   const [dictModalOpened, setDictModalOpened] = useState(false);
   const [dictInitialFrom, setDictInitialFrom] = useState<string | null>(null);
   // Whether the dictionary editor was opened from Settings — Settings hides
@@ -680,7 +683,10 @@ export function AppShell() {
 
       <SettingsModal
         opened={settingsOpened}
-        onClose={() => setSettingsOpened(false)}
+        onClose={() => {
+          setSettingsOpened(false);
+          setSettingsModelsOpen(false);
+        }}
         onSaved={() => {
           commands.getConfig().then(setConfig).catch(() => {});
         }}
@@ -694,6 +700,7 @@ export function AppShell() {
           setDictModalOpened(true);
         }}
         dictionaryRevision={dictRevision}
+        openModels={settingsModelsOpen}
       />
 
       {/* Quick-add target for the preview's «В словарь» action; also opened
@@ -708,6 +715,11 @@ export function AppShell() {
         opened={promptEngine !== null}
         engine={promptEngine}
         onClose={() => setPromptEngine(null)}
+        onChooseEngine={() => {
+          setPromptEngine(null);
+          setSettingsModelsOpen(true);
+          setSettingsOpened(true);
+        }}
       />
 
       <MantineAppShell.Navbar p="md">

@@ -1,10 +1,6 @@
 //! Lightweight probe for which TTS engines can be selected on the running
 //! system. Phase 3 of #42.
 //!
-//! Piper is in-process and always available — its model files may be
-//! missing, but engine itself loads, and a missing voice surfaces from
-//! synthesis as `voice_not_installed` (the app then offers to download it).
-//! Silero requires the `ttsd/` Python package, the `uv` toolchain to drive
 //! its venv, and (transitively) the torch + Silero model. The probe is
 //! cheap on purpose: it only checks the directory + `uv --version` so app
 //! startup does not pay for a torch import. Failure to actually load the
@@ -86,7 +82,6 @@ impl EngineAvailability {
 /// the frontend.
 #[derive(Debug, Clone, Serialize)]
 pub struct AvailableEngines {
-    pub piper: EngineAvailability,
     pub silero: EngineAvailability,
     pub silero_native: EngineAvailability,
     pub teratts: EngineAvailability,
@@ -107,18 +102,11 @@ pub fn probe(
     gigaedge_bundle_dir: &Path,
 ) -> AvailableEngines {
     AvailableEngines {
-        piper: probe_piper(),
         silero: probe_silero(ttsd_dir),
         silero_native: probe_silero_native(silero_native_bundle_dir),
         teratts: probe_teratts(teratts_bundle_dir),
         gigaedge: probe_gigaedge(gigaedge_bundle_dir),
     }
-}
-
-/// Piper is in-process, so it has no probe of its own; the entry exists to
-/// pair the capability with the always-available verdict.
-fn probe_piper() -> EngineAvailability {
-    EngineAvailability::new(EngineKind::Piper, true, None)
 }
 
 pub fn probe_silero(ttsd_dir: &Path) -> EngineAvailability {
@@ -267,14 +255,6 @@ mod tests {
     use super::*;
     use crate::test_support::write_fake_bundle;
 
-    #[test]
-    fn piper_is_always_available() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let res = probe(dir.path(), dir.path(), dir.path(), dir.path());
-        assert!(res.piper.available);
-        assert!(res.piper.reason.is_none());
-    }
-
     /// The Settings dialog reads the English reading capability from this
     /// probe instead of hard-coding engine names, so the per-engine verdict
     /// must match the profile registry.
@@ -282,7 +262,6 @@ mod tests {
     fn probe_reports_the_profile_latin_capability() {
         let dir = tempfile::TempDir::new().unwrap();
         let res = probe(dir.path(), dir.path(), dir.path(), dir.path());
-        assert!(!res.piper.reads_latin_natively);
         assert!(!res.silero.reads_latin_natively);
         assert!(!res.silero_native.reads_latin_natively);
         assert!(res.teratts.reads_latin_natively);

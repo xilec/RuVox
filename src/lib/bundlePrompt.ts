@@ -6,11 +6,11 @@ import type { AvailableEngines, ModelAssetId } from './tauri';
  *  compiling until the prompt learns to offer the new bundle. GigaEdge is
  *  excluded deliberately: the ui spec offers the first-run prompt only for the
  *  default TeraTTSv2 and for a saved Silero Native engine. */
-export type BundlePromptEngine = Exclude<ModelAssetId, `piper:${string}` | 'gigaedge'>;
+export type BundlePromptEngine = Exclude<ModelAssetId, 'gigaedge'>;
 
 /** Every engine the first-run prompt can be raised for. `satisfies` ties the
- *  list to `ModelAssetId`: a `piper:*` entry (or a typo) no longer compiles
- *  and an engine dropped from the union is flagged as stale. */
+ *  list to `ModelAssetId`: a typo or an asset dropped from the union is
+ *  flagged as stale. */
 const BUNDLE_ENGINES = [
   'teratts',
   'silero_native',
@@ -23,11 +23,10 @@ function isBundleEngine(engine: string): engine is BundlePromptEngine {
 /**
  * First-run prompt decision: the engine whose model bundle the persisted
  * engine needs while the availability probe reports it missing, or `null`
- * when no prompt applies. `piper` has no bundle, `silero` (ttsd) needs the
- * Python stack rather than a bundle, and unknown values never prompt. A
- * persisted engine is never migrated, so this is also the engine the prompt
- * activates once the bundle is on disk (ui spec: first-run model bundle
- * prompt).
+ * when no prompt applies. `silero` (ttsd) needs the Python stack rather than a
+ * bundle, and unknown or legacy values never prompt. A persisted engine is
+ * never migrated, so this is also the engine the prompt activates once the
+ * bundle is on disk (ui spec: first-run model bundle prompt).
  */
 export function bundlePromptEngine(
   config: { engine: string },

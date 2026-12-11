@@ -31,11 +31,6 @@ jobs:
     runs-on: windows-latest
     # Observed 12-14 min warm (two builds + NSIS); cold cargo cache ~20 min.
     timeout-minutes: 30
-    env:
-      # Same espeak-ng/MSVC workaround as ci.yml's windows-build job: the
-      # vendored compat headers need __has_include_next to be defined. /D
-      # cannot define function-like macros, so force-include the shim (#393).
-      CL: /FI${{ github.workspace }}/scripts/msvc-compat.h
     steps:
       - uses: actions/checkout@v5
 
@@ -68,38 +63,8 @@ jobs:
         shell: bash
         run: bash scripts/fetch-windows-resources.sh
 
-      # espeak-ng-data is produced BY the build (espeak-rs-sys vendors and
-      # compiles espeak-ng) — so build first, then copy the data out of the
-      # build tree, then bundle. The warm-up builds ONLY the lib target as
-      # an rlib (`cargo rustc --crate-type=rlib`): no cdylib/staticlib/exe
-      # link happens here. Linking the app now would be thrown away — the
-      # resource copy below invalidates the app crate anyway (tauri-build
-      # emits `rerun-if-changed` for every bundle resource, so the real
-      # `tauri build` recompiles + LTO-relinks it regardless). The explicit
-      # `--features tauri/custom-protocol` matches what the Tauri CLI adds
-      # for production builds (CLI v2: `cargo build --bins --features
-      # tauri/custom-protocol`), keeping dependency fingerprints identical
-      # so the final build reuses everything compiled here.
       - name: Build frontend (tauri-codegen needs dist/ during cargo build)
         run: pnpm build
-
-      - name: cargo build lib --crate-type=rlib (produces espeak-ng-data)
-        run: cargo rustc --release --lib --crate-type=rlib --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
-
-      - name: Extract espeak-ng-data into bundle resources
-        shell: bash
-        run: |
-          set -euo pipefail
-          src=$(ls -d target/release/build/espeak-rs-sys-*/out/share/espeak-ng-data | head -1)
-          # Sanity: the Russian pipeline needs these three at minimum.
-          test -f "$src/ru_dict" && test -f "$src/phondata" && test -f "$src/intonations"
-          # The destination dir exists in the checkout (committed PLACEHOLDER)
-          # — `cp -r src dest` would NEST into it. Copy the contents instead.
-          cp -r "$src/." src-tauri/resources/espeak-ng-data/
-          # Post-copy check at the level the app actually reads
-          # (init_platform_env sets PIPER_ESPEAKNG_DATA_DIRECTORY to the dir
-          # containing espeak-ng-data).
-          test -f src-tauri/resources/espeak-ng-data/ru_dict
 
       - name: Build NSIS installer + updater artifacts
         run: pnpm tauri build
@@ -181,26 +146,10 @@ jobs:
       - name: Guard tag matches app version
         run: bash scripts/guard-tag-version.sh "${{ inputs.tag || github.ref_name }}"
 
-      # Two-stage build, same shape as the Windows job: produce the vendored
-      # espeak-ng-data first (espeak-rs-sys emits it into its build tree),
-      # copy it into bundle resources (referenced by tauri.linux.conf.json),
-      # then let `tauri build` bundle .deb + .AppImage.
       - name: Build frontend (tauri-codegen needs dist/ during cargo build)
         run: pnpm build
 
-      - name: cargo build lib --crate-type=rlib (produces espeak-ng-data)
-        run: cargo rustc --release --lib --crate-type=rlib --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
-
-      - name: Extract espeak-ng-data into bundle resources
-        run: |
-          set -euo pipefail
-          src=$(ls -d target/release/build/espeak-rs-sys-*/out/share/espeak-ng-data | head -1)
-          # Sanity: the Russian pipeline needs these three at minimum.
-          test -f "$src/ru_dict" && test -f "$src/phondata" && test -f "$src/intonations"
-          cp -r "$src/." src-tauri/resources/espeak-ng-data/
-          test -f src-tauri/resources/espeak-ng-data/ru_dict
-
-      # Pinned + sha256-verified libonnxruntime for the silero-native engine
+      # Pinned + sha256-verified libonnxruntime for the native ONNX engines
       # (ort load-dynamic dlopens it from ORT_DYLIB_PATH, set by the app to
       # the bundled copy). Must replace the committed placeholder before
       # `tauri build` — same rule as the Windows onnxruntime.dll fetch.

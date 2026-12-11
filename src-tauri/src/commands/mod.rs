@@ -30,8 +30,6 @@ use crate::storage::service::{StorageError, StorageService};
 use crate::storage::title::TITLE_MAX_CHARS;
 use crate::tts::engine::EngineKind;
 use crate::tts::model_lifecycle::{self, ModelAssetStatus, ModelState, ModelStatus};
-use crate::tts::piper::catalog;
-use crate::tts::piper::download::download_voice;
 use crate::tts::ruaccent::{self, ComponentStatus, Variant};
 use crate::tts::{
     AudioOutcome, AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine,
@@ -1501,17 +1499,16 @@ fn bundle_row(asset: &str, bundle_dir: &Path, active_kind: EngineKind) -> ModelA
     }
 }
 
-/// Return the unified model inventory: both versioned bundles and installed
-/// Piper voices, with sizes and update state. `force` bypasses the 24-hour
-/// channel cache and is used by the explicit "check for updates" action.
+/// Return the unified model inventory: the versioned model bundles, with
+/// sizes and update state. `force` bypasses the 24-hour channel cache and is
+/// used by the explicit "check for updates" action.
 #[tauri::command]
 pub async fn get_model_status(state: State<'_, AppState>, force: bool) -> CmdResult<ModelStatus> {
     let snapshot = model_lifecycle::channels(force).await;
     let model_state = ModelState::load(&model_state_path()?);
     let active_kind = state.engine_switcher.kind();
-    let active_voice = state.engine_switcher.active_piper_voice().await;
 
-    let mut rows = vec![
+    let rows = vec![
         bundle_row(
             model_lifecycle::SILERO_NATIVE,
             &state.silero_native_bundle_dir,
@@ -1528,30 +1525,6 @@ pub async fn get_model_status(state: State<'_, AppState>, force: bool) -> CmdRes
             active_kind,
         ),
     ];
-    for voice in catalog::VOICES {
-        let dir = state.piper_voices_dir.join(voice.id);
-        let installed = dir.join(voice.model_filename()).is_file()
-            && dir.join(voice.model_config_filename()).is_file();
-        let installed_bytes = model_lifecycle::dir_size(&dir);
-        let active = active_kind == EngineKind::Piper && active_voice.as_deref() == Some(voice.id);
-        rows.push(ModelAssetStatus {
-            id: format!("piper:{}", voice.id),
-            kind: "voice".to_string(),
-            installed,
-            active,
-            installed_version: None,
-            model_id: Some(voice.id.to_string()),
-            upstream_revision: None,
-            bundled_voices: Vec::new(),
-            installed_bytes,
-            latest_version: None,
-            latest_bytes: None,
-            update_available: false,
-            skipped: false,
-            deletable: installed_bytes > 0 && !active,
-            error: None,
-        });
-    }
     Ok(model_lifecycle::status_from_rows(
         rows,
         &snapshot,
@@ -1698,23 +1671,9 @@ pub async fn install_model_asset(state: State<'_, AppState>, asset: String) -> C
     install_bundle_inner(&state, &asset, true).await
 }
 
-/// Delete a downloaded model asset and return the reclaimed bytes. Refuses the
-/// active bundle and the active Piper voice.
+/// Delete a downloaded model bundle and return the reclaimed bytes. Refuses the
 #[tauri::command]
 pub async fn delete_model_asset(state: State<'_, AppState>, asset: String) -> CmdResult<u64> {
-    if let Some(voice_id) = asset.strip_prefix("piper:") {
-        let voice = catalog::lookup(voice_id)
-            .ok_or_else(|| CommandError::internal("bundle.unknown_asset", vec![asset.clone()]))?;
-        let active = state.engine_switcher.kind() == EngineKind::Piper
-            && state.engine_switcher.active_piper_voice().await.as_deref() == Some(voice.id);
-        if active {
-            return Err(CommandError::internal("bundle.in_use", vec![]));
-        }
-        let dir = state.piper_voices_dir.join(voice.id);
-        return model_lifecycle::remove_dir(&dir)
-            .await
-            .map_err(CommandError::from);
-    }
     let Some(dir) = bundle_dir(&state, &asset) else {
         return Err(CommandError::internal(
             "bundle.unknown_asset",
@@ -1810,24 +1769,10 @@ pub async fn skip_model_update(asset: String, version: String) -> CmdResult<()> 
     })
 }
 
-/// Download a Piper voice on user demand. Idempotent — already-present
-/// files are skipped. Progress is delivered via the
-/// `voice_download_started` / `voice_download_progress` /
-/// `voice_download_finished` events; the `Result` here only reports the
-/// final outcome so the frontend can show one final notification.
-#[tauri::command]
-pub async fn download_piper_voice(state: State<'_, AppState>, voice_id: String) -> CmdResult<()> {
-    let voices_dir = state.piper_voices_dir.clone();
-    let emitter = Arc::clone(&state.emitter);
-    download_voice(&voices_dir, &voice_id, &emitter)
-        .await
-        .map_err(CommandError::from)
-}
-
 /// Probe which TTS engines can be selected on the running system.
 ///
-/// Piper is in-process and always available. Silero requires the `ttsd/`
-/// Python package and the `uv` toolchain; Silero Native requires the
+/// Silero requires the `ttsd/` Python package and the `uv` toolchain; Silero
+/// Native requires the
 /// downloaded model bundle — see [`tts::availability`]. Cheap (filesystem
 /// stats + one `uv --version` exec); safe to call on every Settings dialog
 /// open.
@@ -1953,7 +1898,7 @@ pub async fn update_config<R: Runtime>(
 
     state
         .engine_switcher
-        .apply_config(&config.engine, &config.piper_voice)
+        .apply_config(&config.engine)
         .await
         .map_err(|e| match e {
             // ttsd-side failures carry a dotted site id already (e.g.
@@ -2364,9 +2309,6 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.engine {
         config.engine = v;
-    }
-    if let Some(v) = patch.piper_voice {
-        config.piper_voice = v;
     }
     if let Some(v) = patch.teratts_voice {
         config.teratts_voice = v;

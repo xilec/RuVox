@@ -1,8 +1,8 @@
 /**
  * Silero speaker catalogue: the speaker names understood by both the ttsd
  * (Python) and the silero-native engines. Hand-mirrored from the backend
- * catalogue in the same way as `piperVoices.ts`; used by the Settings dialog
- * and the shared generation display labels so the two surfaces cannot drift.
+ * catalogue; used by the Settings dialog and the shared generation display
+ * labels so the two surfaces cannot drift.
  */
 
 

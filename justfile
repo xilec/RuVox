@@ -14,7 +14,7 @@ dev:
     pnpm tauri dev
 
 # Run all tests (Rust + TS + Python)
-test: test-rust test-silero-native test-piper test-contract test-engine test-normalize test-teratts test-gigaedge test-ts test-python
+test: test-rust test-silero-native test-contract test-engine test-normalize test-teratts test-gigaedge test-ts test-python
 
 # Rust tests (incl. golden pipeline fixtures)
 test-rust:
@@ -35,10 +35,6 @@ test-normalize:
 # silero-native engine tests
 test-silero-native:
     cargo test --manifest-path silero-native/Cargo.toml
-
-# Piper engine tests (bundle-gated conformance skips without PIPER_BUNDLE)
-test-piper:
-    cargo test --manifest-path piper-engine/Cargo.toml
 
 # TeraTTSv2 engine tests (bundle-gated tests skip without TERATTS_BUNDLE)
 test-teratts:
@@ -71,7 +67,7 @@ lint:
 validate:
     pnpm dlx @fission-ai/openspec@1.6.0 validate --specs --strict
 
-# Production build, slim (Piper + native Silero)
+# Production build, slim (native ONNX engines)
 build:
     nix build .#ruvox
 

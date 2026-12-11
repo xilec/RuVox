@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads and verifies the Linux onnxruntime shared library used by the
-# silero-native engine and by piper-rs. The Linux twin of the onnxruntime part
+# the native ONNX TTS engines. The Linux twin of the onnxruntime part
 # of scripts/fetch-windows-resources.sh.
 #
 # The microsoft/onnxruntime GitHub repository and its release assets went away

@@ -20,14 +20,8 @@ describe('translate', () => {
 
   it('interpolates multiple params in order', () => {
     expect(
-      translate('en', 'notify.voice.progress.tallied', [
-        'model',
-        1,
-        3,
-        '0.5 MB',
-        '10.0 MB',
-      ]),
-    ).toBe('model (1/3): 0.5 MB / 10.0 MB');
+      translate('en', 'dictionary.import.done.message', [3, 1, 2]),
+    ).toBe('Added: 3, updated: 1, skipped: 2');
   });
 
   it('leaves an unmatched placeholder intact when its param is missing', () => {

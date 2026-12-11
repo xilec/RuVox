@@ -69,15 +69,34 @@ pub use crate::tts::supervisor::test_helpers::wait_until;
 ///   calls park on a one-shot gate until released, giving tests a
 ///   deterministic "synthesis in flight" window for `cancel_synthesis` and
 ///   `regenerate_entry`-rejection scenarios.
-#[derive(Default)]
 pub struct StubEngine {
+    kind: EngineKind,
+
     fail_with: ParkingMutex<Option<String>>,
     gate: ParkingMutex<Option<Arc<tokio::sync::Notify>>>,
+}
+
+impl Default for StubEngine {
+    fn default() -> Self {
+        Self {
+            kind: EngineKind::TeraTts,
+            fail_with: ParkingMutex::new(None),
+            gate: ParkingMutex::new(None),
+        }
+    }
 }
 
 impl StubEngine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Report a different engine kind while keeping the same stub synthesis.
+    pub fn with_kind(kind: EngineKind) -> Self {
+        Self {
+            kind,
+            ..Self::default()
+        }
     }
 
     /// Make every subsequent `synthesize` call fail with `message`.
@@ -101,7 +120,7 @@ impl StubEngine {
 #[async_trait]
 impl TtsEngine for StubEngine {
     fn kind(&self) -> EngineKind {
-        EngineKind::Piper
+        self.kind
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {
@@ -342,7 +361,6 @@ pub struct TestApp {
     /// `synthesis_progress`, `tts_error`, …).
     pub engine_events: EventLog,
     _storage_dir: TempDir,
-    _voices_dir: TempDir,
     _ttsd_dir: TempDir,
     _bundle_dir: TempDir,
 }
@@ -361,7 +379,7 @@ impl TestApp {
 
 /// Build the test app: production command set, managed `AppState` with fakes.
 pub fn build_test_app() -> TestApp {
-    build_test_app_with_kind(EngineKind::Piper)
+    build_test_app_with_kind(EngineKind::TeraTts)
 }
 
 /// Build the test app with the `EngineSwitcher` reporting the given engine
@@ -377,7 +395,6 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
     let storage = Arc::new(
         StorageService::with_cache_dir(storage_dir.path().to_path_buf()).expect("storage service"),
     );
-    let voices_dir = TempDir::new().expect("voices tempdir");
     let ttsd_dir = TempDir::new().expect("ttsd tempdir");
     let bundle_dir = TempDir::new().expect("bundle tempdir");
 
@@ -388,9 +405,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
     let switcher = Arc::new(EngineSwitcher::new(
         Arc::clone(&stub),
         kind,
-        Some("stub-voice".to_string()),
         EngineDirs {
-            piper_voices: voices_dir.path().to_path_buf(),
             ttsd: ttsd_dir.path().to_path_buf(),
             silero_native_bundle: bundle_dir.path().to_path_buf(),
             teratts_bundle: bundle_dir.path().to_path_buf(),
@@ -406,7 +421,6 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         tts: switcher.clone(),
         engine_switcher: switcher,
         ttsd_dir: ttsd_dir.path().to_path_buf(),
-        piper_voices_dir: voices_dir.path().to_path_buf(),
         silero_native_bundle_dir: bundle_dir.path().to_path_buf(),
         teratts_bundle_dir: bundle_dir.path().to_path_buf(),
         gigaedge_bundle_dir: bundle_dir.path().to_path_buf(),
@@ -434,7 +448,6 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         engine,
         _storage_dir: storage_dir,
         engine_events,
-        _voices_dir: voices_dir,
         _ttsd_dir: ttsd_dir,
         _bundle_dir: bundle_dir,
     }

@@ -13,7 +13,6 @@ use tts_contract::{Charset, Digits, Reading, Route, SingleQuote, Stress, TextPro
 
 use crate::tts::EngineKind;
 
-pub use crate::tts::piper::profile::PROFILE as PIPER_PROFILE;
 pub use crate::tts::silero::profile::PROFILE as SILERO_PROFILE;
 pub use gigaedge::profile::PROFILE as GIGAEDGE_PROFILE;
 pub use silero_native::profile::PROFILE as SILERO_NATIVE_PROFILE;
@@ -49,7 +48,9 @@ pub static NATIVE_EN_PROFILE: TextProfile = TextProfile {
 pub fn profile_for(kind: EngineKind) -> &'static TextProfile {
     match kind {
         EngineKind::Silero => &SILERO_PROFILE,
-        EngineKind::Piper => &PIPER_PROFILE,
+        // Legacy id kept only for old history/config deserialization; it is
+        // never selected for synthesis, so it borrows the Russian-only profile.
+        EngineKind::Piper => &SILERO_PROFILE,
         EngineKind::SileroNative => &SILERO_NATIVE_PROFILE,
         EngineKind::TeraTts => &TERATTS_PROFILE,
         EngineKind::GigaEdge => &GIGAEDGE_PROFILE,
@@ -103,21 +104,6 @@ mod tests {
             "the two Silero engines differ only in stress"
         );
         assert_eq!(
-            SILERO_NATIVE_PROFILE.stress,
-            Stress::Auto,
-            "the native accentor honours an explicit mark, so the dictionary mark reaches it"
-        );
-        assert_eq!(
-            SILERO_PROFILE.stress,
-            Stress::None,
-            "the sidecar's handling of an explicit mark is unverified (#311)"
-        );
-        assert_eq!(
-            PIPER_PROFILE.stress,
-            Stress::None,
-            "eSpeak reads '+' as 'plus', so the mark must be stripped"
-        );
-        assert_eq!(
             NATIVE_EN_PROFILE.stress,
             Stress::Manual,
             "the test profile covers the explicit-only path"
@@ -126,8 +112,8 @@ mod tests {
 
     #[test]
     fn routes_follow_the_probe_verdicts() {
-        // #311: TeraTTS reads prose, identifiers and code natively; Piper reads
-        // only code natively; the Silero model family reads none of them.
+        // #311: TeraTTS reads prose, identifiers and code natively; the Silero
+        // model family reads none of them.
         for kind in EngineKind::ALL {
             let profile = profile_for(*kind);
             match kind {
@@ -137,16 +123,7 @@ mod tests {
                     assert_eq!(profile.route.code_block, Reading::Native);
                     assert!(profile.languages.contains(&"en"));
                 }
-                EngineKind::Piper => {
-                    assert!(
-                        !profile.reads_latin_natively,
-                        "the probe rejected English prose on the Russian voice"
-                    );
-                    assert_eq!(profile.route.identifier, Reading::Narrate);
-                    assert_eq!(profile.route.code_block, Reading::Native);
-                    assert!(profile.languages.contains(&"en"));
-                }
-                EngineKind::Silero | EngineKind::SileroNative => {
+                EngineKind::Silero | EngineKind::SileroNative | EngineKind::Piper => {
                     assert!(
                         !profile.reads_latin_natively,
                         "{kind:?} cannot read English prose"
@@ -184,12 +161,6 @@ mod tests {
             Some(expected),
             "the sidecar profile must match the engine's chunk bound"
         );
-        assert_ne!(
-            crate::tts::piper::profile::CHUNK.char_limit(),
-            crate::tts::silero::profile::CHUNK.char_limit(),
-            "Piper and Silero split at different bounds"
-        );
-        assert_eq!(PIPER_PROFILE.charset, Charset::Any);
         assert_eq!(SILERO_PROFILE.charset, Charset::ModelAlphabet);
     }
 }

@@ -13,7 +13,6 @@ pub(crate) struct SynthesisDeps<R: Runtime> {
     pub app: AppHandle<R>,
     pub storage: Arc<StorageService>,
     pub tts: Arc<dyn TtsEngine>,
-    pub piper_voices_dir: PathBuf,
     pub emitter: crate::tts::supervisor::Emitter,
     pub player: Arc<dyn crate::player::PlayerBackend>,
     pub pipeline: Arc<Mutex<TTSPipeline>>,
@@ -35,7 +34,6 @@ impl<R: Runtime> Clone for SynthesisDeps<R> {
             app: self.app.clone(),
             storage: Arc::clone(&self.storage),
             tts: Arc::clone(&self.tts),
-            piper_voices_dir: self.piper_voices_dir.clone(),
             emitter: Arc::clone(&self.emitter),
             player: Arc::clone(&self.player),
             pipeline: Arc::clone(&self.pipeline),
@@ -54,7 +52,6 @@ impl<R: Runtime> SynthesisDeps<R> {
             app: app.clone(),
             storage: Arc::clone(&state.storage),
             tts: Arc::clone(&state.tts),
-            piper_voices_dir: state.piper_voices_dir.clone(),
             emitter: Arc::clone(&state.emitter),
             player: Arc::clone(&state.player),
             pipeline: Arc::clone(&state.pipeline),
@@ -172,11 +169,14 @@ fn mark_processing<R: Runtime>(
     emit_entry_updated(app, &entry);
 }
 
-/// Voice id for the engine actually serving the request: Piper uses
-/// `piper_voice` (e.g. "ruslan"), both Silero engines (ttsd and native) use
-/// `speaker` (e.g. "xenia"). Keyed on the active engine kind, not the
-/// persisted `config.engine`, so a session with a startup-fallback engine
-/// still gets its own voice choice.
+/// Voice id for the engine actually serving the request: both Silero
+/// engines (ttsd and native) use `speaker` (e.g. "xenia"), TeraTTS uses
+/// `teratts_voice`, GigaEdge uses `gigaedge_voice`. Keyed on the active engine
+/// kind, not the persisted `config.engine`, so a session with a startup-fallback
+/// engine still gets its own voice choice.
+///
+/// The `Piper` arm is retained for history snapshots written by older builds;
+/// no shipping engine reports that legacy kind at runtime.
 pub(super) fn voice_for_engine(kind: EngineKind, config: &UIConfig) -> String {
     match kind {
         EngineKind::Piper => config.piper_voice.clone(),
@@ -223,18 +223,19 @@ pub(super) struct SynthOutcome {
 /// resolved WAV path / filename (so [`finalize_audio_files`] can transcode
 /// to Opus without rebuilding them) and the resolved voice (so
 /// [`build_generation_snapshot`] records what was actually used).
+/// Phases 3–4: determine the WAV path / config / char-mapping inputs and
+/// call `tts.synthesize`. Returns the synthesize output along with the
+/// resolved WAV path / filename (so [`finalize_audio_files`] can transcode
+/// to Opus without rebuilding them) and the resolved voice (so
+/// [`build_generation_snapshot`] records what was actually used).
 ///
-/// When the engine returns `voice_not_installed` and the active engine is
-/// Piper, the function auto-fetches the voice files via
-/// [`crate::tts::piper::download::download_voice`] and retries once. The
-/// retry runs only on Piper because Silero is bundled — its Python venv
-/// already includes the model.
+/// Engine failures are reported to the caller; there is no per-engine retry
+/// Engine failures are reported to the caller; there is no per-engine retry
+/// or voice auto-download path.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn synthesize_audio(
     tts: &dyn TtsEngine,
     storage: &StorageService,
-    piper_voices_dir: &std::path::Path,
-    emitter: &crate::tts::supervisor::Emitter,
     synthesize_entered: &Mutex<HashSet<EntryId>>,
     preview_lock: &tokio::sync::Mutex<()>,
     entry_id: &EntryId,
@@ -261,14 +262,11 @@ pub(super) async fn synthesize_audio(
         Some(char_mapping_to_entries(mapping))
     };
 
-    // Voice id is engine-specific: Piper uses `piper_voice` (e.g. "ruslan"),
-    // both Silero engines (ttsd and native) use `speaker` (e.g. "xenia").
-    // Keeping them in two distinct config fields means flipping engines
-    // preserves each side's choice.
-    // The choice keys on the engine actually serving this request
-    // (`tts.kind()`), not the persisted `config.engine`: when the startup
-    // fallback swapped engines (e.g. silero_native without a bundle runs
-    // Piper for the session), the active engine must get its own voice id.
+    // Voice id is engine-specific: the Silero engines use `speaker`, TeraTTS
+    // and GigaEdge use their own config fields. The choice keys on the engine
+    // actually serving this request (`tts.kind()`), not the persisted
+    // `config.engine`: when the startup fallback swapped engines, the active
+    // engine must get its own voice id.
     let voice = voice_for_engine(tts.kind(), &config);
 
     // The engine stage is the queue's half of the preview serialization (see
@@ -305,35 +303,6 @@ pub(super) async fn synthesize_audio(
     };
     let output = match attempt {
         Ok(o) => o,
-        Err(TtsError::Ttsd { code, message })
-            if code == "voice_not_installed" && tts.kind() == EngineKind::Piper =>
-        {
-            info!("voice \"{voice}\" not installed; auto-downloading then retrying ({message})");
-            crate::tts::piper::download::download_voice(piper_voices_dir, &voice, emitter)
-                .await
-                .map_err(|e| SynthesisError::TtsFailed(e.to_string()))?;
-            // Same lock discipline as the first attempt: the retry is a
-            // second engine run, so it takes `preview_lock` and the marker
-            // together.
-            let retry = {
-                let _engine = preview_lock.lock().await;
-                synthesize_entered.lock().insert(*entry_id);
-                let retry = tts
-                    .synthesize_spans(
-                        normalized,
-                        spans,
-                        voice.clone(),
-                        config.sample_rate,
-                        out_wav,
-                        tts_char_mapping,
-                        progress,
-                    )
-                    .await;
-                synthesize_entered.lock().remove(entry_id);
-                retry
-            };
-            retry.map_err(|e| SynthesisError::TtsFailed(engine_failure_reason(&e, tts.kind())))?
-        }
         Err(e) => {
             return Err(SynthesisError::TtsFailed(engine_failure_reason(
                 &e,
@@ -352,8 +321,8 @@ pub(super) async fn synthesize_audio(
 
 /// Actual output sample rate of a rendered WAV, read from the header. The
 /// engine has already written the complete file by the time this runs, so a
-/// header read captures the produced rate for every engine (including
-/// Piper's voice-fixed rate). `None` when the file cannot be read.
+/// header read captures the produced rate for every engine. `None` when the
+/// file cannot be read.
 fn wav_sample_rate(wav_path: &std::path::Path) -> Option<u32> {
     hound::WavReader::open(wav_path)
         .ok()
@@ -779,7 +748,6 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
         app,
         storage,
         tts,
-        piper_voices_dir,
         emitter,
         player,
         pipeline,
@@ -828,8 +796,6 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                 let outcome = synthesize_audio(
                     tts.as_ref(),
                     &storage,
-                    &piper_voices_dir,
-                    &emitter,
                     &entered_for_task,
                     &preview_lock,
                     &entry_id,

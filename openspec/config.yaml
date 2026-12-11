@@ -12,6 +12,10 @@ context: |
   Stack: Tauri 2 shell (Rust + native webview), React 18 + TypeScript 5 + Mantine 8
   frontend, Rust backend (normalization pipeline, storage, ttsd subprocess manager,
   mpv player wrapper), Python 3.12 `ttsd` sidecar wrapping Silero TTS (uv-managed).
+  TTS engines: TeraTTSv2 (default), GigaEdge TTS and native Silero v5
+  (in-process on ONNX Runtime), plus the optional `ttsd` Python Silero sidecar;
+  each model bundle is downloaded on demand — no engine works fully offline
+  without a downloaded bundle.
   Key constraint: Silero TTS cannot read English or special characters — the
   normalization pipeline must transliterate all English text to Cyrillic before TTS.
   All tooling runs via `nix develop -c "..."` (cargo/pnpm/uv exist only in the dev shell).

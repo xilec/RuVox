@@ -58,7 +58,6 @@ vi.mock('../lib/tauri', () => ({
     downloadSileroNativeBundle: vi.fn().mockResolvedValue(undefined),
     downloadTerattsBundle: vi.fn().mockResolvedValue(undefined),
     downloadGigaEdgeBundle,
-    downloadPiperVoice: vi.fn(),
     getModelStatus: vi.fn().mockResolvedValue({
       assets: [],
       total_bytes: 0,
@@ -98,9 +97,6 @@ vi.mock('../lib/tauri', () => ({
       eventHandlers.bundleDownloadFinished = handler;
       return Promise.resolve(() => {});
     },
-    voiceDownloadStarted: () => Promise.resolve(() => {}),
-    voiceDownloadProgress: () => Promise.resolve(() => {}),
-    voiceDownloadFinished: () => Promise.resolve(() => {}),
   },
 }));
 
@@ -137,7 +133,6 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     preview_dialog_enabled: true,
     hide_to_tray_on_close: false,
     engine: 'silero_native',
-    piper_voice: 'ruslan',
     teratts_voice: 'ru_m5',
     gigaedge_voice: 'voice_2',
     ...overrides,
@@ -147,7 +142,6 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
 /** Availability map with TeraTTS selectable, for the voice-selector tests. */
 function terattsAvailable() {
   return {
-    piper: { available: true, reason: null, reads_latin_natively: false },
     silero: { available: false, reason: null, reads_latin_natively: false },
     silero_native: { available: true, reason: null, reads_latin_natively: false },
     teratts: { available: true, reason: null, reads_latin_natively: true },
@@ -162,7 +156,6 @@ function terattsAvailable() {
 /** Availability map with GigaEdge selectable, for its voice-selector tests. */
 function gigaedgeAvailable() {
   return {
-    piper: { available: true, reason: null, reads_latin_natively: false },
     silero: { available: false, reason: null, reads_latin_natively: false },
     silero_native: { available: true, reason: null, reads_latin_natively: false },
     teratts: { available: true, reason: null, reads_latin_natively: true },
@@ -182,7 +175,6 @@ describe('SettingsModal code block narration', () => {
     eventHandlers.bundleDownloadProgress = null;
     eventHandlers.bundleDownloadFinished = null;
     getAvailableEngines.mockResolvedValue({
-      piper: { available: true, reason: null, reads_latin_natively: false },
       silero: { available: false, reason: null, reads_latin_natively: false },
       silero_native: { available: true, reason: null, reads_latin_natively: false },
       teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
@@ -398,8 +390,8 @@ describe('SettingsModal code block narration', () => {
     const hint = 'Этот движок не читает английский нативно';
     expect(document.body.textContent ?? '').not.toContain(hint);
 
-    // Pick Piper in the engine selector without saving: the hint follows the
-    // form value, not the persisted config.
+    // Pick an engine without native Latin reading in the selector: the hint
+    // follows the form value, not the persisted config.
     await openSection('engine');
     const engineInput = document.querySelector<HTMLInputElement>(
       'input[value="TeraTTSv2"]',
@@ -409,14 +401,12 @@ describe('SettingsModal code block narration', () => {
       engineInput!.click();
       await Promise.resolve();
     });
-    const piperOption = [
+    const nativeOption = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find(
-      (option) => option.textContent === 'Piper',
-    );
-    expect(piperOption, 'Piper option rendered').toBeTruthy();
+    ].find((option) => option.textContent === 'Silero (нативный)');
+    expect(nativeOption, 'Silero Native option rendered').toBeTruthy();
     await act(async () => {
-      piperOption!.click();
+      nativeOption!.click();
       await Promise.resolve();
     });
 
@@ -538,7 +528,7 @@ describe('SettingsModal code block narration', () => {
     expect(await openGigaEdgeVoiceOptions()).toEqual(['Мужской', 'Женский']);
   });
 
-  it('keeps the GigaEdge voice when the engine switches to Piper', async () => {
+  it('keeps the GigaEdge voice when the engine switches to Silero Native', async () => {
     getGigaEdgeVoices.mockResolvedValue(['voice_1', 'voice_2']);
     getConfig.mockResolvedValue(
       makeConfig({ engine: 'gigaedge', gigaedge_voice: 'voice_1' }),
@@ -554,23 +544,23 @@ describe('SettingsModal code block narration', () => {
       engineInput!.click();
       await Promise.resolve();
     });
-    const piperOption = [
+    const nativeOption = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((option) => option.textContent === 'Piper');
-    expect(piperOption, 'Piper option rendered').toBeTruthy();
+    ].find((option) => option.textContent === 'Silero (нативный)');
+    expect(nativeOption, 'Silero Native option rendered').toBeTruthy();
     await act(async () => {
-      piperOption!.click();
+      nativeOption!.click();
       await Promise.resolve();
     });
 
     await clickSave();
-    expect(updateConfig.mock.calls[0][0].engine).toBe('piper');
+    expect(updateConfig.mock.calls[0][0].engine).toBe('silero_native');
     // Switching away must not reset the engine-specific voice.
     expect(updateConfig.mock.calls[0][0].gigaedge_voice).toBe('voice_1');
   });
 
   it('offers the GigaEdge bundle download and follows its progress', async () => {
-    getConfig.mockResolvedValue(makeConfig({ engine: 'piper' }));
+    getConfig.mockResolvedValue(makeConfig({ engine: 'teratts' }));
     getAvailableEngines.mockResolvedValue({
       ...gigaedgeAvailable(),
       gigaedge: {
@@ -728,12 +718,11 @@ describe('SettingsModal code block narration', () => {
   });
 
   it('reset re-coerces an unavailable factory default engine', async () => {
-    // Fresh install where the first-run prompt was declined: the persisted
-    // engine is the TeraTTS default, but its bundle is missing, so Settings
-    // shows the coerced Piper selection and keeps the engine out of the patch.
+    // First-run prompt declined: the persisted TeraTTS engine and the factory
+    // default have no bundle, so Settings shows the next available engine and
+    // keeps the engine out of the patch.
     getConfig.mockResolvedValue(makeConfig({ engine: 'teratts' }));
     getAvailableEngines.mockResolvedValue({
-      piper: { available: true, reason: null, reads_latin_natively: false },
       silero: { available: false, reason: null, reads_latin_natively: false },
       silero_native: {
         available: false,
@@ -745,11 +734,7 @@ describe('SettingsModal code block narration', () => {
         reason: { code: 'teratts.bundle_missing' },
         reads_latin_natively: true,
       },
-      gigaedge: {
-        available: false,
-        reason: { code: 'gigaedge.bundle_missing' },
-        reads_latin_natively: false,
-      },
+      gigaedge: { available: true, reason: null, reads_latin_natively: false },
     });
     await renderDialog();
 
@@ -766,12 +751,12 @@ describe('SettingsModal code block narration', () => {
     });
 
     // Reset must run the factory default through the same availability
-    // coercion: the form still shows Piper and the next save neither fails nor
-    // overwrites the persisted TeraTTS choice.
-    expect(document.body.textContent ?? '').toContain('Голос Piper');
+    // coercion: the form still shows GigaEdge and the next save neither fails
+    // nor overwrites the persisted TeraTTS choice.
+    expect(document.body.textContent ?? '').toContain('Голос GigaEdge');
     expect(document.body.textContent ?? '').not.toContain('Голос TeraTTSv2');
     expect(document.body.textContent ?? '').toContain(
-      'Сохранённый движок недоступен — выбран Piper.',
+      'Сохранённый движок недоступен — выбран первый доступный.',
     );
 
     await clickSave();
@@ -789,7 +774,6 @@ describe('SettingsModal accentuation row', () => {
     getTerattsVoices.mockResolvedValue([]);
     getGigaEdgeVoices.mockResolvedValue([]);
     getAvailableEngines.mockResolvedValue({
-      piper: { available: true, reason: null, reads_latin_natively: false },
       silero: { available: false, reason: null, reads_latin_natively: false },
       silero_native: { available: true, reason: null, reads_latin_natively: false },
       teratts: { available: true, reason: null, reads_latin_natively: true },

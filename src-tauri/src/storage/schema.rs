@@ -333,13 +333,15 @@ pub struct UIConfig {
     /// default: a close request quits the app.
     #[serde(default)]
     pub hide_to_tray_on_close: bool,
-    /// Active TTS engine: `"piper"` | `"silero"` | `"silero_native"` |
-    /// `"teratts"` (default). The default applies to fresh configs and to
-    /// configs written before the field existed; a persisted value is never
-    /// migrated to a newer default.
+    /// Active TTS engine: `"silero"`, `"silero_native"`, `"teratts"`
+    /// (default) or `"gigaedge"`. The legacy `"piper"` value can still be
+    /// read from an old config for display/coercion, but is never selectable.
+    /// The default applies to fresh configs and to configs written before the
+    /// field existed; a persisted value is never migrated to a newer default.
     #[serde(default = "UIConfig::default_engine")]
     pub engine: String,
-    /// Active Piper voice id (`"ruslan"` by default — see `tts::piper::catalog`).
+    /// Legacy Piper voice id (`"ruslan"` by default). Kept so old configs and
+    /// history snapshots deserialize; no shipping engine reads this field.
     #[serde(default = "UIConfig::default_piper_voice")]
     pub piper_voice: String,
     /// Active TeraTTS voice id (`"ru_m5"` by default — see the installed
@@ -512,7 +514,6 @@ pub struct UIConfigPatch {
     pub preview_dialog_enabled: Option<bool>,
     pub hide_to_tray_on_close: Option<bool>,
     pub engine: Option<String>,
-    pub piper_voice: Option<String>,
     pub teratts_voice: Option<String>,
     pub gigaedge_voice: Option<String>,
     pub language: Option<String>,

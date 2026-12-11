@@ -14,21 +14,21 @@ vi.mock('../lib/tauri', () => ({
     pickDictionaryImportPath: vi.fn(() => Promise.resolve(null)),
     importDictionary: vi.fn(() => Promise.resolve({ added: 0, updated: 0, skipped: 0 })),
     // The preview controls resolve the serving engine on open (issue #349);
-    // Piper is the active engine in these tests.
+    // an old config still names the retired Piper engine, so the fallback picks
+    // the first available selectable engine.
     getConfig: vi.fn(() =>
       Promise.resolve({
         engine: 'piper',
-        piper_voice: 'ruslan',
         speaker: 'aidar',
         teratts_voice: 'ru_m5',
       }),
     ),
     getAvailableEngines: vi.fn(() =>
       Promise.resolve({
-        piper: { available: true, reason: null, reads_latin_natively: false },
         silero: { available: false, reason: null, reads_latin_natively: false },
         silero_native: { available: false, reason: null, reads_latin_natively: false },
         teratts: { available: false, reason: null, reads_latin_natively: false },
+        gigaedge: { available: false, reason: null, reads_latin_natively: false },
       }),
     ),
     previewPronunciation: vi.fn(() =>
@@ -654,10 +654,10 @@ describe('DictionaryModal pronunciation preview', () => {
   it('places the hint right under the spoken-form field', async () => {
     await renderModal();
     await vi.waitFor(() => expect(commands.getAvailableEngines).toHaveBeenCalled());
-    await selectScope('TeraTTSv2');
+    await selectScope('Silero (Python)');
     clickButton(ADD_LABEL);
     await vi.waitFor(() => {
-      expect(document.querySelector('[data-preview-hint]')?.textContent).toContain('Piper');
+      expect(document.querySelector('[data-preview-hint]')?.textContent).toContain('TeraTTSv2');
     });
 
     const hint = document.querySelector('[data-preview-hint]')!;
@@ -670,18 +670,42 @@ describe('DictionaryModal pronunciation preview', () => {
   it('names the serving engine when the scope belongs to another engine', async () => {
     await renderModal();
     await vi.waitFor(() => expect(commands.getAvailableEngines).toHaveBeenCalled());
-    await selectScope('TeraTTSv2');
+    await selectScope('Silero (Python)');
     clickButton(ADD_LABEL);
     await vi.waitFor(() => {
-      expect(document.querySelector('[data-preview-hint]')?.textContent).toContain('Piper');
+      expect(document.querySelector('[data-preview-hint]')?.textContent).toContain('TeraTTSv2');
     });
   });
 
   it('shows no engine hint for the active engine scope', async () => {
     await renderModal();
     await vi.waitFor(() => expect(commands.getAvailableEngines).toHaveBeenCalled());
-    await selectScope('Piper');
+    await selectScope('TeraTTSv2');
     clickButton(ADD_LABEL);
     expect(document.querySelector('[data-preview-hint]')).toBeNull();
+  });
+  it('omits the retired Piper scope but leaves stored legacy collections alone', async () => {
+    vi.mocked(commands.getDictionaries).mockResolvedValueOnce([
+      { scope: 'global', name: 'Global', entries: [] },
+      {
+        // Legacy scope from an older dictionary file; the editor never offers it.
+        scope: 'piper' as never,
+        name: 'Legacy',
+        entries: [],
+      },
+    ]);
+    await renderModal();
+    const select = document.querySelector<HTMLInputElement>('input[value="Общий"]')!;
+    await act(async () => {
+      select.click();
+      await Promise.resolve();
+    });
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+      (option) => option.textContent,
+    );
+    expect(options).not.toContain('Piper');
+    expect(options).toEqual(
+      expect.arrayContaining(['Общий', 'Silero (нативный)', 'Silero (Python)', 'TeraTTSv2', 'GigaEdge']),
+    );
   });
 });

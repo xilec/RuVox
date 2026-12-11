@@ -50,7 +50,6 @@ vi.mock('../lib/tauri', () => ({
     downloadSileroNativeBundle: vi.fn().mockResolvedValue(undefined),
     downloadTerattsBundle: vi.fn().mockResolvedValue(undefined),
     downloadGigaEdgeBundle: vi.fn().mockResolvedValue(undefined),
-    downloadPiperVoice: vi.fn(),
     getModelStatus: vi.fn().mockResolvedValue({
       assets: [],
       total_bytes: 0,
@@ -77,9 +76,6 @@ vi.mock('../lib/tauri', () => ({
       eventHandlers.bundleDownloadFinished = handler;
       return Promise.resolve(() => {});
     },
-    voiceDownloadStarted: () => Promise.resolve(() => {}),
-    voiceDownloadProgress: () => Promise.resolve(() => {}),
-    voiceDownloadFinished: () => Promise.resolve(() => {}),
   },
 }));
 
@@ -116,7 +112,6 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     preview_dialog_enabled: true,
     hide_to_tray_on_close: false,
     engine: 'silero_native',
-    piper_voice: 'ruslan',
     teratts_voice: 'ru_m5',
     gigaedge_voice: 'voice_2',
     ...overrides,
@@ -125,7 +120,6 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
 
 function availability() {
   return {
-    piper: { available: true, reason: null, reads_latin_natively: false },
     silero: { available: false, reason: null, reads_latin_natively: false },
     silero_native: { available: true, reason: null, reads_latin_natively: false },
     teratts: { available: true, reason: null, reads_latin_natively: true },
@@ -345,7 +339,6 @@ describe('SettingsModal sections', () => {
 
     expect(updateConfig).toHaveBeenCalledTimes(1);
     expect(updateConfig.mock.calls[0][0]).toEqual({
-      piper_voice: 'ruslan',
       teratts_voice: 'ru_m5',
       gigaedge_voice: 'voice_2',
       speaker: 'aidar',

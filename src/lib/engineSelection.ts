@@ -3,8 +3,13 @@
 // here so it can be unit-tested with Vitest in isolation from the Tauri shell.
 
 import { DEFAULT_GIGAEDGE_VOICE } from './gigaedgeVoices';
-import { DEFAULT_PIPER_VOICE } from './piperVoices';
-import type { AvailableEngines, EngineKind, UIConfig, UIConfigPatch } from './tauri';
+import type {
+  AvailableEngines,
+  EngineKind,
+  LegacyEngineId,
+  UIConfig,
+  UIConfigPatch,
+} from './tauri';
 
 export type AvailabilityMap = AvailableEngines;
 
@@ -31,18 +36,15 @@ function coerceSpeakerForEngine(engine: EngineKind, speaker: string): string {
 
 /**
  * Voice id the backend will use for `engine` — mirrors `voice_for_engine` in
- * `src-tauri/src/commands/synthesis.rs`: Piper uses `piper_voice`, both Silero
- * engines use `speaker`, TeraTTS uses `teratts_voice`, GigaEdge uses
- * `gigaedge_voice`. Used as part of the dictionary preview cache key, so a
- * voice change cannot serve stale audio.
+ * `src-tauri/src/commands/synthesis.rs`: both Silero engines use `speaker`,
+ * TeraTTS uses `teratts_voice`, GigaEdge uses `gigaedge_voice`. Used as part of
+ * the dictionary preview cache key, so a voice change cannot serve stale audio.
  */
 export function voiceForEngine(
   engine: EngineKind,
-  config: Pick<UIConfig, 'piper_voice' | 'speaker' | 'teratts_voice' | 'gigaedge_voice'>,
+  config: Pick<UIConfig, 'speaker' | 'teratts_voice' | 'gigaedge_voice'>,
 ): string {
   switch (engine) {
-    case 'piper':
-      return config.piper_voice || DEFAULT_PIPER_VOICE;
     case 'teratts':
       return config.teratts_voice || DEFAULT_TERATTS_VOICE;
     case 'gigaedge':
@@ -55,9 +57,6 @@ export function voiceForEngine(
 
 export interface EngineFormState {
   engine: EngineKind;
-  /** Voice the user picked for Piper. Persisted across engine flips so the
-   *  Settings dialog re-shows it when they switch back. */
-  piperVoice: string;
   /** Voice the user picked for Silero (`config.speaker`). Persisted across
    *  engine flips for the same reason. */
   sileroSpeaker: string;
@@ -75,25 +74,21 @@ export interface EngineFormState {
 /**
  * Build the initial engine form state from a saved [`UIConfig`] and the
  * runtime availability map. If the saved engine is unavailable, falls back
- * to the recommended-available engine (currently Piper) and flags the
- * coercion so the UI can surface a one-shot alert.
+ * to the first available fallback and flags the coercion so the UI can
+ * surface a one-shot alert. A legacy `piper` id is never treated as available.
  */
 export function computeEngineFormState(
-  config: Pick<
-    UIConfig,
-    'engine' | 'piper_voice' | 'speaker' | 'teratts_voice' | 'gigaedge_voice'
-  >,
+  config: Pick<UIConfig, 'speaker' | 'teratts_voice' | 'gigaedge_voice'> & {
+    engine: LegacyEngineId;
+  },
   availability: AvailabilityMap,
 ): EngineFormState {
-  const savedEngine = coerceEngineKind(config.engine);
-  const savedAvailable = availability[savedEngine].available;
-  const engine: EngineKind = savedAvailable
-    ? savedEngine
-    : pickFallbackEngine(availability);
+  const savedEngine = selectableEngine(config.engine);
+  const savedAvailable = savedEngine !== null && availability[savedEngine].available;
+  const engine: EngineKind = savedAvailable ? savedEngine : pickFallbackEngine(availability);
 
   return {
     engine,
-    piperVoice: config.piper_voice || DEFAULT_PIPER_VOICE,
     sileroSpeaker: coerceSpeakerForEngine(engine, config.speaker || DEFAULT_SILERO_SPEAKER),
     terattsVoice: config.teratts_voice || DEFAULT_TERATTS_VOICE,
     gigaEdgeVoice: config.gigaedge_voice || DEFAULT_GIGAEDGE_VOICE,
@@ -101,11 +96,11 @@ export function computeEngineFormState(
   };
 }
 
-/** Map a persisted (possibly stale / unknown) engine string to a known kind. */
-function coerceEngineKind(raw: string): EngineKind {
+/** Map a persisted engine id to a selectable kind; legacy ids have none. */
+function selectableEngine(raw: LegacyEngineId): EngineKind | null {
   return raw === 'silero' || raw === 'silero_native' || raw === 'teratts' || raw === 'gigaedge'
     ? raw
-    : 'piper';
+    : null;
 }
 
 /**
@@ -132,14 +127,15 @@ export function applyEngineChange(
 }
 
 function pickFallbackEngine(availability: AvailabilityMap): EngineKind {
-  // Preference order for the automatic fallback: Piper first (in-process,
-  // always available in practice), then the Silero engines, then the
-  // on-demand bundles.
-  const order: EngineKind[] = ['piper', 'silero', 'silero_native', 'teratts', 'gigaedge'];
+  // Preference order for the automatic fallback: on-demand bundles first,
+  // then the native engine. The Python ttsd engine is appended only in
+  // debug/dev builds, where its sidecar is available.
+  const order: EngineKind[] = ['teratts', 'gigaedge', 'silero_native'];
+  if (import.meta.env.DEV) order.push('silero');
   const found = order.find((e) => availability[e].available);
-  // Nothing available — return Piper so the UI still has a value to render.
-  // The save attempt will fail at the backend and the user gets the error.
-  return found ?? 'piper';
+  // Nothing available — keep the default bundle engine so the form has a
+  // value to render; the first-run prompt offers its download.
+  return found ?? 'teratts';
 }
 
 /**

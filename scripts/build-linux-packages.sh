@@ -8,14 +8,12 @@
 # (.github/workflows/release.yml) inside a stock ubuntu:24.04 container:
 #
 #   1. pnpm install + frontend build (tauri-codegen needs dist/)
-#   2. cargo rustc --lib --crate-type=rlib  (espeak-rs-sys emits espeak-ng-data)
-#   3. copy espeak-ng-data into src-tauri/resources/
-#   4. scripts/fetch-linux-onnxruntime.sh   (pinned libonnxruntime for `ort`)
-#   4b. scripts/fetch-linux-mpv.sh          (pinned player bundle, AppImage
+#   2. scripts/fetch-linux-onnxruntime.sh   (pinned libonnxruntime for `ort`)
+#   2b. scripts/fetch-linux-mpv.sh          (pinned player bundle, AppImage
 #       only — the .deb depends on the system mpv instead, #266)
-#   5. pnpm tauri build --bundles deb, then --bundles appimage with the
+#   3. pnpm tauri build --bundles deb, then --bundles appimage with the
 #      appimage overlay (bundled mpv resource, #265)
-#   6. AppImage only: apply scripts/fix-appimage-wayland.sh in place —
+#   4. AppImage only: apply scripts/fix-appimage-wayland.sh in place —
 #      linuxdeploy-plugin-gtk hardcodes GDK_BACKEND=x11 in the AppRun hook,
 #      which makes the AppImage fail to start on pure-Wayland sessions.
 #
@@ -91,15 +89,6 @@ pnpm install --frozen-lockfile
 
 echo "[frontend] build (tauri-codegen needs dist/ during cargo build)"
 pnpm build
-
-echo "[espeak] rlib build produces vendored espeak-ng-data"
-cargo rustc --release --lib --crate-type=rlib --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
-src=$(ls -d /target/release/build/espeak-rs-sys-*/out/share/espeak-ng-data | head -1)
-# Sanity: the Russian pipeline needs these three at minimum.
-test -f "$src/ru_dict" && test -f "$src/phondata" && test -f "$src/intonations"
-mkdir -p src-tauri/resources/espeak-ng-data
-cp -r "$src/." src-tauri/resources/espeak-ng-data/
-test -f src-tauri/resources/espeak-ng-data/ru_dict
 
 echo "[onnxruntime] pinned libonnxruntime (download only when absent)"
 bash scripts/fetch-linux-onnxruntime.sh --check || bash scripts/fetch-linux-onnxruntime.sh

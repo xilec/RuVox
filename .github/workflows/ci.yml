@@ -34,7 +34,6 @@ jobs:
               - 'silero-native/**'
               - 'teratts/**'
               - 'gigaedge/**'
-              - 'piper-engine/**'
               - 'tts-contract/**'
               - 'tts-engine/**'
               - 'tts-normalize/**'
@@ -69,7 +68,6 @@ jobs:
               - 'silero-native/**'
               - 'teratts/**'
               - 'gigaedge/**'
-              - 'piper-engine/**'
               - 'tts-contract/**'
               - 'tts-normalize/**'
               - 'Cargo.toml'
@@ -77,7 +75,6 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/release.yml'
               - 'scripts/fetch-windows-resources.sh'
-              - 'scripts/msvc-compat.h'
               # Test data is not a build input: the guard compiles the bins
               # (`cargo build --bins`), it never compiles tests, and the
               # golden pipeline fixtures are the most frequently edited
@@ -96,7 +93,6 @@ jobs:
               - 'silero-native/**'
               - 'teratts/**'
               - 'gigaedge/**'
-              - 'piper-engine/**'
               - 'tts-normalize/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -131,10 +127,6 @@ jobs:
       # ancient cmake_minimum_required — pin the compat floor (design D5
       # of windows-installer-and-release).
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
-      # espeak-ng's vendored compat headers call __has_include_next, which MSVC
-      # does not define; /D cannot define function-like macros, so force-include
-      # a shim that defines the probe as 0 (Windows build failure #393).
-      CL: /FI${{ github.workspace }}/scripts/msvc-compat.h
       # This job only proves the crate still compiles and links on MSVC, it
       # does not ship the binary — so it drops the release profile's fat LTO
       # and single codegen unit (Cargo.toml [profile.release]).
@@ -191,12 +183,12 @@ jobs:
       # Single source for the cached apt action and the live-mirror repair
       # step below; keep it in sync with docs/install.md's Ubuntu block.
       APT_PACKAGES: >-
-        build-essential pkg-config libglib2.0-dev cmake clang libclang-dev
+        build-essential pkg-config libglib2.0-dev clang libclang-dev
         libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev
         libayatana-appindicator3-dev libmpv-dev mpv libssl-dev libasound2-dev
         libpulse-dev libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
         libgl-dev libdrm-dev libwayland-dev libxkbcommon-dev wayland-protocols
-        espeak-ng espeak-ng-data curl file git
+        curl file git
     steps:
       - uses: actions/checkout@v5
       - name: Install the system packages from docs/install.md (Ubuntu block)
@@ -231,7 +223,7 @@ jobs:
         with:
           node-version: 20
           cache: pnpm
-      - name: ONNX Runtime dylib (Piper and silero-native, dlopened at run time)
+      - name: ONNX Runtime dylib (native TTS engines, dlopened at run time)
         # The microsoft/onnxruntime release assets are gone (#392); the shared
         # library in the pinned PyPI wheel is the same native binary. The
         # script verifies the wheel sha256 and the extracted ELF.
@@ -290,7 +282,6 @@ jobs:
       - run: cargo test --manifest-path tts-normalize/Cargo.toml
       - run: cargo test --manifest-path teratts/Cargo.toml
       - run: cargo test --manifest-path gigaedge/Cargo.toml
-      - run: cargo test --manifest-path piper-engine/Cargo.toml
 
   typescript:
     name: TypeScript (typecheck + vitest)

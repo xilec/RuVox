@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["src-tauri", "teratts", "tts-contract", "tts-engine", "tts-normalize", "silero-native", "gigaedge", "piper-engine"]
+members = ["src-tauri", "teratts", "tts-contract", "tts-engine", "tts-normalize", "silero-native", "gigaedge"]
 
 # Workspace root on purpose: cargo resolves a git dependency by package name
 # against the repository's workspace members, so the DSH sidecar can depend on
