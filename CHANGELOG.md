@@ -7,6 +7,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Added
+- **Unreadable-character warning in the preview** — when the active engine's
+  text frontend would drop a character (say `|` for TeraTTSv2), the normalized
+  pane shows an error card naming the character, its code point and its source
+  line and column instead of the text, and synthesis is blocked until the text
+  is fixed (regenerating a stored entry stays available: its text cannot be
+  edited there); the card offers «Скопировать промпт ошибки» (dumps the source to
+  `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
+  prefilled upstream issue).
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
   engines through the shared contract for audio and word timings, keeping
   per-word highlighting and the queue's remaining-time estimate (#420).
@@ -66,6 +74,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
+- **GigaEdge reads single quotes as double quotes** — the model alphabet has no
+  `'` and the text stage folds double quotes, so the normalization pipeline now
+  hands GigaEdge `"` in their place (the profile decides: other engines keep
+  the quote). Without it a text with `'цитата'` would be reported unreadable and
+  blocked in the preview.
 - **GigaEdge pins its speed label** — the duration model's per-token `speed`
   prosody label is fixed at `2` instead of following the prediction (the
   previous `3..=4` clamp made ordinary prose read slowly); a voice without the

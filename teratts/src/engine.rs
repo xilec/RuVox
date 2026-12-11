@@ -321,6 +321,21 @@ impl Engine {
         &self.bundle.manifest().voices
     }
 
+    /// The first character the text frontend would drop, if any.
+    ///
+    /// Answers what [`text::first_dropped`] answers: the same NFKD + indexer
+    /// question `text::prepare_with` asks, and whitespace never reported
+    /// (the frontend maps it to a space instead of dropping it).
+    pub fn text_readability(&self, text: &str) -> tts_contract::TextReadability {
+        match text::first_dropped(text, &self.indexer) {
+            Some((character, char_index)) => tts_contract::TextReadability::Unreadable {
+                character,
+                char_index,
+            },
+            None => tts_contract::TextReadability::Readable,
+        }
+    }
+
     /// Model identity for the generation snapshot.
     pub fn model_info(&self) -> ModelInfo {
         let manifest = self.bundle.manifest();

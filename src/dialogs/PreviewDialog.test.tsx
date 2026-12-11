@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../lib/tauri', () => ({
   commands: {
     previewNormalize: vi.fn(),
+    savePreviewSource: vi.fn(),
   },
 }));
 
@@ -14,19 +15,27 @@ vi.mock('@tauri-apps/plugin-opener', () => ({
   openUrl: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: vi.fn(),
+}));
+
 vi.mock('@mantine/notifications', () => ({
   notifications: { show: vi.fn() },
 }));
 
 import { PreviewDialog } from './PreviewDialog';
+import type { UnreadableCharacter } from '../lib/tauri';
 import { commands } from '../lib/tauri';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { notifications } from '@mantine/notifications';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { useLocaleStore } from '../stores/locale';
 
 const previewNormalize = vi.mocked(commands.previewNormalize);
 const openUrlMock = vi.mocked(openUrl);
 const showMock = vi.mocked(notifications.show);
+const savePreviewSourceMock = vi.mocked(commands.savePreviewSource);
+const writeTextMock = vi.mocked(writeText);
 
 const TEXT = 'Вызови getUserData() через API';
 
@@ -53,7 +62,7 @@ describe('PreviewDialog normalization explainer', () => {
   let root: Root;
 
   beforeEach(() => {
-    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст' });
+    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст', unreadable: null });
     openUrlMock.mockReset().mockResolvedValue(undefined);
     showMock.mockReset();
     useLocaleStore.setState({ locale: 'ru' });
@@ -220,7 +229,7 @@ describe('PreviewDialog regeneration mode', () => {
   let root: Root;
 
   beforeEach(() => {
-    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст' });
+    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст', unreadable: null });
     openUrlMock.mockReset().mockResolvedValue(undefined);
     showMock.mockReset();
     useLocaleStore.setState({ locale: 'ru' });
@@ -333,5 +342,260 @@ describe('PreviewDialog regeneration mode', () => {
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('keeps the confirm enabled when the stored text has an unreadable character', async () => {
+    // The entry text cannot be edited here: blocking the only action would
+    // make the entry unregenerable (preview-dialog spec, "Unreadable
+    // character").
+    previewNormalize.mockResolvedValue({
+      normalized: 'фит квалити',
+      unreadable: {
+        character: '|',
+        codepoint: 124,
+        char_index: 12,
+        source_line: 3,
+        source_column: 5,
+        source_snippet: 'фит|квалити',
+        engine: 'teratts',
+      },
+    });
+    renderRegen();
+
+    await vi.waitFor(() => {
+      expect(
+        document.body.querySelector('[data-testid="preview-unreadable"]'),
+      ).toBeTruthy();
+    }, DEBOUNCE_WAIT);
+    expect(confirmButton().disabled).toBe(false);
+    // Nothing is blocked here, so the button is not described by the card.
+    expect(confirmButton().getAttribute('aria-describedby')).toBeNull();
+  });
+});
+
+const UNREADABLE: UnreadableCharacter = {
+  character: '|',
+  codepoint: 124,
+  char_index: 12,
+  source_line: 3,
+  source_column: 5,
+  source_snippet: 'фит|квалити',
+  engine: 'teratts',
+};
+
+describe('PreviewDialog unreadable character', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    previewNormalize
+      .mockReset()
+      .mockResolvedValue({ normalized: 'фит квалити', unreadable: UNREADABLE });
+    savePreviewSourceMock
+      .mockReset()
+      .mockResolvedValue('/tmp/bug-reports/2026-12-11T16-00-00.txt');
+    writeTextMock.mockReset().mockResolvedValue(undefined);
+    openUrlMock.mockReset().mockResolvedValue(undefined);
+    showMock.mockReset();
+    useLocaleStore.setState({ locale: 'ru' });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
+  function screenCard(): Element | null {
+    return document.body.querySelector('[data-testid="preview-unreadable"]');
+  }
+
+  async function renderDialog() {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    // Same debounce convention as the regeneration block: poll instead of
+    // sleeping a fixed 1.1 s, so raising DEBOUNCE_MS cannot silently make
+    // these tests assert on a not-yet-resolved state.
+    await vi.waitFor(() => {
+      expect(screenCard()).toBeTruthy();
+    }, DEBOUNCE_WAIT);
+  }
+
+  function card(): HTMLElement {
+    const el = document.body.querySelector('[data-testid="preview-unreadable"]');
+    expect(el, 'unreadable card rendered').toBeTruthy();
+    return el as HTMLElement;
+  }
+
+  function confirmButton(): HTMLButtonElement {
+    const el = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Синтезировать',
+    );
+    expect(el, 'confirm button rendered').toBeTruthy();
+    return el as HTMLButtonElement;
+  }
+
+  function buttonWithText(label: string): HTMLButtonElement {
+    const el = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === label,
+    );
+    expect(el, `button «${label}» rendered`).toBeTruthy();
+    return el as HTMLButtonElement;
+  }
+
+  it('shows the card instead of the text and disables synthesis', async () => {
+    await renderDialog();
+    card();
+    expect(document.body.textContent).toContain('Символ вне алфавита движка');
+    expect(document.body.textContent).toContain('U+007C');
+    expect(document.body.textContent).toContain('Строка 3, колонка 5');
+    expect(document.body.textContent).toContain('фит|квалити');
+    expect(document.body.textContent).not.toContain('фит квалити');
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it('copies the bug prompt after dumping the source', async () => {
+    await renderDialog();
+    const item = buttonWithText('Скопировать промпт ошибки');
+
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savePreviewSourceMock).toHaveBeenCalledTimes(1);
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    const prompt = String(writeTextMock.mock.calls[0][0]);
+    expect(prompt).toContain('U+007C');
+    expect(prompt).toContain('/tmp/bug-reports/2026-12-11T16-00-00.txt');
+    expect(showMock).toHaveBeenCalled();
+  });
+
+  it('opens the prefilled upstream issue form', async () => {
+    await renderDialog();
+    const item = buttonWithText('Сообщить об ошибке');
+
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+
+    expect(openUrlMock).toHaveBeenCalledTimes(1);
+    const url = String(openUrlMock.mock.calls[0][0]);
+    expect(url.startsWith('https://github.com/xilec/RuVox/issues/new?title=')).toBe(true);
+    expect(url).toContain('U%2B007C');
+  });
+  it('reports a failed dump instead of claiming the prompt was copied', async () => {
+    await renderDialog();
+    savePreviewSourceMock.mockRejectedValueOnce({
+      code: 'report.save_failed',
+      params: ['disk is full'],
+    });
+
+    await act(async () => {
+      buttonWithText('Скопировать промпт ошибки').click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(writeTextMock).not.toHaveBeenCalled();
+    const shown = showMock.mock.calls[0][0] as { message: string };
+    expect(shown.message).toContain('disk is full');
+  });
+
+  it('keeps the saved path when only the clipboard fails', async () => {
+    await renderDialog();
+    writeTextMock.mockRejectedValueOnce(new Error('clipboard is locked'));
+
+    await act(async () => {
+      buttonWithText('Скопировать промпт ошибки').click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const shown = showMock.mock.calls[0][0] as { message: string };
+    expect(shown.message).toContain('/tmp/bug-reports/2026-12-11T16-00-00.txt');
+    expect(shown.message).toContain('clipboard is locked');
+  });
+
+  it('clears the card when a later probe finds the text readable', async () => {
+    await renderDialog();
+    previewNormalize.mockResolvedValue({
+      normalized: 'фит квалити',
+      unreadable: null,
+    });
+
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            engine="piper"
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+
+    // Wait for the second probe to settle: while it is in flight the pane
+    // shows the loader and the button stays disabled by `loading` alone.
+    await vi.waitFor(() => {
+      expect(confirmButton().disabled).toBe(false);
+    }, DEBOUNCE_WAIT);
+    expect(screenCard()).toBeNull();
+  });
+
+  it('announces the card and ties it to the blocked confirmation', async () => {
+    await renderDialog();
+
+    expect(card().getAttribute('role')).toBe('alert');
+    expect(confirmButton().getAttribute('aria-describedby')).toBe(
+      'preview-unreadable',
+    );
+  });
+
+  it('ignores a second click while the report is being prepared', async () => {
+    await renderDialog();
+    let resolveSave: (path: string) => void = () => {};
+    savePreviewSourceMock.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+    const item = buttonWithText('Скопировать промпт ошибки');
+
+    act(() => {
+      item.click();
+    });
+    await vi.waitFor(() => {
+      expect(item.disabled).toBe(true);
+    }, DEBOUNCE_WAIT);
+    act(() => {
+      item.click();
+    });
+    resolveSave('/tmp/bug-reports/2026-12-11T16-00-01.txt');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savePreviewSourceMock).toHaveBeenCalledTimes(1);
+    expect(item.disabled).toBe(false);
   });
 });

@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tts_contract::TextProfile;
+use tts_contract::{TextProfile, TextReadability};
 use tts_engine::{
     CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput, TimedEngine,
     TimedWord,
@@ -38,6 +38,10 @@ impl StreamingEngine for Engine {
 
     fn text_profile(&self) -> &'static TextProfile {
         &crate::profile::PROFILE
+    }
+
+    fn text_readability(&self, text: &str) -> TextReadability {
+        Engine::text_readability(self, text)
     }
 
     fn paragraph_pause(&self) -> Duration {

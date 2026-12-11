@@ -52,6 +52,32 @@ impl Synthesis {
     }
 }
 
+/// The first formatted character the voice alphabet lacks, with its byte in
+/// `formatted`.
+fn first_unreadable(
+    formatted: &crate::format::FormattedText,
+    alphabet: &str,
+) -> Option<(char, usize)> {
+    for (byte, character) in formatted.text().char_indices() {
+        if character.is_whitespace() || crate::text::marked::accepts_text(alphabet, character) {
+            continue;
+        }
+        return Some((character, byte));
+    }
+    None
+}
+
+/// Map a formatted-text byte back to the caller's character and char index.
+fn source_position(
+    text: &str,
+    formatted: &crate::format::FormattedText,
+    byte: usize,
+) -> Option<(char, usize)> {
+    let source_byte = formatted.source_of(byte).min(text.len());
+    let character = text[source_byte..].chars().next()?;
+    Some((character, text[..source_byte].chars().count()))
+}
+
 /// A loaded bundle and the acoustic model over it.
 pub struct Engine {
     pub(crate) bundle: Bundle,
@@ -66,6 +92,27 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// The first character the marked-text stage would drop or reject, if any.
+    ///
+    /// The text stage folds case and rewrites typographic dashes, quotes and
+    /// the ellipsis before the alphabet check, so the probe reads the same
+    /// formatted text and maps the hit back to the caller's character index.
+    /// Whitespace is skipped: separators are normalized to a space before
+    /// encoding and paragraph breaks belong to the chunker.
+    pub fn text_readability(&self, text: &str) -> tts_contract::TextReadability {
+        let formatted = crate::format::format(text);
+        let Some((_, byte)) = first_unreadable(&formatted, &self.alphabet) else {
+            return tts_contract::TextReadability::Readable;
+        };
+        match source_position(text, &formatted, byte) {
+            Some((character, char_index)) => tts_contract::TextReadability::Unreadable {
+                character,
+                char_index,
+            },
+            None => tts_contract::TextReadability::Unknown,
+        }
+    }
+
     /// Load a verified bundle from `dir`.
     pub fn load(dir: &Path) -> Result<Self> {
         Self::load_with(dir, &EngineParams::default())
@@ -442,6 +489,43 @@ mod sentence_mark_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The voice alphabet holds lower-case Cyrillic, so the probe must read
+    /// the text the stage actually sees, not the caller's original casing and
+    /// typographic marks.
+    #[test]
+    fn probe_ignores_the_folding_the_text_stage_does() {
+        let alphabet = "пишетда- \" .";
+        let formatted = format("Пишите — «да»…");
+        assert_eq!(first_unreadable(&formatted, alphabet), None);
+    }
+
+    /// A character the alphabet lacks is reported once, at its own source
+    /// position — indentation and multi-byte Cyrillic before it count as one
+    /// character each.
+    #[test]
+    fn probe_reports_the_source_position_of_the_first_unreadable_character() {
+        let text = "ёж | мир";
+        let formatted = format(text);
+        let (character, byte) = first_unreadable(&formatted, "ёж -мир").expect("pipe is missing");
+        assert_eq!(character, '|');
+        assert_eq!(source_position(text, &formatted, byte), Some(('|', 3)));
+    }
+
+    /// The voice alphabet may name a character the acoustic contract never
+    /// keeps: `^` (the stage's own pauses) and separators outside
+    /// `CONTRACT_SYMBOLS`, which the stage drops or reads as a space.
+    #[test]
+    fn probe_reports_a_character_the_stage_never_keeps() {
+        let text = "раз^два";
+        let formatted = format(text);
+        let (_, byte) = first_unreadable(&formatted, "раз^два").expect("pause is not kept");
+        assert_eq!(source_position(text, &formatted, byte), Some(('^', 3)));
+
+        let text = "кот_пёс";
+        let formatted = format(text);
+        let (_, byte) = first_unreadable(&formatted, "котпёс_").expect("underscore is not kept");
+        assert_eq!(source_position(text, &formatted, byte), Some(('_', 3)));
+    }
 
     #[test]
     fn byte_ranges_become_codepoint_ranges() {

@@ -16,10 +16,12 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { Rnd } from 'react-rnd';
 import classes from './PreviewDialog.module.css';
 import { commands } from '../lib/tauri';
-import type { EntryFormat } from '../lib/tauri';
+import type { EngineKind, EntryFormat, UnreadableCharacter } from '../lib/tauri';
+import { formatBugPrompt, formatCodepoint, issueUrl } from '../lib/previewReport';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { isSingleSourceToken } from '../lib/userDictionary';
@@ -40,6 +42,12 @@ export interface PreviewDialogProps {
    * hidden (preview-dialog spec, "Regeneration preview").
    */
   mode?: 'add' | 'regenerate';
+  /**
+   * The engine the normalizer will probe. Part of the preview request, so a
+   * switch behind the non-modal dialog must re-run it (preview-dialog spec,
+   * "Unreadable character").
+   */
+  engine?: EngineKind;
   /**
    * Format preselected in the selector instead of the auto mode. Imports set
    * it (the routed format — text-import spec); clipboard openings omit it so
@@ -137,6 +145,7 @@ export function PreviewDialog({
   text,
   opened,
   mode = 'add',
+  engine,
   initialFormat,
   onSynthesize,
   onCancel,
@@ -145,6 +154,9 @@ export function PreviewDialog({
   suppressed = false,
 }: PreviewDialogProps) {
   const tt = useT();
+  // Guards the two report buttons: a double click must not write a second
+  // dump or fire two toasts.
+  const [reportBusy, setReportBusy] = useState(false);
   const isRegen = mode === 'regenerate';
   const [editedText, setEditedText] = useState<string>(text);
   // 'auto' is the selector state, not an entry format: the effective format
@@ -156,6 +168,9 @@ export function PreviewDialog({
   const [skipShortTexts, setSkipShortTexts] = useState(false);
   const [playWhenReady, setPlayWhenReady] = useState(true);
   const [normalized, setNormalized] = useState<string>('');
+  // Set when the active engine cannot read the normalized text: the right
+  // pane shows the error card instead.
+  const [unreadable, setUnreadable] = useState<UnreadableCharacter | null>(null);
   const [loading, setLoading] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [syncScroll, setSyncScroll] = useState(false);
@@ -174,6 +189,9 @@ export function PreviewDialog({
 
   const leftPaneRef = useRef<HTMLPreElement>(null);
   const rightPaneRef = useRef<HTMLPreElement>(null);
+  // The last extracted source string — the text `previewNormalize` saw and
+  // the one every position in the report refers to.
+  const sourceRef = useRef('');
   // Guard against sync-scroll ping-pong: setting one pane's scrollTop fires
   // a scroll event on it, which would otherwise re-sync back to the source.
   const syncingRef = useRef(false);
@@ -220,8 +238,12 @@ export function PreviewDialog({
   useEffect(() => {
     if (!opened) return;
     const source = previewTextFor(editedText, effectiveFormat);
+    // The report needs the exact string the positions refer to, which is the
+    // extracted text, not the raw clipboard/edited text.
+    sourceRef.current = source;
     if (!source.trim()) {
       setNormalized('');
+      setUnreadable(null);
       setLoading(false);
       return;
     }
@@ -233,11 +255,16 @@ export function PreviewDialog({
       commands
         .previewNormalize(source)
         .then((result) => {
-          if (!stale) setNormalized(result.normalized);
+          if (!stale) {
+            setNormalized(result.normalized);
+            setUnreadable(result.unreadable ?? null);
+          }
         })
         .catch((err) => {
-          if (!stale)
+          if (!stale) {
             setNormalized(tt('preview.normalize_error', [formatError(err)]));
+            setUnreadable(null);
+          }
         })
         .finally(() => {
           if (!stale) setLoading(false);
@@ -249,8 +276,10 @@ export function PreviewDialog({
     };
     // dictionaryRevision re-runs normalization after user-dictionary changes
     // (quick-add + editor close) — the text itself is unchanged, but entries
-    // now rewrite it differently.
-  }, [opened, editedText, effectiveFormat, tt, dictionaryRevision]);
+    // now rewrite it differently. `engine` is in the deps for the same
+    // reason: the probe follows the active engine, and the dialog is
+    // non-modal, so the settings behind it can switch engines.
+  }, [opened, editedText, effectiveFormat, tt, dictionaryRevision, engine]);
 
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
@@ -272,6 +301,57 @@ export function PreviewDialog({
 
   function handleSynthesize() {
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
+  }
+
+  /** «Скопировать промпт ошибки»: dump the source, copy the prompt. */
+  async function handleCopyReport() {
+    if (!unreadable || reportBusy) return;
+    setReportBusy(true);
+    try {
+      const path = await commands.savePreviewSource(sourceRef.current);
+      const prompt = formatBugPrompt(unreadable, path);
+      try {
+        await writeText(prompt);
+        notifications.show({
+          title: tt('preview.report.title'),
+          message: tt('preview.report.copied', [path]),
+          color: 'green',
+        });
+      } catch (err) {
+        // The dump exists even when the clipboard does not accept it, so say
+        // where it is instead of claiming the report failed.
+        notifications.show({
+          title: tt('errors.title'),
+          message: tt('preview.report.copy_failed', [path, formatError(err)]),
+          color: 'red',
+        });
+      }
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: tt('preview.report.failed', [formatError(err)]),
+        color: 'red',
+      });
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
+  /** «Сообщить об ошибке»: open the prefilled upstream issue form. */
+  async function handleReportIssue() {
+    if (!unreadable || reportBusy) return;
+    setReportBusy(true);
+    try {
+      await openUrl(issueUrl(unreadable));
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: tt('preview.report.open_failed', [formatError(err)]),
+        color: 'red',
+      });
+    } finally {
+      setReportBusy(false);
+    }
   }
 
   function handleEdit() {
@@ -429,6 +509,51 @@ export function PreviewDialog({
                   <div className={classes.loaderPane}>
                     <Loader size="sm" />
                   </div>
+                ) : unreadable ? (
+                  <div
+                    id="preview-unreadable"
+                    role="alert"
+                    className={classes.unreadablePane}
+                    data-testid="preview-unreadable"
+                  >
+                    <Text fw={600} c="red" size="sm">
+                      {tt('preview.unreadable.title')}
+                    </Text>
+                    <Text size="sm">
+                      {tt('preview.unreadable.character', [
+                        unreadable.character,
+                        formatCodepoint(unreadable.codepoint),
+                        unreadable.source_line,
+                        unreadable.source_column,
+                      ])}
+                    </Text>
+                    <Text
+                      size="xs"
+                      ff="monospace"
+                      className={classes.unreadableSnippet}
+                    >
+                      {unreadable.source_snippet}
+                    </Text>
+                    <Group gap="xs" mt="xs">
+                      <Button
+                        size="xs"
+                        variant="light"
+                        color="red"
+                        onClick={handleCopyReport}
+                        disabled={reportBusy}
+                      >
+                        {tt('preview.report.copy')}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="default"
+                        onClick={handleReportIssue}
+                        disabled={reportBusy}
+                      >
+                        {tt('preview.report.issue')}
+                      </Button>
+                    </Group>
+                  </div>
                 ) : (
                   <pre
                     ref={rightPaneRef}
@@ -518,7 +643,17 @@ export function PreviewDialog({
                     {tt('preview.edit')}
                   </Button>
                 )}
-                <Button onClick={handleSynthesize} disabled={loading}>
+                {/* Regeneration cannot edit the text: the card warns, but
+                    blocking the only action would leave the entry
+                    unregenerable (preview-dialog spec, "Unreadable
+                    character"). */}
+                <Button
+                  onClick={handleSynthesize}
+                  disabled={loading || (unreadable !== null && !isRegen)}
+                  aria-describedby={
+                    unreadable && !isRegen ? 'preview-unreadable' : undefined
+                  }
+                >
                   {isRegen ? tt('preview.regenerate') : tt('preview.synthesize')}
                 </Button>
               </Group>

@@ -476,6 +476,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         add_clipboard_entry,
         add_text_entry,
         preview_normalize,
+        save_preview_source,
         preview_pronunciation,
         preview_play,
         preview_stop,

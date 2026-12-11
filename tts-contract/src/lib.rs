@@ -18,7 +18,7 @@ pub mod span;
 
 pub use chunk::split_with_limit;
 pub use profile::{
-    Charset, Chunk, Digits, Limit, Markup, Pauses, ProfileError, Reading, Route, Stress,
-    TextProfile, Units,
+    Charset, Chunk, Digits, Limit, Markup, Pauses, ProfileError, Reading, Route, SingleQuote,
+    Stress, TextProfile, TextReadability, Units,
 };
 pub use span::{Span, SpanKind};

@@ -8,7 +8,7 @@ export default tseslint.config(
   // (e.g. silero-native/export) whose vendored torch .mjs files trip the
   // type-aware parser. target/ is the cargo workspace's build dir at the repo
   // root: it holds generated .ts/.js from cmake and tauri-codegen.
-  { ignores: ['dist/', 'node_modules/', 'src-tauri/', 'silero-native/', 'ttsd/', 'scripts/', 'tmp/', 'target/', '**/.venv/'] },
+  { ignores: ['dist/', 'node_modules/', 'src-tauri/', 'silero-native/', 'ttsd/', 'scripts/', 'tmp/', 'target/', '**/.venv/', '.agents/'] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   reactHooks.configs.flat.recommended,

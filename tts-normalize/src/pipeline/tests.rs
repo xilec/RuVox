@@ -563,6 +563,20 @@ fn native_profile_keeps_prose_latin() {
     assert_eq!(out.text, "Kubernetes нужен кластер");
 }
 
+// ── Single quotes ────────────────────────────────────────────────────────
+
+#[test]
+fn a_profile_without_a_single_quote_reading_gets_the_double_quote() {
+    let mut p = TTSPipeline::new();
+    // The typographic apostrophe is folded to `'` first; the profile then decides
+    // whether the engine sees it at all.
+    let folded = p.process_for_engine("'цитата' и ’ёж’", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(folded.text, "\"цитата\" и \"ёж\"");
+
+    let kept = p.process_for_engine("'цитата'", &profiles::SILERO_PROFILE);
+    assert_eq!(kept.text, "'цитата'");
+}
+
 #[test]
 fn native_profile_keeps_identifiers_and_abbreviations() {
     let mut p = TTSPipeline::new();

@@ -191,6 +191,17 @@ export const en: Record<MessageKey, string> = {
   'preview.synthesize': 'Synthesize',
   'preview.regenerate': 'Regenerate',
   'preview.normalize_error': '(normalization error: {0})',
+  'preview.unreadable.title': 'Character outside the engine alphabet',
+  'preview.unreadable.character':
+    'The engine cannot read "{0}" ({1}). Line {2}, column {3}.',
+  'preview.report.title': 'Bug report',
+  'preview.report.copy': 'Copy the bug prompt',
+  'preview.report.issue': 'Report an issue',
+  'preview.report.copied': 'The prompt is on the clipboard; the source is saved to {0}.',
+  'preview.report.copy_failed':
+    'The source is saved to {0}, but the prompt could not be copied: {1}',
+  'preview.report.failed': 'Could not prepare the report: {0}',
+  'preview.report.open_failed': 'Could not open the report form: {0}',
   'preview.explain.line':
     'Normalization prepares technical text for narration: English identifiers, abbreviations, numbers, URLs and symbols are rewritten so the speech engine can read them aloud in Russian. The left pane is the source text; the right pane is what will be spoken.',
   'preview.explain.help_aria': 'About normalization',
@@ -543,6 +554,7 @@ export const en: Record<MessageKey, string> = {
   'errors.synthesis.failed': 'Speech synthesis error',
   'errors.synthesis.in_progress': 'Entry {0} is already being synthesized',
   'errors.storage.failure': 'Storage error',
+  'errors.report.save_failed': 'Failed to save the report source: {0}',
   'errors.pipeline.panicked': 'Internal text normalization error',
   'errors.engines.probe_panicked': 'Internal error while probing available engines',
   'errors.cache.task_panicked': 'Internal error during cache cleanup',

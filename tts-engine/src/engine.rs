@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tts_contract::TextProfile;
+use tts_contract::{TextProfile, TextReadability};
 
 #[allow(unused_imports)] // `Error` appears in the rustdoc links below
 use crate::error::{Error, Result};
@@ -92,6 +92,18 @@ pub trait StreamingEngine: Send {
 
     /// The text contract this engine advertises to the pipeline.
     fn text_profile(&self) -> &'static TextProfile;
+
+    /// Whether the text frontend can read `text`, and which character it
+    /// would silently drop first.
+    ///
+    /// The answer comes from the engine's own alphabet (the bundle symbol
+    /// table, the indexer, the voice's supported characters); the app never
+    /// keeps a copy of it. The default is [`TextReadability::Unknown`]: an
+    /// engine without a model alphabet (an eSpeak frontend) cannot answer,
+    /// and guessing "readable" would hide a silent drop.
+    fn text_readability(&self, _text: &str) -> TextReadability {
+        TextReadability::Unknown
+    }
 
     /// Silence the engine inserts after a paragraph break, as zero samples.
     ///

@@ -137,6 +137,38 @@ pub fn prepare_text_input(
     }
 }
 
+/// The first character [`prepare_text_input`] would drop, with its zero-based
+/// character index in `text`.
+///
+/// Mirrors the same normalization: per-character lowering (one character may
+/// lower to several), the two dash replacements, and the `symbols[3:]`
+/// keep-set plus `^`. Whitespace is never reported: the keep-set has a space
+/// but no line breaks, yet paragraph breaks belong to the chunker, so a probe
+/// that flagged them would reject every multi-paragraph text.
+pub fn first_dropped(
+    text: &str,
+    symbols_tail: &std::collections::HashSet<char>,
+) -> Option<(char, usize)> {
+    for (index, original) in text.chars().enumerate() {
+        if original.is_whitespace() {
+            continue;
+        }
+        let lowered: String = original.to_lowercase().collect();
+        let dropped = lowered.chars().any(|c| {
+            let c = match c {
+                '—' => '–',
+                '\u{2011}' => '-',
+                other => other,
+            };
+            !c.is_whitespace() && c != '^' && !symbols_tail.contains(&c)
+        });
+        if dropped {
+            return Some((original, index));
+        }
+    }
+    None
+}
+
 /// The model input sequence plus the char each id was emitted from, sos/eos
 /// included. `chars` is aligned 1:1 with `ids` and is the provenance the
 /// timestamp layer uses to align `dur_hat` frames back to text positions.
@@ -215,6 +247,18 @@ mod tests {
         assert_eq!(out.sentence, "привет, !");
         assert_eq!(out.clean_sentence, "привет ");
         assert!(out.has_text);
+    }
+
+    #[test]
+    fn probe_reports_the_first_dropped_character() {
+        let tail = symbols_tail();
+        assert_eq!(first_dropped("Привет, мир\nвторой", &tail), None);
+        // The frontend rewrites the typographic dash, so it does not count
+        // as a dropped character.
+        assert_eq!(first_dropped("раз—два · три‑четыре", &tail), Some(('·', 8)));
+        assert_eq!(first_dropped("раз — два\u{2011}три", &tail), None);
+        assert_eq!(first_dropped("привет | мир", &tail), Some(('|', 7)));
+        assert_eq!(first_dropped("привет 😀", &tail), Some(('😀', 7)));
     }
 
     #[test]

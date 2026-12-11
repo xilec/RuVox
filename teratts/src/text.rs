@@ -188,6 +188,29 @@ pub fn prepare(
     prepare_with(text, accentizer, indexer, language, true)
 }
 
+/// The first character [`prepare_with`] would drop, with its zero-based
+/// character index in `text`.
+///
+/// Mirrors the gate below: the frontend normalizes the whole string to NFKD,
+/// and NFKD decomposes per character, so probing one character at a time asks
+/// the same question. Whitespace is never reported: the frontend maps it to a
+/// space instead of dropping it.
+pub fn first_dropped(text: &str, indexer: &Indexer) -> Option<(char, usize)> {
+    for (index, original) in text.chars().enumerate() {
+        if original.is_whitespace() {
+            continue;
+        }
+        let dropped = original
+            .to_string()
+            .nfkd()
+            .any(|c| !c.is_whitespace() && !indexer.supports(c));
+        if dropped {
+            return Some((original, index));
+        }
+    }
+    None
+}
+
 /// Like [`prepare`], with control over the dictionary accentuation pass.
 ///
 /// The neural pipeline marks the whole segment before chunking, so its chunks
@@ -414,6 +437,18 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let prepared = prepare("кот", &accentizer(tmp.path()), &indexer(), Language::Ru).unwrap();
         assert_eq!(prepared.text, "<ru>кот</ru>");
+    }
+
+    #[test]
+    fn the_probe_reports_what_the_gate_would_drop() {
+        let indexer = indexer();
+
+        // NFKD decomposes `й` into `и` + U+0306, and the table has both.
+        assert_eq!(first_dropped("привет, й", &indexer), None);
+        // Line breaks become a space in the frontend instead of being dropped.
+        assert_eq!(first_dropped("привет\nмир", &indexer), None);
+        assert_eq!(first_dropped("привет 😀", &indexer), Some(('😀', 7)));
+        assert_eq!(first_dropped("привет | мир", &indexer), Some(('|', 7)));
     }
 
     #[test]

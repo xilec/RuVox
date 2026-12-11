@@ -13,7 +13,7 @@
 //! reference contract, and the drift guard below fails if the two diverge.
 
 use tts_contract::{
-    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, Stress, TextProfile, Units,
+    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
 };
 
 /// The text contract the pipeline normalizes for.
@@ -28,6 +28,7 @@ pub static PROFILE: TextProfile = TextProfile {
     units: Units::Expanded,
     stress: Stress::None,
     charset: Charset::ModelAlphabet,
+    single_quote: SingleQuote::Keep,
 };
 
 /// The model's codepoint bound and the pauses between paragraphs and segments

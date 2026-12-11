@@ -149,6 +149,30 @@
   background: var(--mantine-color-default);
 }
 
+.unreadablePane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-red-6);
+  border-left-width: 3px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-red-light);
+  color: var(--mantine-color-red-light-color);
+}
+
+.unreadableSnippet {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-text);
+}
+
 .footer {
   flex: 0 0 auto;
   padding-top: var(--mantine-spacing-md);

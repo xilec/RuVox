@@ -21,7 +21,7 @@ use super::{CharMappingEntry, ModelInfo, ProgressSink, SynthesizeOutput, TtsErro
 use crate::pipeline::Span;
 
 use crate::tts::profiles;
-use tts_contract::TextProfile;
+use tts_contract::{TextProfile, TextReadability};
 
 pub use tts_normalize::EngineKind;
 
@@ -47,6 +47,18 @@ pub trait TtsEngine: Send + Sync {
     /// overrides this method.
     fn text_profile(&self) -> &'static TextProfile {
         profiles::profile_for(self.kind())
+    }
+
+    /// Whether the text frontend of the active engine can read `text`, and
+    /// which character it would silently drop first.
+    ///
+    /// Default: [`TextReadability::Unknown`] — an engine without a model
+    /// alphabet (the eSpeak frontend) cannot answer, and guessing "readable"
+    /// would hide a silent drop. An engine that is not loaded yet answers
+    /// `Unknown` too: the probe never starts a load.
+    async fn text_readability(&self, text: String) -> TextReadability {
+        let _ = text;
+        TextReadability::Unknown
     }
 
     /// Load the model. Idempotent — calling it twice should be a no-op.
@@ -130,3 +142,30 @@ pub trait TtsEngine: Send + Sync {
 
 /// Convenience alias for a shared dynamic-dispatch engine handle.
 pub type SharedEngine = Arc<dyn TtsEngine>;
+
+/// Probe a loaded engine's text frontend off the async reactor.
+///
+/// The probe walks the alphabet table and the engines are not cheap to share
+/// for CPU work, so it runs on a blocking thread under the engine's own mutex —
+/// the same mutex a whole article's synthesis holds. The probe therefore only
+/// *tries* to take it: a long synthesis must not freeze the preview pane, and
+/// `Unknown` (a state the dialog does not warn about) is the honest answer while
+/// is busy.
+pub async fn probe_readability<E, F>(
+    engine: Option<Arc<parking_lot::Mutex<E>>>,
+    probe: F,
+) -> TextReadability
+where
+    E: Send + 'static,
+    F: FnOnce(&E) -> TextReadability + Send + 'static,
+{
+    let Some(engine) = engine else {
+        return TextReadability::Unknown;
+    };
+    tokio::task::spawn_blocking(move || match engine.try_lock() {
+        Some(guard) => probe(&guard),
+        None => TextReadability::Unknown,
+    })
+    .await
+    .unwrap_or(TextReadability::Unknown)
+}

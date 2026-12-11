@@ -31,6 +31,7 @@ use serde_json::json;
 use silero_native::{Error as EngineError, SileroNative};
 use tokio::sync::{Mutex, RwLock};
 use tracing::{info, warn};
+use tts_contract::TextReadability;
 
 use crate::tts::engine::{EngineKind, TtsEngine};
 use crate::tts::map_via_spans;
@@ -282,6 +283,13 @@ impl TtsEngine for SileroNativeEngine {
 
     async fn model_info(&self, _voice: &str) -> Option<ModelInfo> {
         Self::bundle_model_info(&self.bundle_dir)
+    }
+
+    async fn text_readability(&self, text: String) -> TextReadability {
+        let Some(engine) = self.loaded.read().await.clone() else {
+            return TextReadability::Unknown;
+        };
+        tts_engine::StreamingEngine::text_readability(&*engine, &text)
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {
