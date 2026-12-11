@@ -269,8 +269,44 @@ sanitization changes that alter the stored `html_source`.
 - THEN the zoom modal opens (link interception does not affect non-link
   clicks)
 
-### Requirement: Viewer entry header
+### Requirement: Local images in rendered content
 
+In the rendered Markdown and HTML views, when the selected entry has an asset
+mode, the viewer SHALL resolve `<img>` elements whose `src` is a relative local
+path through `read_local_image(entry_id, url)` and replace the rendered `src`
+with the returned `data:` URI. Absolute URLs, protocol-relative URLs, `data:`
+and `blob:` sources SHALL be untouched. Resolved URIs SHALL NOT be written to
+stored text or history. A failed or missing image SHALL keep its original
+`src`; replacing the rendered content or switching entries SHALL restore
+authored `src` values.
+
+#### Scenario: Markdown image renders from entry assets
+
+- GIVEN an entry with an asset manifest containing `maps/map_1914.png`
+- WHEN the rendered view mounts
+- THEN that image's `src` becomes a `data:image/png;base64,` URI and displays
+
+#### Scenario: Remote image is untouched
+
+- GIVEN a rendered image with `src="https://example.com/chart.png"`
+- WHEN the viewer resolves local images
+- THEN the source remains the original HTTPS URL
+
+#### Scenario: Missing image keeps its authored source
+
+- GIVEN a relative image absent from the manifest
+- WHEN the viewer resolves local images
+- THEN its `src` remains the authored relative path
+
+### Requirement: Engine-specific labels keep legacy Piper only for old entries
+Display helpers SHALL map the legacy `piper` id to its historical label for stored entries, but SHALL NOT list Piper among selectable voices or engines.
+
+#### Scenario: old entry label and current selector
+- **GIVEN** an old entry with engine id `piper`
+- **WHEN** its parameters are displayed and the engine selector is rendered
+- **THEN** the entry shows the legacy Piper label while the selector omits Piper
+
+### Requirement: Viewer entry header (Piper retired)
 The viewer SHALL render an entry header above the scrollable reading area, so
 the entry's identity and metadata stay visible while the text scrolls. The
 header SHALL contain, from top to bottom:
@@ -310,7 +346,6 @@ is open, an externally changed note or title SHALL render the new value.
 The metadata row SHALL show the date added as the local-time rendering of the
 naive UTC `created_at` in the app language, a localized status badge, and the
 engine and voice from the `generation` snapshot. The engine and voice labels
-SHALL be engine-specific: Piper voices by their localized names, Silero
 speakers by their speaker name, TeraTTS voices by their stored id, and an
 unknown id by the stored id. An entry without a `generation` snapshot SHALL
 show the explicit placeholders «не озвучено» for the engine and «—» for the
@@ -397,32 +432,3 @@ group and SHALL stay available in every display mode, including a plain source.
 - **THEN** the reading width and scale controls are present in the header and
   the format switch is absent
 
-
-### Requirement: Local images in rendered content
-
-In the rendered Markdown and HTML views, when the selected entry has an asset
-mode, the viewer SHALL resolve `<img>` elements whose `src` is a relative local
-path through `read_local_image(entry_id, url)` and replace the rendered `src`
-with the returned `data:` URI. Absolute URLs, protocol-relative URLs, `data:`
-and `blob:` sources SHALL be untouched. Resolved URIs SHALL NOT be written to
-stored text or history. A failed or missing image SHALL keep its original
-`src`; replacing the rendered content or switching entries SHALL restore
-authored `src` values.
-
-#### Scenario: Markdown image renders from entry assets
-
-- GIVEN an entry with an asset manifest containing `maps/map_1914.png`
-- WHEN the rendered view mounts
-- THEN that image's `src` becomes a `data:image/png;base64,` URI and displays
-
-#### Scenario: Remote image is untouched
-
-- GIVEN a rendered image with `src="https://example.com/chart.png"`
-- WHEN the viewer resolves local images
-- THEN the source remains the original HTTPS URL
-
-#### Scenario: Missing image keeps its authored source
-
-- GIVEN a relative image absent from the manifest
-- WHEN the viewer resolves local images
-- THEN its `src` remains the authored relative path

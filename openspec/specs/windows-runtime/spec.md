@@ -5,40 +5,7 @@
 Defines how the backend adapts to Windows at runtime: startup environment,
 per-OS subprocess cleanup semantics, and which engines and helper
 subprocesses exist on Windows.
-
 ## Requirements
-
-### Requirement: Windows startup environment
-
-On Windows, before any worker threads or TTS engines are initialized, the
-application SHALL point `PIPER_ESPEAKNG_DATA_DIRECTORY` at the bundled
-`espeak-ng-data/` resource directory so that Piper phonemization loads full
-Russian dictionaries. On Linux the equivalent behavior is specified by the
-`linux-runtime` capability: the startup sequence MAY set
-`PIPER_ESPEAKNG_DATA_DIRECTORY` (and `ORT_DYLIB_PATH`) when bundled data ships
-with the package; nix builds keep relying on the wrapper-provided values.
-
-#### Scenario: Windows startup with bundled data
-
-- GIVEN the app runs on Windows and the `espeak-ng-data/` resource exists
-- WHEN the application starts
-- THEN `PIPER_ESPEAKNG_DATA_DIRECTORY` points at the bundled directory
-  before any Piper synthesis is attempted
-
-#### Scenario: Nix build keeps wrapper-provided data directory
-
-- GIVEN the app runs on Linux as a nix build with the wrapper setting
-  `PIPER_ESPEAKNG_DATA_DIRECTORY`
-- WHEN the application starts
-- THEN the wrapper-provided value is preserved and startup does not override it
-
-#### Scenario: Non-Windows startup
-
-- GIVEN the app runs on Linux from a dev checkout without bundled
-  `espeak-ng-data` resources
-- WHEN the application starts
-- THEN the startup code does not set `PIPER_ESPEAKNG_DATA_DIRECTORY`
-
 ### Requirement: Per-OS subprocess cleanup
 
 Orphan mpv reaping based on `/tmp` socket names and `/proc` inspection
@@ -52,16 +19,26 @@ and startup MUST NOT fail due to the absence of that cleanup.
 - WHEN the application starts
 - THEN no orphan-mpv reaping is attempted and startup proceeds normally
 
-### Requirement: Engines and helper subprocesses on Windows
+### Requirement: Windows runtime without Piper environment
+Windows startup SHALL NOT set `PIPER_ESPEAKNG_DATA_DIRECTORY`. The advertised engine set SHALL contain the remaining engines only.
 
-The Windows build SHALL ship Piper and Silero Native as the available TTS
+#### Scenario: Windows startup does not configure Piper
+- **WHEN** the Windows application starts
+- **THEN** no Piper phonemization environment variable is set and no Piper synthesis path is reachable
+
+### Requirement: Windows startup environment (Piper retired)
+The requirement SHALL apply to the remaining selectable engines only; legacy `piper` values are read-only and never selectable.
+
+#### Scenario: no Piper path remains
+- **WHEN** this capability is used after Piper removal
+- **THEN** only the remaining engines are selectable and legacy `piper` values are read-only
+
+### Requirement: Engines and helper subprocesses on Windows (Piper retired)
 engines. The ttsd (Python/`uv`) subprocess SHALL NOT be required or
 bundled on Windows, and no Windows code path SHALL assume `uv` is
 installed.
 
-#### Scenario: Engine set on Windows
+#### Scenario: no Piper path remains
+- **WHEN** this capability is used after Piper removal
+- **THEN** only the remaining engines are selectable and legacy `piper` values are read-only
 
-- GIVEN the app runs on a fresh Windows installation without `uv`
-- WHEN the application starts and TTS is used
-- THEN Piper and Silero Native work, and no attempt to spawn `uv` blocks
-  or breaks startup

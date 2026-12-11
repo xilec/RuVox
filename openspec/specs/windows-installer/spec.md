@@ -5,9 +5,7 @@
 Defines the Windows distribution artifact: an NSIS installer for Windows
 10 22H2+ / 11 (x86_64) that delivers WebView2 when missing and carries
 all runtime resources the app needs.
-
 ## Requirements
-
 ### Requirement: NSIS installer for supported Windows versions
 
 The project SHALL produce a single NSIS (`.exe`) installer targeting
@@ -39,34 +37,6 @@ that already have WebView2 the installer SHALL NOT reinstall it.
 - GIVEN a Windows machine that already has the WebView2 runtime
 - WHEN the installer runs
 - THEN setup completes without reinstalling WebView2
-
-### Requirement: Bundled runtime resources
-
-The installed app directory SHALL contain: `mpv/` (mpv.exe, its DLLs, and
-the mpv LICENSE file), `onnxruntime.dll` next to the app executable, and
-`espeak-ng-data/`. Third-party binaries SHALL be downloaded at build time
-from pinned URLs with sha256 verification. The ttsd Python sidecar SHALL
-NOT be included.
-
-#### Scenario: Playback without preinstalled mpv
-
-- GIVEN a Windows machine without mpv in PATH
-- WHEN the user plays a synthesized entry
-- THEN the bundled mpv plays the audio
-
-#### Scenario: Piper Russian phonemization
-
-- GIVEN a fresh install on Windows
-- WHEN the user synthesizes Russian text with a Piper voice
-- THEN phonemization uses the bundled espeak-ng-data (correct Russian
-  stress)
-
-#### Scenario: No ttsd in the installation
-
-- GIVEN an installed RuVox on Windows
-- WHEN the installation directory is inspected
-- THEN no Python/`uv`/ttsd components are present, and the Silero (ttsd)
-  engine reports unavailable with a Russian reason
 
 ### Requirement: Uninstall data cleanup
 
@@ -114,3 +84,31 @@ locks `mpv\mpv.exe`, failing the install (#211).
   dir
 - WHEN the installer runs
 - THEN that process is still running afterwards
+
+### Requirement: Installer without Piper phonemization resources
+The NSIS installer SHALL NOT bundle `espeak-ng-data` for Piper. Uninstall cleanup SHALL NOT reference Piper-only resources.
+
+#### Scenario: installer omits Piper resources
+- **WHEN** the installer packages the application
+- **THEN** no Piper phonemization directory is written and the remaining TTS resources are present
+
+### Requirement: Bundled runtime resources (Piper retired)
+The installed app directory SHALL contain: `mpv/` (mpv.exe, its DLLs, and
+the mpv LICENSE file), `onnxruntime.dll` next to the app executable, and
+`espeak-ng-data/`. Third-party binaries SHALL be downloaded at build time
+from pinned URLs with sha256 verification. The ttsd Python sidecar SHALL
+NOT be included.
+
+#### Scenario: Playback without preinstalled mpv
+
+- GIVEN a Windows machine without mpv in PATH
+- WHEN the user plays a synthesized entry
+- THEN the bundled mpv plays the audio
+
+#### Scenario: No ttsd in the installation
+
+- GIVEN an installed RuVox on Windows
+- WHEN the installation directory is inspected
+- THEN no Python/`uv`/ttsd components are present, and the Silero (ttsd)
+  engine reports unavailable with a Russian reason
+

@@ -241,75 +241,6 @@ form in the list.
 - THEN the tooltip states that listed forms share the pronunciation and that
   an unlisted inflection is left alone
 
-### Requirement: Storage format and location
-
-The dictionary SHALL persist as a single TOML file in the configuration
-root (alongside `config.json`), with a `version = 2` field and an array of
-named collections under `[[dictionaries]]`, each carrying a `name`, a `scope`
-(`global` or an engine id), and an `entries` table keyed by the source word
-with the case the user typed. An entry with no listed forms SHALL be written
-as a `from = "to"` pair; an entry with forms SHALL be written as a table value
-with `to` and `forms` (an inline table `from = { to = "...", forms = [...] }`
-when hand-written; the exporter may write the equivalent nested
-`[dictionaries.entries.<word>]` table). An empty engine collection SHALL NOT
-be written; the global collection SHALL always exist. A version 1 file (or a
-file without `version` that has `[entries]`) SHALL load as one global
-collection named `Global`, losslessly, and saving SHALL write version 2. A
-missing file SHALL mean one empty global collection. A corrupted file SHALL be
-renamed to a `.bak` backup (the `config.json` recovery pattern) and replaced
-by an empty global collection, with a warning in the log. A file with a newer
-format version SHALL load as empty without a backup. Writes SHALL be atomic
-(temp file + rename). The file is the source of truth at startup; changes made
-while the app runs take effect only through the dictionary commands.
-
-#### Scenario: First launch
-
-- GIVEN no dictionary file exists
-- WHEN the app starts
-- THEN the global collection is empty and no error is surfaced
-
-#### Scenario: Version 1 file migrates
-
-- GIVEN a version 1 file with `nginx = "энджинкс"` under `[entries]`
-- WHEN the app starts
-- THEN the entry is in the global collection and behaves as before
-- WHEN the dictionary is saved
-- THEN the file is version 2 with one global collection
-
-#### Scenario: Version 2 round-trips
-
-- GIVEN a global collection and a Piper collection
-- WHEN the file is saved and loaded again
-- THEN both collections and their entries are identical
-
-#### Scenario: Empty engine collection is omitted
-
-- GIVEN the Piper collection has no entries
-- WHEN the dictionary is saved
-- THEN the file contains no Piper collection
-
-#### Scenario: Hand-edited entry is picked up
-
-- GIVEN the app is stopped and the user adds `nginx = "энджинкс"` under the
-  global collection
-- WHEN the app starts
-- THEN the entry is active in normalization
-
-#### Scenario: Hand-edited form entry is picked up
-
-- GIVEN the app is stopped and the user adds
-  `"замок" = { to = "зам+ок", forms = ["замка", "замке"] }`
-  under the global collection
-- WHEN the app starts
-- THEN the primary word and both forms are active in normalization
-
-#### Scenario: Corrupted file recovers to empty
-
-- GIVEN the dictionary file contains invalid TOML
-- WHEN the app starts
-- THEN the file is moved to a backup, the global collection starts empty, and
-  a warning is logged
-
 ### Requirement: Import and export
 
 Export SHALL write the selected collection as a valid dictionary TOML file to
@@ -390,42 +321,6 @@ profile.
 - WHEN a global entry shadows a built-in word
 - THEN the entry is not marked as overriding a built-in
 
-### Requirement: Scoped dictionary collections
-
-The dictionary SHALL consist of named collections, each bound to the global
-scope or to exactly one engine. An entry SHALL belong to exactly one
-collection. The global collection SHALL apply to every engine; an engine
-collection SHALL apply only when that engine is active. On the same primary
-`from`, an engine-bound entry SHALL win over a global entry. The user
-dictionary SHALL win over every built-in table under every profile.
-
-#### Scenario: Global entry applies to every engine
-
-- GIVEN the global collection contains `nginx → энджинкс`
-- WHEN any engine normalizes "nginx"
-- THEN the replacement is "энджинкс"
-
-#### Scenario: Engine entry applies only to its engine
-
-- GIVEN the TeraTTSv2 collection contains `nginx → engine-x`
-- WHEN TeraTTSv2 normalizes "nginx"
-- THEN the replacement is "engine-x"
-- WHEN Piper normalizes "nginx"
-- THEN the global entry, if any, applies instead
-
-#### Scenario: Engine entry wins on the same source word
-
-- GIVEN the global collection has `docker → докер` and the Piper collection
-  has `docker → докка`
-- WHEN Piper normalizes "docker"
-- THEN the replacement is "докка"
-
-#### Scenario: User dictionary still applies under a native route
-
-- GIVEN a global entry `Kubernetes → кубернетес`
-- WHEN a profile with native Latin prose normalizes "Kubernetes"
-- THEN the replacement is "кубернетес"
-
 ### Requirement: Profile-gated built-in tables
 
 Built-in pronunciation tables SHALL run only for fragments the active profile
@@ -457,20 +352,6 @@ is not marked as overridden.
 - WHEN a global entry shadows a built-in word
 - THEN the editor does not mark it as overriding a built-in table
 
-### Requirement: Scope selection in the editor
-
-The dictionary editor SHALL expose a scope selector with the global scope and
-each installed engine. The entry list, add/edit form, import and export SHALL
-operate on the selected collection. The editor SHALL explain that the global
-collection applies everywhere and an engine collection only to that engine,
-and that engine entries win on the same source word.
-
-#### Scenario: Switching scope shows that collection
-
-- GIVEN the global collection has one entry and the Piper collection is empty
-- WHEN the user selects the Piper scope
-- THEN the list is empty and saving adds the entry to the Piper collection
-
 ### Requirement: Unknown dictionary scopes are preserved
 
 A version 2 collection whose `scope` is not recognized by this build SHALL be
@@ -487,8 +368,192 @@ both until the newer build rewrites it.
 - THEN the file still contains the `future_engine` collection with its
   original entries
 
-### Requirement: Editor pronunciation preview
+### Requirement: Viewer quick-add
 
+The viewer context menu SHALL offer «В словарь» when the selection inside the
+viewer is exactly one valid source token as defined by "Dictionary entry
+semantics", in every display mode (plain, Markdown, HTML). The item SHALL NOT
+appear for a multi-word selection, an invalid token, or no selection; those
+selections keep the menu's copy-only contract and the menu SHALL still open
+when a copy action applies. The item's placement relative to the copy items
+SHALL follow "Viewer context menu" in the viewer-copy-actions spec.
+
+Choosing the item SHALL open the existing dictionary editor prefilled with the
+selected word as the add form's source word and the global scope selected,
+with the scope selector and the immediate-save path unchanged; saving SHALL
+persist the entry to the selected collection exactly like the preview
+quick-add. Opening and closing the editor SHALL NOT pause, stop or otherwise
+interrupt playback.
+
+Closing the editor SHALL NOT offer to re-synthesize the entry and SHALL NOT
+issue a regeneration command, whether or not the session wrote to the
+dictionary. Re-synthesizing a recording after a dictionary change stays
+available only through the entry's context menu («Перегенерировать аудио»),
+which keeps its own preview and confirmation semantics; the automatic offer
+after the editor closes SHALL NOT exist.
+
+#### Scenario: Single word in plain mode
+
+- GIVEN the viewer shows a plain-text entry and the user selected the single
+  word "getUserData"
+- WHEN the user right-clicks the selection
+- THEN the menu shows «В словарь»
+
+#### Scenario: Single word in Markdown and HTML modes
+
+- GIVEN the viewer renders a Markdown or an HTML entry
+- WHEN the user right-clicks a selected single word
+- THEN the menu shows «В словарь»
+
+#### Scenario: Hyphenated token
+
+- GIVEN the viewer shows a plain-text entry and the user selected "UTF-8"
+- WHEN the user right-clicks the selection
+- THEN the menu shows «В словарь»
+
+#### Scenario: Multi-word selection
+
+- GIVEN the user selected several words inside the viewer
+- WHEN the user right-clicks the selection
+- THEN the menu offers only «Копировать» and no «В словарь» item
+
+#### Scenario: Mixed-script token
+
+- GIVEN the viewer shows a plain-text entry and the user selected "IPзамок"
+- WHEN the user right-clicks the selection
+- THEN the menu offers only «Копировать» and no «В словарь» item
+
+#### Scenario: Invalid token selection
+
+- GIVEN the user selected a fragment that is not one valid source token
+  (punctuation other than an internal hyphen, a multi-word run, or a
+  digit-only token)
+- WHEN the user right-clicks the selection
+- THEN the menu offers only «Копировать»
+
+#### Scenario: Editor is prefilled
+
+- GIVEN the user chose «В словарь» for the selected word "getUserData"
+- WHEN the editor opens
+- THEN the add form's source word is "getUserData", the spoken form is empty,
+  and the scope selector shows the global scope
+
+#### Scenario: Saving persists the entry
+
+- GIVEN the editor opened from the viewer is prefilled with "getUserData"
+- WHEN the user enters the spoken form and saves
+- THEN the entry is persisted to the selected collection exactly like a
+  preview quick-add entry
+
+#### Scenario: Closing after a save offers nothing
+
+- GIVEN the editor was opened from the viewer quick-add and the user saved at
+  least one entry
+- WHEN the user closes the editor
+- THEN no regeneration offer appears and no regeneration command is issued
+
+#### Scenario: Playback survives the editor
+
+- GIVEN an entry is playing
+- WHEN the user opens the dictionary editor from the viewer and closes it
+- THEN playback continues uninterrupted
+
+### Requirement: Dictionary scopes exclude Piper
+The editor SHALL offer only the global scope and scopes for the remaining engines. A `piper` scope already present in a dictionary file SHALL be preserved but SHALL NOT be offered for new entries.
+
+#### Scenario: legacy Piper scope is hidden
+- **GIVEN** a dictionary file containing a `piper` scope
+- **WHEN** the user opens the dictionary editor
+- **THEN** the scope selector omits Piper and saving does not delete the stored legacy scope
+
+### Requirement: Storage format and location (Piper retired)
+The dictionary SHALL persist as a single TOML file in the configuration
+root (alongside `config.json`), with a `version = 2` field and an array of
+named collections under `[[dictionaries]]`, each carrying a `name`, a `scope`
+(`global` or an engine id), and an `entries` table keyed by the source word
+with the case the user typed. An entry with no listed forms SHALL be written
+as a `from = "to"` pair; an entry with forms SHALL be written as a table value
+with `to` and `forms` (an inline table `from = { to = "...", forms = [...] }`
+when hand-written; the exporter may write the equivalent nested
+`[dictionaries.entries.<word>]` table). An empty engine collection SHALL NOT
+be written; the global collection SHALL always exist. A version 1 file (or a
+file without `version` that has `[entries]`) SHALL load as one global
+collection named `Global`, losslessly, and saving SHALL write version 2. A
+missing file SHALL mean one empty global collection. A corrupted file SHALL be
+renamed to a `.bak` backup (the `config.json` recovery pattern) and replaced
+by an empty global collection, with a warning in the log. A file with a newer
+format version SHALL load as empty without a backup. Writes SHALL be atomic
+(temp file + rename). The file is the source of truth at startup; changes made
+while the app runs take effect only through the dictionary commands.
+
+#### Scenario: First launch
+
+- GIVEN no dictionary file exists
+- WHEN the app starts
+- THEN the global collection is empty and no error is surfaced
+
+#### Scenario: Version 1 file migrates
+
+- GIVEN a version 1 file with `nginx = "энджинкс"` under `[entries]`
+- WHEN the app starts
+- THEN the entry is in the global collection and behaves as before
+- WHEN the dictionary is saved
+- THEN the file is version 2 with one global collection
+
+#### Scenario: Hand-edited entry is picked up
+
+- GIVEN the app is stopped and the user adds `nginx = "энджинкс"` under the
+  global collection
+- WHEN the app starts
+- THEN the entry is active in normalization
+
+#### Scenario: Hand-edited form entry is picked up
+
+- GIVEN the app is stopped and the user adds
+  `"замок" = { to = "зам+ок", forms = ["замка", "замке"] }`
+  under the global collection
+- WHEN the app starts
+- THEN the primary word and both forms are active in normalization
+
+#### Scenario: Corrupted file recovers to empty
+
+- GIVEN the dictionary file contains invalid TOML
+- WHEN the app starts
+- THEN the file is moved to a backup, the global collection starts empty, and
+  a warning is logged
+
+### Requirement: Scoped dictionary collections (Piper retired)
+The dictionary SHALL consist of named collections, each bound to the global
+scope or to exactly one engine. An entry SHALL belong to exactly one
+collection. The global collection SHALL apply to every engine; an engine
+collection SHALL apply only when that engine is active. On the same primary
+`from`, an engine-bound entry SHALL win over a global entry. The user
+dictionary SHALL win over every built-in table under every profile.
+
+#### Scenario: Global entry applies to every engine
+
+- GIVEN the global collection contains `nginx → энджинкс`
+- WHEN any engine normalizes "nginx"
+- THEN the replacement is "энджинкс"
+
+#### Scenario: User dictionary still applies under a native route
+
+- GIVEN a global entry `Kubernetes → кубернетес`
+- WHEN a profile with native Latin prose normalizes "Kubernetes"
+- THEN the replacement is "кубернетес"
+
+### Requirement: Scope selection in the editor (Piper retired)
+The dictionary editor SHALL expose a scope selector with the global scope and
+each installed engine. The entry list, add/edit form, import and export SHALL
+operate on the selected collection. The editor SHALL explain that the global
+collection applies everywhere and an engine collection only to that engine,
+and that engine entries win on the same source word.
+
+#### Scenario: no Piper path remains
+- **WHEN** this capability is used after Piper removal
+- **THEN** only the remaining engines are selectable and legacy `piper` values are read-only
+
+### Requirement: Editor pronunciation preview (Piper retired)
 The add and edit forms SHALL render a play control at the right edge of both
 the «Слово» and the «Как произносить» fields, next to the existing help icon.
 The control SHALL be disabled while its field is empty or invalid: «Слово»
@@ -508,7 +573,6 @@ otherwise — the same decision the pipeline makes when it inserts the entry's
 A preview SHALL use the active engine only: it SHALL NOT switch engines, load a
 second model, or change any setting. When the selected scope belongs to an
 engine other than the active one, the form SHALL state which engine is speaking
-(«Прослушивание — движком «Piper»…»). The global scope SHALL never raise the
 hint.
 
 A preview SHALL NOT create or modify an entry, timestamps, queue state,
@@ -640,18 +704,6 @@ SHALL be discarded and SHALL NOT leave a clip playing.
 - THEN one short inline message appears inside the form and the entered values
   are unchanged
 
-#### Scenario: Foreign scope names the speaking engine
-
-- GIVEN the TeraTTS scope is selected and the active engine is Piper
-- WHEN the add form renders
-- THEN the form states that the preview plays with the Piper engine
-
-#### Scenario: Active scope shows no engine hint
-
-- GIVEN the Piper scope is selected and the active engine is Piper
-- WHEN the add form renders
-- THEN no engine hint is shown
-
 #### Scenario: Closing the editor stops the preview
 
 - GIVEN a preview is playing in the add form
@@ -665,94 +717,4 @@ SHALL be discarded and SHALL NOT leave a clip playing.
 - WHEN the user closes the editor before the command returns
 - THEN the response is discarded: no audio starts and no preview state is
   restored
-
-### Requirement: Viewer quick-add
-
-The viewer context menu SHALL offer «В словарь» when the selection inside the
-viewer is exactly one valid source token as defined by "Dictionary entry
-semantics", in every display mode (plain, Markdown, HTML). The item SHALL NOT
-appear for a multi-word selection, an invalid token, or no selection; those
-selections keep the menu's copy-only contract and the menu SHALL still open
-when a copy action applies. The item's placement relative to the copy items
-SHALL follow "Viewer context menu" in the viewer-copy-actions spec.
-
-Choosing the item SHALL open the existing dictionary editor prefilled with the
-selected word as the add form's source word and the global scope selected,
-with the scope selector and the immediate-save path unchanged; saving SHALL
-persist the entry to the selected collection exactly like the preview
-quick-add. Opening and closing the editor SHALL NOT pause, stop or otherwise
-interrupt playback.
-
-Closing the editor SHALL NOT offer to re-synthesize the entry and SHALL NOT
-issue a regeneration command, whether or not the session wrote to the
-dictionary. Re-synthesizing a recording after a dictionary change stays
-available only through the entry's context menu («Перегенерировать аудио»),
-which keeps its own preview and confirmation semantics; the automatic offer
-after the editor closes SHALL NOT exist.
-
-#### Scenario: Single word in plain mode
-
-- GIVEN the viewer shows a plain-text entry and the user selected the single
-  word "getUserData"
-- WHEN the user right-clicks the selection
-- THEN the menu shows «В словарь»
-
-#### Scenario: Single word in Markdown and HTML modes
-
-- GIVEN the viewer renders a Markdown or an HTML entry
-- WHEN the user right-clicks a selected single word
-- THEN the menu shows «В словарь»
-
-#### Scenario: Hyphenated token
-
-- GIVEN the viewer shows a plain-text entry and the user selected "UTF-8"
-- WHEN the user right-clicks the selection
-- THEN the menu shows «В словарь»
-
-#### Scenario: Multi-word selection
-
-- GIVEN the user selected several words inside the viewer
-- WHEN the user right-clicks the selection
-- THEN the menu offers only «Копировать» and no «В словарь» item
-
-#### Scenario: Mixed-script token
-
-- GIVEN the viewer shows a plain-text entry and the user selected "IPзамок"
-- WHEN the user right-clicks the selection
-- THEN the menu offers only «Копировать» and no «В словарь» item
-
-#### Scenario: Invalid token selection
-
-- GIVEN the user selected a fragment that is not one valid source token
-  (punctuation other than an internal hyphen, a multi-word run, or a
-  digit-only token)
-- WHEN the user right-clicks the selection
-- THEN the menu offers only «Копировать»
-
-#### Scenario: Editor is prefilled
-
-- GIVEN the user chose «В словарь» for the selected word "getUserData"
-- WHEN the editor opens
-- THEN the add form's source word is "getUserData", the spoken form is empty,
-  and the scope selector shows the global scope
-
-#### Scenario: Saving persists the entry
-
-- GIVEN the editor opened from the viewer is prefilled with "getUserData"
-- WHEN the user enters the spoken form and saves
-- THEN the entry is persisted to the selected collection exactly like a
-  preview quick-add entry
-
-#### Scenario: Closing after a save offers nothing
-
-- GIVEN the editor was opened from the viewer quick-add and the user saved at
-  least one entry
-- WHEN the user closes the editor
-- THEN no regeneration offer appears and no regeneration command is issued
-
-#### Scenario: Playback survives the editor
-
-- GIVEN an entry is playing
-- WHEN the user opens the dictionary editor from the viewer and closes it
-- THEN playback continues uninterrupted
 

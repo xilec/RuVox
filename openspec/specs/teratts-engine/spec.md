@@ -307,36 +307,6 @@ their audio and still return the cancellation error.
 - THEN synthesis stops with a cancellation error, chunks that had not been
   dispatched are not synthesized, and no output WAV is written
 
-### Requirement: Synthesis output contract and model identity
-
-`TtsEngine::synthesize` SHALL write a mono 44 100 Hz PCM16 WAV to `out_wav`
-and return `duration_sec` equal to the actual audio duration. The shared
-`sample_rate` config value SHALL be ignored by the engine, as Piper already
-ignores it; the Opus encoder resamples 44.1 → 48 kHz on its existing off-list
-path. `model_info` SHALL return the manifest `model_id` with the
-`bundle_version` and the sha256 of `manifest.json` (a small file, safe to hash
-at load time).
-
-#### Scenario: WAV properties match the model
-
-- GIVEN a successful synthesis
-- WHEN the output file is inspected
-- THEN it is mono, PCM16, 44 100 Hz, and its duration equals the returned
-  `duration_sec` within one sample
-
-#### Scenario: The configured sample rate does not change the file
-
-- GIVEN `sample_rate: 24000` in the config
-- WHEN TeraTTS synthesizes
-- THEN the WAV is still 44 100 Hz
-
-#### Scenario: Model identity is reported
-
-- GIVEN a loaded bundle with `model_id: "terattsv2-distilled"` and
-  `bundle_version: 1`
-- WHEN `model_info` is queried
-- THEN the name contains both values and the sha256 is the manifest's
-
 ### Requirement: Approximate word timestamps
 
 The engine SHALL return word timestamps with exact sentence boundaries and
@@ -719,4 +689,39 @@ are emitted. Validation order and cancellation checks SHALL match the
 - WHEN the timed call runs to completion
 - THEN progress is reported once per finished chunk with `total == N`,
   starting at `(0, N)` and ending at `(N, N)`
+
+### Requirement: Model rate is authoritative without Piper comparison
+The TeraTTSv2 adapter SHALL take its sample rate from the bundle manifest. Its requirements SHALL NOT refer to Piper as a comparison engine.
+
+#### Scenario: manifest rate is used
+- **WHEN** TeraTTSv2 loads a bundle with a declared sample rate
+- **THEN** that rate is used without consulting a Piper profile or configuration field
+
+### Requirement: Synthesis output contract and model identity (Piper retired)
+`TtsEngine::synthesize` SHALL write a mono 44 100 Hz PCM16 WAV to `out_wav`
+and return `duration_sec` equal to the actual audio duration. The shared
+ignores it; the Opus encoder resamples 44.1 → 48 kHz on its existing off-list
+path. `model_info` SHALL return the manifest `model_id` with the
+`bundle_version` and the sha256 of `manifest.json` (a small file, safe to hash
+at load time).
+
+#### Scenario: WAV properties match the model
+
+- GIVEN a successful synthesis
+- WHEN the output file is inspected
+- THEN it is mono, PCM16, 44 100 Hz, and its duration equals the returned
+  `duration_sec` within one sample
+
+#### Scenario: The configured sample rate does not change the file
+
+- GIVEN `sample_rate: 24000` in the config
+- WHEN TeraTTS synthesizes
+- THEN the WAV is still 44 100 Hz
+
+#### Scenario: Model identity is reported
+
+- GIVEN a loaded bundle with `model_id: "terattsv2-distilled"` and
+  `bundle_version: 1`
+- WHEN `model_info` is queried
+- THEN the name contains both values and the sha256 is the manifest's
 
