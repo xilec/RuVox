@@ -107,11 +107,11 @@ jobs:
   # wayland repack below, because the repack rewrites the file and would
   # invalidate a build-time signature.
   linux-packages:
-    # Pinned to 24.04: `ubuntu-latest` now resolves to the 26.04 image, whose
-    # archive served the package index but returned 404 for the `amd64v3`
-    # packages (incident 2026-12-11), so cache-apt-pkgs left a partial install
-    # and the build died on gobject-2.0. 24.04 is also the oldest runtime the
-    # app supports, so the .deb is linked against a compatible glibc.
+    # Pinned to 24.04 — the oldest runtime the app supports — so the .deb is
+    # linked against a glibc it still targets. The apt repair step below keeps
+    # the install complete on any image (incident 2026-12-11: the runner
+    # indexes were stale, every mirror 404'd the listed versions, and
+    # cache-apt-pkgs swallowed the error, so the build died on glib-2.0).
     runs-on: ubuntu-24.04
     # Warm cargo cache ~12-15 min (two-stage build + bundling); cold apt+cargo
     # caches can push past 30 min (apt throttling note in ci.yml applies).
@@ -138,6 +138,19 @@ jobs:
         with:
           packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libmpv-dev pkg-config build-essential patchelf file squashfs-tools
           version: 1
+
+      # The runner images ship apt indexes that point at package versions the
+      # archive has since replaced, so the install above 404s on every mirror
+      # and cache-apt-pkgs swallows the error, leaving a half-installed set
+      # (incident 2026-12-11: the build then dies on glib-2.0). Refresh the
+      # index and complete the install before the build.
+      - name: Repair the apt install with a fresh index
+        run: |
+          sudo apt-get update -o Acquire::Retries=5
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev \
+            libayatana-appindicator3-dev libmpv-dev pkg-config \
+            build-essential patchelf file squashfs-tools
 
       - uses: dtolnay/rust-toolchain@stable
 
