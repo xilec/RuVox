@@ -1297,6 +1297,9 @@ impl TTSPipeline {
     /// The predicate is narrow on purpose — six or more ASCII hex characters
     /// with at least one digit and one letter — so a version (`3d`), a short
     /// code (`p95`) and an all-digit number keep their existing readings. A
+    /// hex-shaped token that is not a hash (`cafe01`) still reads per
+    /// character: it is a code token, not a word, and spelling it out beats
+    /// guessing a word reading.
     /// matched token reads character by character: digits as numerals, letters
     /// by name, joined with single spaces.
     fn hex_hash_reading(&self, token: &str, expand_digits: bool) -> Option<String> {

@@ -274,7 +274,8 @@ fn corpus_distribution_is_balanced() {
     // (category, minimum total cases, minimum locked cases). Flipping a locked
     // case to target is exactly how a drift guard gets narrowed, and deleting a
     // file is how a category disappears; both must fail here.
-    let expected: [(&str, usize, usize); 5] = [
+    let expected: [(&str, usize, usize); 6] = [
+        ("audit_readings", 26, 26),
         ("cardinals", 70, 20),
         ("dates", 60, 13),
         ("money_codes", 35, 3),

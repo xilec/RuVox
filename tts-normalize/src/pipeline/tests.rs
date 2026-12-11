@@ -949,6 +949,7 @@ fn audit_readings_are_spoken_in_prose() {
         ),
         ("путь a//b", "путь эй слэш слэш би"),
         ("scrollWidth = clientWidth", "скролл видс равно клиент видс"),
+        ("a=b", "эй равно би"),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -967,6 +968,9 @@ fn hex_hashes_read_character_by_character() {
     let cases = [
         ("50c6792", "пять ноль си шесть семь девять два"),
         ("7ec8812", "семь и си восемь восемь один два"),
+        // A hex-shaped code token that is not a hash still reads per
+        // character: it is an identifier, not a word.
+        ("cafe01", "си эй эф и ноль один"),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -2113,5 +2117,24 @@ fn a_number_glued_to_a_hyphenated_word_is_not_an_identifier() {
             .all(|span| span.kind != SpanKind::CodeIdentifier),
         "a spelled number must not be relabelled: {:?}",
         out.spans
+    );
+}
+#[test]
+fn leftover_slash_and_equals_skip_native_code() {
+    let mut p = TTSPipeline::new();
+    p.set_code_block_mode(CodeBlockMode::Full);
+    let out = p.process_for_engine(
+        "```rust\nlet x = a / b;\n```\nснаружи a/b и c=d",
+        &profiles::TERATTS_PROFILE,
+    );
+    assert!(
+        out.text.contains("let x = a / b;"),
+        "native code must stay verbatim: {:?}",
+        out.text
+    );
+    assert!(
+        out.text.contains("слэш") && out.text.contains("равно"),
+        "prose around the block must be spoken: {:?}",
+        out.text
     );
 }
