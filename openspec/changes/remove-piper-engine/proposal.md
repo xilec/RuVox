@@ -6,7 +6,7 @@ Piper was added as a zero-download, in-process fallback for offline installs, bu
 
 - **BREAKING** Remove Piper from engine selection, availability probing, IPC download commands, Settings and the model download dialog. The engine list becomes Silero Native, TeraTTSv2, GigaEdge and (where shipped) the `ttsd` Silero fallback.
 - Replace the first-run prompt's «Остаться на Piper» action with navigation to Settings → «Модели и голоса»; declining no longer keeps the app on a removed engine.
-- **BREAKING** Coerce a persisted `engine: "piper"` on load; the automatic fallback order becomes `teratts → gigaedge → silero_native`, with `silero` appended only in debug/dev builds where the `ttsd` sidecar exists. A fresh install now needs one bundle download — no engine works fully offline in release builds.
+- **BREAKING** Coerce a persisted `engine: "piper"` on load; the automatic fallback order becomes `teratts → gigaedge → silero_native`, with `silero` appended only while running the Vite dev server (`tauri dev`, `import.meta.env.DEV`) where the `ttsd` sidecar exists. A fresh install now needs one bundle download — no engine works fully offline in release builds.
 - Keep existing history entries and their audio playable. The `piper` engine id may remain only as a legacy value in stored entries and their display names; it is never offered as a selectable engine.
 - Keep the `piper-engine/` crate in the repository as source, but remove it from the Cargo workspace and from the `src-tauri` path dependency so it is not built by default.
 - No benchmark harness exists on this branch base; record a follow-up to reconcile Piper removal when the quality-metrics branch lands.

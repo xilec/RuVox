@@ -257,7 +257,7 @@ export const en: Record<MessageKey, string> = {
   'settings.engine.silero': 'Silero (Python)',
   'settings.engine.teratts': 'TeraTTSv2',
   'settings.engine.gigaedge': 'GigaEdge',
-  'settings.coerced_alert': 'The saved engine is unavailable — the first available engine was selected.',
+  'settings.coerced_alert': 'The saved engine is unavailable — the default engine was selected; download its model in Models and voices.',
   'settings.availability.probing_python': 'Checking for the Python stack…',
   'settings.availability.probing_bundle': 'Checking for the model bundle…',
   'settings.engine.reason_silero': 'Silero: {0}',
@@ -302,26 +302,20 @@ export const en: Record<MessageKey, string> = {
   'settings.models.bundled_voices': 'Bundled: {0}',
   'settings.models.bundled_note': 'Installed and removed together with the model.',
   'settings.models.bundled_unknown': 'The voice list appears after installation.',
-  'settings.models.voice_active_hint': 'The active voice cannot be deleted — choose another voice.',
   'settings.models.skipped_hint': 'Update deferred; install it with the "Update" button.',
   'settings.models.section_models': 'Models',
   'settings.models.section_models_hint':
     'Versioned through the update channel; the active model cannot be updated or deleted.',
-  'settings.models.section_voices_hint':
-    'Downloaded on demand, without versions or auto-updates; to update one, delete it and download again.',
   'settings.models.version_label': 'Version',
   'settings.models.model_label': 'Model',
   'settings.models.update_label': 'Update',
   'settings.models.size_label': 'Size',
   'settings.models.not_versioned': 'no versions',
-  'settings.models.voice_installed': 'installed',
   'settings.models.voice_on_demand': 'on demand',
   'settings.models.up_to_date': 'up to date',
   'settings.models.update_unknown': 'no data',
   'settings.models.active_hint':
     'The active model cannot be updated or deleted — switch to another engine.',
-  'settings.models.voice_update_note':
-    'No versions: to update a voice, delete it and download it again.',
   'settings.models.channel_error_title': 'Update channel unavailable',
   'settings.models.channel_error_hint':
     'Installed models keep working; updates can be checked later.',

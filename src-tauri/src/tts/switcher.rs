@@ -119,11 +119,7 @@ impl EngineSwitcher {
     /// untouched).
     pub async fn apply_config(&self, target_engine: &str) -> Result<(), TtsError> {
         let target_kind = parse_kind(target_engine)?;
-        let need_rebuild = {
-            let _slot = self.inner.read().await;
-            let current_kind = u8_to_kind(self.kind.load(Ordering::SeqCst));
-            current_kind != target_kind
-        };
+        let need_rebuild = u8_to_kind(self.kind.load(Ordering::SeqCst)) != target_kind;
         if !need_rebuild {
             return Ok(());
         }
@@ -529,7 +525,6 @@ mod tests {
         write_fake_bundle(bundle_tmp.path(), &[("a.onnx", b"aaa")]);
         sw.apply_config("silero_native").await.unwrap();
         assert_eq!(sw.kind(), EngineKind::SileroNative);
-        let slot = sw.inner.read().await;
     }
 
     #[tokio::test]

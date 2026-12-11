@@ -1213,9 +1213,8 @@ fn cancel_entry(
 /// owns its previous audio (cancelling a regeneration must not hide a playable
 /// recording — see [`cancel_entry`]). If the task had
 /// already entered the TTS stage, the active engine's in-flight work is
-/// terminated too — the ttsd subprocess for Silero, the chunk-loop cancel
-/// flag for Piper (the supervisor transparently respawns ttsd on the next
-/// request). A late completion belonging to the cancelled entry is
+/// terminated too — the ttsd subprocess for Silero (the supervisor
+/// transparently respawns ttsd on the next request). A late completion belonging to the cancelled entry is
 /// discarded by the stale-completion guard in `apply_ready_if_current` /
 /// `apply_error_if_current`.
 #[tauri::command]
@@ -1896,21 +1895,26 @@ pub async fn update_config<R: Runtime>(
     let hide_to_tray_before = config.hide_to_tray_on_close;
     apply_config_patch(&mut config, patch);
 
-    state
-        .engine_switcher
-        .apply_config(&config.engine)
-        .await
-        .map_err(|e| match e {
-            // ttsd-side failures carry a dotted site id already (e.g.
-            // "native.bundle_missing") — pass it through so the frontend can
-            // show *why* the switch failed instead of the generic sentence;
-            // unknown codes fall back to the message on the frontend.
-            TtsError::Ttsd { code, message } => {
-                CommandError::config(&code, vec![]).with_message(message)
-            }
-            other => CommandError::config("config.engine_switch_failed", vec![])
-                .with_message(other.to_string()),
-        })?;
+    // A legacy `piper` value is kept on disk for old configs but is not a
+    // selectable engine. Other settings must still save; skip the switch so
+    // `parse_kind` does not reject the whole patch.
+    if config.engine != "piper" {
+        state
+            .engine_switcher
+            .apply_config(&config.engine)
+            .await
+            .map_err(|e| match e {
+                // ttsd-side failures carry a dotted site id already (e.g.
+                // "native.bundle_missing") — pass it through so the frontend can
+                // show *why* the switch failed instead of the generic sentence;
+                // unknown codes fall back to the message on the frontend.
+                TtsError::Ttsd { code, message } => {
+                    CommandError::config(&code, vec![]).with_message(message)
+                }
+                other => CommandError::config("config.engine_switch_failed", vec![])
+                    .with_message(other.to_string()),
+            })?;
+    }
 
     state
         .storage

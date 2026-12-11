@@ -2,7 +2,7 @@
 
 > This crate is kept as standalone source for reference only. It is no longer
 a Cargo workspace member and is not a dependency of the application, so it is
-not built by default. Piper is not a selectable RuVox engine.
+not built by default. Piper is not a selectable RuVox engine. Building it explicitly requires an external `cmake`/espeak toolchain, which the devshell no longer provides.
 
 Build and test it explicitly from its own manifest if needed:
 

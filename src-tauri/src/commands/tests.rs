@@ -672,12 +672,6 @@ impl RecordingEngine {
         }
     }
 
-    fn failing_first_call(kind: EngineKind) -> Self {
-        let engine = Self::new(kind);
-        engine.fail_first_call.store(true, Ordering::SeqCst);
-        engine
-    }
-
     fn recorded_voices(&self) -> Vec<String> {
         self.voices.lock().unwrap().clone()
     }
@@ -743,19 +737,15 @@ fn persist_config(storage: &StorageService, engine: &str) {
         .unwrap();
 }
 
-/// A Piper fallback session (persisted config names `silero_native`, the
-/// bundle is missing, so the switcher serves Piper) must pass the Piper
-/// voice id to the engine, not the Silero speaker id.
-/// The reverse case must not coerce either: an active Silero Native
-/// engine gets the Silero `speaker` even when the persisted config names
-/// `piper`.
+/// An active Silero Native engine gets the Silero `speaker`, even when the
+/// persisted config still names the legacy `piper` engine.
 #[tokio::test]
 async fn synthesize_audio_on_silero_native_uses_speaker_even_with_piper_config() {
     let (storage, _dir) = make_service();
     persist_config(&storage, "piper");
     let engine = RecordingEngine::new(EngineKind::SileroNative);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Mutex::new(HashSet::new());
     let preview_lock = tokio::sync::Mutex::new(());
 
@@ -793,8 +783,8 @@ async fn synthesize_audio_on_teratts_uses_teratts_voice() {
         })
         .unwrap();
     let engine = RecordingEngine::new(EngineKind::TeraTts);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Mutex::new(HashSet::new());
     let preview_lock = tokio::sync::Mutex::new(());
 
@@ -832,15 +822,6 @@ fn voice_for_engine_gigaedge_uses_gigaedge_voice() {
     assert_eq!(voice_for_engine(EngineKind::GigaEdge, &config), "voice_1");
 }
 
-/// A `voice_not_installed` failure on the active Piper engine enters the
-/// auto-download path even when the persisted config names a Silero
-/// engine. The voice files are pre-seeded in the temp voices dir, so
-/// `download_voice` runs fully offline (both files skipped) and the
-/// retry succeeds; the `voice_download_started` event and the second
-/// synthesize call pin that the gate keyed on the active engine.
-/// When the auto-download itself fails, the error surfaces instead of a
-/// retry loop: the persisted config names a catalog-unknown Piper voice,
-/// so `download_voice` fails fast with `voice_unknown` (no network).
 /// Seed a ready entry with a stored audio file: set `audio_path` and
 /// write `audio/<name>` under the storage data dir.
 fn seed_audio_entry(storage: &StorageService, audio_name: &str, contents: &[u8]) -> EntryId {
@@ -1215,8 +1196,8 @@ async fn synthesize_audio_marks_and_locks_the_engine_around_the_tts_call() {
     let engine = Arc::new(StubEngine::new());
     engine.block_synthesis();
     let engine_for_task = Arc::clone(&engine);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Arc::new(Mutex::new(HashSet::new()));
     let entered_for_task = Arc::clone(&entered);
     let preview_lock = Arc::new(tokio::sync::Mutex::new(()));
@@ -1271,8 +1252,8 @@ async fn synthesize_audio_waits_for_a_preview_and_then_completes() {
 
     let (storage, _dir) = make_service();
     let engine = Arc::new(StubEngine::new());
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Arc::new(Mutex::new(HashSet::new()));
     let entered_for_task = Arc::clone(&entered);
     let preview_lock = Arc::new(tokio::sync::Mutex::new(()));

@@ -29,8 +29,8 @@ This change is implemented on a dedicated branch from fresh `origin/main` so the
 2. **Treat `piper` as a legacy value, not an engine.**
    The Rust `EngineKind` keeps the variant only for deserializing old entries/config and for display names; availability, selection and synthesis paths no longer accept it. A persisted `engine: "piper"` is coerced on load and surfaced through the existing one-shot alert pattern. Rejected: rewriting history entries — destructive and risks breaking existing audio references.
 
-3. **Fallback order becomes `teratts → gigaedge → silero_native`, with `silero` only in debug/dev.**
-   `ttsd` Silero is appended last only when the debug/dev toolchain is present; release builds do not ship `ttsd`, so they never select it. A fresh install must download one bundle; no engine works fully offline. Rejected: keeping Piper as fallback — it still needs a downloaded voice and has the worst signal score. Rejected: no fallback — the Settings form requires a selectable value.
+3. **Fallback order becomes `teratts → gigaedge → silero_native`, with `silero` only in the dev server.**
+   `ttsd` Silero is appended last only when `import.meta.env.DEV` is true (`tauri dev`); packaged builds, including `tauri build --debug`, run `vite build` and never select it. A fresh install must download one bundle; no engine works fully offline. Rejected: keeping Piper as fallback — it still needs a downloaded voice and has the worst signal score. Rejected: no fallback — the Settings form requires a selectable value.
 
 4. **Handle the unmerged benchmark branch as a follow-up.**
    `origin/main` has no benchmark crate; the separate quality-metrics branch adds one with a Piper row. This branch only records the follow-up. Rejected: rebasing that unfinished branch into this change — it would mix two reviewable changes.

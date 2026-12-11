@@ -258,7 +258,7 @@ export const ru = {
   'settings.engine.silero': 'Silero (Python)',
   'settings.engine.teratts': 'TeraTTSv2',
   'settings.engine.gigaedge': 'GigaEdge',
-  'settings.coerced_alert': 'Сохранённый движок недоступен — выбран первый доступный.',
+  'settings.coerced_alert': 'Сохранённый движок недоступен — выбран движок по умолчанию; скачайте модель в «Моделях и голосах».',
   'settings.availability.probing_python': 'Проверяю наличие Python-стека…',
   'settings.availability.probing_bundle': 'Проверяю наличие бандла моделей…',
   'settings.engine.reason_silero': 'Silero: {0}',
@@ -303,27 +303,21 @@ export const ru = {
   'settings.models.bundled_voices': 'В комплекте: {0}',
   'settings.models.bundled_note': 'Устанавливаются и удаляются вместе с моделью.',
   'settings.models.bundled_unknown': 'Список голосов появится после установки.',
-  'settings.models.voice_active_hint': 'Активный голос нельзя удалить — выберите другой голос.',
   'settings.models.skipped_hint':
     'Обновление отложено; установить его можно кнопкой «Обновить».',
   'settings.models.section_models': 'Модели',
   'settings.models.section_models_hint':
     'Версионируются через канал обновлений; активную модель нельзя обновить или удалить.',
-  'settings.models.section_voices_hint':
-    'Скачиваются по запросу, без версий и автообновления; чтобы обновить — удалите и скачайте заново.',
   'settings.models.version_label': 'Версия',
   'settings.models.model_label': 'Модель',
   'settings.models.update_label': 'Обновление',
   'settings.models.size_label': 'Размер',
   'settings.models.not_versioned': 'без версий',
-  'settings.models.voice_installed': 'установлен',
   'settings.models.voice_on_demand': 'по запросу',
   'settings.models.up_to_date': 'актуально',
   'settings.models.update_unknown': 'нет данных',
   'settings.models.active_hint':
     'Активная модель не обновляется и не удаляется — переключитесь на другой движок.',
-  'settings.models.voice_update_note':
-    'Версий нет: чтобы обновить голос, удалите его и скачайте заново.',
   'settings.models.channel_error_title': 'Канал обновлений недоступен',
   'settings.models.channel_error_hint':
     'Установленные модели работают; обновления можно проверить позже.',

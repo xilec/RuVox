@@ -107,7 +107,7 @@ describe('computeEngineFormState fallback order', () => {
     expect(s.coercedAwayFromUnavailable).toBe(true);
   });
 
-  it('appends ttsd Silero only in debug/dev builds, after the bundles', () => {
+  it('appends ttsd Silero only in the Vite dev server, after the bundles', () => {
     vi.stubEnv('DEV', true);
     expect(computeEngineFormState(cfg('piper'), availability({ silero: on() })).engine).toBe(
       'silero',

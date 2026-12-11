@@ -519,51 +519,18 @@ pub(crate) fn invoke_handler<R: Runtime>()
     ]
 }
 
-/// Platform-specific startup environment. Windows: point piper-rs at the
-/// bundled `espeak-ng-data/` directory (espeak-rs expects
-/// `PIPER_ESPEAKNG_DATA_DIRECTORY` to name the directory *containing*
-/// `espeak-ng-data`). MUST be called at the top of `main`, before Tokio or
-/// Tauri spawn any threads — `std::env::set_var` is `unsafe` in edition
-/// 2024 because it races with concurrent environment readers.
-///
-/// Linux gets the variable from the nix wrapper instead (flake.nix
-/// preFixup); dev runs on Windows without the bundled dir fall back to
-/// Piper's built-in search (degraded Russian stress, still functional).
-#[cfg(windows)]
-pub fn init_platform_env() {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let Some(exe_dir) = exe.parent() else { return };
-    if exe_dir.join("espeak-ng-data").exists() {
-        // SAFETY: called from main before any threads exist.
-        unsafe { std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", exe_dir) };
-    }
-}
-
-/// Linux and other non-Windows platforms: packaged artifacts (.deb,
-/// .AppImage) install the vendored espeak-ng-data under Tauri's Linux
-/// resource layout (`<exe_dir>/../lib/<product>/espeak-ng-data`); point
-/// Piper at it. The nix wrapper sets `PIPER_ESPEAKNG_DATA_DIRECTORY`
-/// itself (system espeak) — an existing variable always wins, so dev runs
-/// and Nix builds are unaffected.
+/// Platform-specific startup environment: on Linux, point `ort` at the
+/// bundled `libonnxruntime`. MUST be called at the top of `main`, before
+/// Tokio or Tauri spawn any threads — `std::env::set_var` is `unsafe` in
+/// edition 2024 because it races with concurrent environment readers.
 #[cfg(not(windows))]
 pub fn init_platform_env() {
-    if std::env::var_os("PIPER_ESPEAKNG_DATA_DIRECTORY").is_none()
-        && let Ok(exe) = std::env::current_exe()
-        && let Some(exe_dir) = exe.parent()
-        && let Some(data) = find_bundled_espeak_data(exe_dir)
-    {
-        // SAFETY: called from main before any threads exist.
-        unsafe { std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", data) };
-    }
     // `ort` with `load-dynamic` dlopens libonnxruntime; without an explicit
     // path it relies on the OS loader search, which does NOT include the
-    // install dir on Linux (unlike Windows, where the exe dir is searched).
-    // Point it at the bundled copy — an existing variable always wins, so
-    // the nix wrapper (system onnxruntime) is unaffected. The size guard
-    // skips the committed placeholder so a placeholder build degrades to
-    // Piper instead of failing the dlopen.
+    // install dir on Linux. An existing variable always wins, so the nix
+    // wrapper (system onnxruntime) is unaffected. The size guard skips the
+    // committed placeholder so a placeholder build does not point `ort` at
+    // a broken dylib.
     if std::env::var_os("ORT_DYLIB_PATH").is_none()
         && let Ok(exe) = std::env::current_exe()
         && let Some(exe_dir) = exe.parent()
@@ -614,15 +581,6 @@ fn is_nonempty_file(path: &std::path::Path) -> bool {
             .unwrap_or(false)
 }
 
-/// Flat/portable + shared install-layout search for `espeak-ng-data`.
-/// Returns `None` when nothing is bundled — piper-rs then uses its built-in
-/// search (degraded Russian stress, still functional), matching
-/// pre-packaging behavior.
-#[cfg(not(windows))]
-fn find_bundled_espeak_data(exe_dir: &std::path::Path) -> Option<std::path::PathBuf> {
-    find_bundled(exe_dir, "espeak-ng-data", |p| p.is_dir())
-}
-
 /// Same install-layout search, but for the bundled `libonnxruntime.so`
 /// file. Returns `None` (→ keep the default loader search / Piper fallback)
 /// when only the committed placeholder is present, so a placeholder build
@@ -644,94 +602,11 @@ pub(crate) fn find_bundled_mpv(exe_dir: &std::path::Path) -> Option<std::path::P
 }
 
 #[cfg(all(test, not(windows)))]
-mod espeak_lookup_tests {
-    use super::find_bundled_espeak_data;
+mod bundled_lookup_tests {
     use std::fs;
     use tempfile::TempDir;
 
-    fn touch_data(dir: &std::path::Path) {
-        fs::create_dir_all(dir).unwrap();
-        fs::write(dir.join("ru_dict"), b"").unwrap();
-    }
-
-    #[test]
-    fn finds_flat_portable_layout() {
-        let tmp = TempDir::new().unwrap();
-        let bin = tmp.path().join("app").join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        let data = tmp.path().join("app").join("espeak-ng-data");
-        touch_data(&data);
-
-        assert_eq!(find_bundled_espeak_data(&bin), Some(data));
-    }
-
-    #[test]
-    fn finds_deb_and_appimage_layout() {
-        let tmp = TempDir::new().unwrap();
-        let bin = tmp.path().join("usr").join("bin");
-        let data = tmp
-            .path()
-            .join("usr")
-            .join("lib")
-            .join("RuVox")
-            .join("espeak-ng-data");
-        fs::create_dir_all(&bin).unwrap();
-        touch_data(&data);
-
-        assert_eq!(find_bundled_espeak_data(&bin), Some(data));
-    }
-
-    #[test]
-    fn none_when_not_bundled() {
-        let tmp = TempDir::new().unwrap();
-        let bin = tmp.path().join("usr").join("bin");
-        fs::create_dir_all(&bin).unwrap();
-
-        assert_eq!(find_bundled_espeak_data(&bin), None);
-    }
-
-    #[test]
-    fn ignores_incomplete_bundles() {
-        // A lib/ product dir without the data dir must not shadow a later
-        // candidate; with no other candidates the result is None.
-        let tmp = TempDir::new().unwrap();
-        let bin = tmp.path().join("usr").join("bin");
-        fs::create_dir_all(tmp.path().join("usr").join("lib").join("Other")).unwrap();
-        fs::create_dir_all(&bin).unwrap();
-
-        assert_eq!(find_bundled_espeak_data(&bin), None);
-    }
-
-    #[test]
-    fn prefers_own_product_dir_over_siblings() {
-        // Another product's espeak-ng-data must never shadow ours.
-        let tmp = TempDir::new().unwrap();
-        let bin = tmp.path().join("usr").join("bin");
-        let other = tmp
-            .path()
-            .join("usr")
-            .join("lib")
-            .join("ZProduct")
-            .join("espeak-ng-data");
-        let ours = tmp
-            .path()
-            .join("usr")
-            .join("lib")
-            .join("RuVox")
-            .join("espeak-ng-data");
-        fs::create_dir_all(&bin).unwrap();
-        touch_data(&other);
-        touch_data(&ours);
-
-        assert_eq!(find_bundled_espeak_data(&bin), Some(ours));
-    }
-}
-
-#[cfg(all(test, not(windows)))]
-mod onnxruntime_lookup_tests {
     use super::find_bundled_onnxruntime;
-    use std::fs;
-    use tempfile::TempDir;
 
     fn write_dylib(dir: &std::path::Path) {
         fs::create_dir_all(dir).unwrap();
@@ -777,7 +652,7 @@ mod onnxruntime_lookup_tests {
     #[test]
     fn ignores_placeholder_file() {
         // The committed 0-byte placeholder must not be picked up: ort would
-        // fail the dlopen instead of falling back to Piper.
+        // fail the dlopen with a broken payload.
         let tmp = TempDir::new().unwrap();
         let bin = tmp.path().join("usr").join("bin");
         fs::create_dir_all(&bin).unwrap();

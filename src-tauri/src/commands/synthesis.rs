@@ -223,13 +223,7 @@ pub(super) struct SynthOutcome {
 /// resolved WAV path / filename (so [`finalize_audio_files`] can transcode
 /// to Opus without rebuilding them) and the resolved voice (so
 /// [`build_generation_snapshot`] records what was actually used).
-/// Phases 3–4: determine the WAV path / config / char-mapping inputs and
-/// call `tts.synthesize`. Returns the synthesize output along with the
-/// resolved WAV path / filename (so [`finalize_audio_files`] can transcode
-/// to Opus without rebuilding them) and the resolved voice (so
-/// [`build_generation_snapshot`] records what was actually used).
 ///
-/// Engine failures are reported to the caller; there is no per-engine retry
 /// Engine failures are reported to the caller; there is no per-engine retry
 /// or voice auto-download path.
 #[allow(clippy::too_many_arguments)]

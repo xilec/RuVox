@@ -2,12 +2,12 @@
 
 - [ ] 1.1 Remove `piper-engine` from the workspace `members` and from the `src-tauri` path dependency; regenerate `Cargo.lock`.
 - [ ] 1.2 Verify `cargo metadata` has no `piper-engine` node reachable from `src-tauri`; leave `piper-engine/` in the repository with a README note that it is unbuilt standalone source.
-- [ ] 1.3 Verify `piper-engine/` still builds standalone with `cargo test --manifest-path piper-engine/Cargo.toml`, even though it is no longer a workspace member.
+- [ ] 1.3 Document that `piper-engine/` builds standalone via its own manifest and needs an external `cmake`/espeak toolchain, no longer provided by the devshell.
 
 ## 2. Rust backend: engines, IPC and storage
 
 - [ ] 2.1 Keep `EngineKind::Piper` only for deserializing stored entries and display helpers; remove it from availability probes, selection, synthesis dispatch and switcher paths.
-- [ ] 2.2 Replace the fallback order with `teratts → gigaedge → silero_native` and append `silero` only in debug/dev builds; cover both release and debug orders with unit tests.
+- [ ] 2.2 Replace the fallback order with `teratts → gigaedge → silero_native` and append `silero` only when `import.meta.env.DEV` is true; cover dev-server and packaged-build orders with unit tests.
 - [ ] 2.3 Coerce a persisted `engine: "piper"` on config load without rewriting history files; emit the existing one-shot coercion alert.
 - [ ] 2.4 Remove Piper voice download IPC commands, events and auto-download-on-synthesis behavior; update IPC command tests.
 - [ ] 2.5 Remove the Piper dictionary scope from command handling while preserving unknown scopes already stored in dictionary files.

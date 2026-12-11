@@ -9,7 +9,7 @@
 //! encoder, so memory use stays constant regardless of audio length.
 //!
 //! The encoder only accepts the five Opus-native rates (RFC 6716 §2: 8/12/16/24/48
-//! kHz) as an encoder input rate, so a WAV at any other rate (e.g. Piper's
+//! kHz) as an encoder input rate, so a WAV at any other rate (e.g.
 //! 22050 Hz, or 44100 Hz) is linear-resampled to the nearest native rate
 //! before encoding. The native path (Silero ttsd's 48 kHz) is passed through
 //! untouched, keeping that common case streaming.
@@ -68,7 +68,7 @@ pub enum AudioError {
 pub type Result<T> = std::result::Result<T, AudioError>;
 
 /// The mono WAV sample shapes the TTS engines write: 32-bit float PCM
-/// (ttsd, Piper) or 16-bit int PCM (silero-native, matching upstream
+/// (ttsd) or 16-bit int PCM (silero-native, matching upstream
 /// `save_wav`, #254). Anything else is rejected before decoding a sample.
 #[derive(Clone, Copy)]
 enum SampleShape {
@@ -755,7 +755,7 @@ mod tests {
         );
     }
 
-    /// An off-list rate (Piper's 22050 Hz) must NOT be rejected — it is
+    /// An off-list rate (e.g. 22050 Hz from old recordings) must NOT be rejected — it is
     /// resampled to the nearest Opus-native rate (24000 Hz) and encoded, with
     /// the resampled rate recorded in `OpusHead`. Regression guard for #206.
     #[test]

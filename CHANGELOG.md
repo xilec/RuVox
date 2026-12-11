@@ -15,6 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   edited there); the card offers «Скопировать промпт ошибки» (dumps the source to
   `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
   prefilled upstream issue).
+
+- **Piper is no longer a selectable engine** — existing entries keep their
+  audio and legacy labels; new narration uses TeraTTSv2, GigaEdge or Silero
+  Native, each with an on-demand model bundle.
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
   engines through the shared contract for audio and word timings, keeping
   per-word highlighting and the queue's remaining-time estimate (#420).

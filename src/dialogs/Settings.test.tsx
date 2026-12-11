@@ -756,7 +756,7 @@ describe('SettingsModal code block narration', () => {
     expect(document.body.textContent ?? '').toContain('Голос GigaEdge');
     expect(document.body.textContent ?? '').not.toContain('Голос TeraTTSv2');
     expect(document.body.textContent ?? '').toContain(
-      'Сохранённый движок недоступен — выбран первый доступный.',
+      'Сохранённый движок недоступен — выбран движок по умолчанию; скачайте модель в «Моделях и голосах».',
     );
 
     await clickSave();

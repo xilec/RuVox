@@ -1227,7 +1227,7 @@ async fn add_text_entry_with_html_params_persists_source_and_synthesizes_text() 
         "ingestion source annotation is persisted"
     );
     assert_eq!(entry.original_text, "Вызови API");
-    // The pipeline normalized the extracted text (Latin is transliterated),
+    // The pipeline normalized the extracted text under the active profile,
     // so the markup never reached synthesis.
     let normalized = entry.normalized_text.unwrap_or_default();
     assert!(normalized.contains("API"), "normalized: {normalized}");
@@ -1660,7 +1660,7 @@ async fn regeneration_refreshes_generation_snapshot() {
     // Persist the voice switch directly: `update_config` routes through the
     // engine switcher, which validates the (absent) silero-native bundle.
     let mut config = t.state().storage.load_config().unwrap();
-    config.teratts_voice = "ru_m5".to_string();
+    config.teratts_voice = "ru_f1".to_string();
     t.state()
         .storage
         .save_config(&config)
@@ -1674,7 +1674,7 @@ async fn regeneration_refreshes_generation_snapshot() {
     let entry = t.state().storage.get_entry(&uuid).unwrap();
     assert_eq!(entry.generation_count, 2);
     let g = entry.generation.expect("snapshot refreshed");
-    assert_eq!(g.voice, "ru_m5");
+    assert_eq!(g.voice, "ru_f1");
 }
 
 /// HTML ingestion keeps image URLs in `html_source`, not in the extracted
@@ -1736,4 +1736,30 @@ async fn failed_asset_preparation_leaves_no_entry() {
     .await;
     assert!(result.is_err());
     assert!(t.state().storage.get_all_entries().is_empty());
+}
+
+/// A legacy `engine: "piper"` must not block unrelated Settings saves: the
+/// frontend deliberately omits `engine` from the patch, and the backend must
+/// skip the engine switch without rejecting the whole patch.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_config_keeps_legacy_piper_config_when_saving_other_fields() {
+    let t = build_test_app();
+    let mut config = t.state().storage.load_config().unwrap();
+    config.engine = "piper".to_string();
+    t.state().storage.save_config(&config).unwrap();
+
+    update_config(
+        t.app.handle().clone(),
+        t.state(),
+        UIConfigPatch {
+            theme: Some("light".to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("legacy engine must not block other settings");
+
+    let saved = t.state().storage.load_config().unwrap();
+    assert_eq!(saved.engine, "piper");
+    assert_eq!(saved.theme, "light");
 }

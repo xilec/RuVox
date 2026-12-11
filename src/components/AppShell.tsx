@@ -697,6 +697,7 @@ export function AppShell() {
           // Settings for the editing session and bring it back afterwards.
           setDictReturnToSettings(settingsOpened);
           setSettingsOpened(false);
+          setSettingsModelsOpen(false);
           setDictModalOpened(true);
         }}
         dictionaryRevision={dictRevision}

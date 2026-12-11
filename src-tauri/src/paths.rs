@@ -63,7 +63,7 @@ pub fn legacy_cache_root() -> Option<PathBuf> {
     }
 }
 
-/// Root for TTS voice/model downloads (Piper voices, silero-native bundle).
+/// Root for TTS model downloads (silero-native, TeraTTSv2 and GigaEdge bundles).
 pub fn voices_root() -> Option<PathBuf> {
     #[cfg(windows)]
     {
