@@ -18,10 +18,10 @@
 
 set -euo pipefail
 
-MPV_TAG="20260814"
-MPV_ARCHIVE="mpv-x86_64-${MPV_TAG}-git-7b8915bc1d.7z"
+MPV_TAG="20261210"
+MPV_ARCHIVE="mpv-x86_64-${MPV_TAG}-git-afd386480c.7z"
 MPV_URL="https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/${MPV_TAG}/${MPV_ARCHIVE}"
-MPV_SHA256="1bf3b029da2c98e605e00e85f21ee3142f22a1dcc4ceb5c827b5c51e36e390f9"
+MPV_SHA256="f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a"
 
 # The shinchiro 7z carries no license text; the spec (windows-installer)
 # requires one — fetch mpv's Copyright file from the matching upstream tag.

@@ -107,7 +107,12 @@ jobs:
   # wayland repack below, because the repack rewrites the file and would
   # invalidate a build-time signature.
   linux-packages:
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: `ubuntu-latest` now resolves to the 26.04 image, whose
+    # archive served the package index but returned 404 for the `amd64v3`
+    # packages (incident 2026-12-11), so cache-apt-pkgs left a partial install
+    # and the build died on gobject-2.0. 24.04 is also the oldest runtime the
+    # app supports, so the .deb is linked against a compatible glibc.
+    runs-on: ubuntu-24.04
     # Warm cargo cache ~12-15 min (two-stage build + bundling); cold apt+cargo
     # caches can push past 30 min (apt throttling note in ci.yml applies).
     # 60 min headroom for the mpv bundle: ~90 MB of pinned debs + a second
