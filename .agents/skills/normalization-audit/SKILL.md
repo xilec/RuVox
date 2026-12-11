@@ -127,6 +127,26 @@ sounds the same inside an identifier and in prose").
 - **Not an error** — an acceptable reading (`фит`, `пайпер`, `томл`), the
   engine's native route, or punctuation with no sound (em dash, quotes).
 
+## Every fix ships with a regression case
+
+A fix without a pinned case is not done: the next refactor brings the same
+misreading back silently. Every row accepted for implementation adds its exact
+phrase to the test surface, and the expected text of that case is copied from
+the row's «Как правильно» — the `Как исправить` cell names the case it adds.
+
+- **Golden fixture** — `src-tauri/tests/fixtures/pipeline/<slug>.input.txt`,
+  `<slug>.expected.txt`, `<slug>.char_map.json`. This is the corpus for pipeline
+  and dictionary readings; `docs/contributing.md` has the recipe.
+- **Number/date corpus** — `tts-normalize/tests/corpus/<category>.toml`: one
+  `[[case]]` with a unique `id`, the full `expected` text and `status = "locked"`
+  once the fix lands, so `corpus_locked_matches_current_behavior` guards it.
+
+Write the case **before** the fix and watch it fail: a fixture generated from
+the fixed output pins whatever the code does, not what the row promises
+(`ai/rules/code-quality.md` — a pipeline bug fix first adds a fixture
+reproducing the bug). "Исправлено" without a fixture slug or corpus id does not
+count as fixed.
+
 ## Report template
 
 The report is written in Russian (chat language); the skill stays English.
@@ -217,3 +237,6 @@ fall through to the English phase, which leaves the `/`.
 - Do not "fix while auditing". If the user asks for the fix in the same turn,
   it is a separate step: OpenSpec change where behaviour changes, tests for
   every accepted row.
+- A fix is not done until the phrase is in the corpus: `src-tauri/tests/fixtures/`
+  for pipeline and dictionary readings, `tts-normalize/tests/corpus/` for numbers,
+  ordinals and dates. Write the case first, then the code.
