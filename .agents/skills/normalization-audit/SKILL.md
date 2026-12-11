@@ -75,7 +75,7 @@ cache, and plain `cargo` is the working path. Outside the sandbox pass the dev
 shell explicitly: `--cargo "nix develop -c cargo"`. The probe is a plain `bin`
 target, so a run costs a fraction of a second once the workspace is warm.
 
-The orchestrator refuses to start if `tts-normalize/src/bin/normdump.rs`
+The orchestrator refuses to start if `src-tauri/src/bin/normdump.rs`
 already exists, and removes it on exit (on failure too). If the tree was dirty
 before the audit, say so in the report: the result describes the local tree,
 not `origin/main`.
@@ -177,8 +177,8 @@ Keep the prose short — the table and the two texts are the deliverable.
 Number the rows from 1 in severity order: gluing and wrong-word readings first,
 dictionary taste last. Keep the numbers stable once shown — the user refers to
 «п. 7». Exactly one of **Как исправить** / **Почему не надо исправлять** is
-filled per row; the other is «—». Include one "не ошибка" row for things the
-user is likely to wonder about; do not pad the table with them.
+filled per row; the other is «—». The table holds errors only: an acceptable
+reading stays in the prose analysis and never takes a row.
 
 ## The confidence column
 

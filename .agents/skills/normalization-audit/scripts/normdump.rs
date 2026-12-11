@@ -2,11 +2,11 @@
 //! the profile header and the span list. The audit orchestrator redirects the
 //! two streams into separate files, so keep that split stable.
 //!
-//! `norm-audit.sh` copies this file into `tts-normalize/src/bin/normdump.rs`,
+//! `norm-audit.sh` copies this file into `src-tauri/src/bin/normdump.rs`,
 //! runs it for each engine profile and removes it afterwards. CLI:
 //!
 //! ```text
-//! cargo run -q -p tts-normalize --bin normdump -- <engine> [auto|native|narrated] < text
+//! cargo run -q -p ruvox-tauri --bin normdump -- <engine> [auto|native|narrated] < text
 //! ```
 //!
 //! `<engine>` is one of `teratts`, `silero_native`, `silero`, `piper`,
@@ -16,7 +16,7 @@ use std::io::Read;
 
 use tts_normalize::EngineKind;
 use tts_normalize::pipeline::{EnglishReading, TTSPipeline};
-use tts_normalize::profiles::profile_for;
+use ruvox_tauri_lib::tts::profiles::profile_for;
 
 fn main() {
     let mut args = std::env::args().skip(1);

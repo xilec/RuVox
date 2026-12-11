@@ -16,7 +16,7 @@
 #   candidates.md                  fragments worth verifying
 #   summary.txt                    the summary printed at the end
 #
-# The temporary `tts-normalize/src/bin/normdump.rs` is removed on exit unless
+# The temporary `src-tauri/src/bin/normdump.rs` is removed on exit unless
 # --keep-probe is given. It is a plain `bin` target, so a run costs a fraction
 # of a second once the workspace is warm.
 set -euo pipefail
@@ -101,7 +101,7 @@ else
   cp -- "$TEXT" "$OUT/source.txt"
 fi
 
-PROBE_DIR="$REPO/tts-normalize/src/bin"
+PROBE_DIR="$REPO/src-tauri/src/bin"
 PROBE="$PROBE_DIR/normdump.rs"
 [ ! -e "$PROBE" ] \
   || die "$PROBE already exists — remove it or audit another checkout"
@@ -130,7 +130,7 @@ for engine in "${ENGINE_LIST[@]}"; do
   esac
 
   # shellcheck disable=SC2086  # CARGO may carry arguments ("nix develop -c cargo")
-  if ! ( cd "$REPO" && $CARGO_CMD run -q -p tts-normalize --bin normdump -- \
+  if ! ( cd "$REPO" && $CARGO_CMD run -q -p ruvox-tauri --bin normdump -- \
            "$engine" "$READING" ) \
          < "$OUT/source.txt" \
          > "$OUT/$engine.$READING.text.txt" \
