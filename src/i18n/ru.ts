@@ -290,7 +290,25 @@ export const ru = {
   'settings.models.check_no_updates': 'Обновлений нет',
   'settings.models.check_updates_found': 'Доступно обновлений: {0}',
   'settings.models.check_failed': 'Не удалось проверить обновления',
-  'settings.models.quality_hint': 'Ориентировочно по качеству: UTMOS/DNSMOS и полоса пропускания. Чем больше заполнено, тем лучше.',
+  'settings.models.quality_label': 'Качество',
+  'settings.models.quality_hint':
+    'Сводная оценка: разборчивость, шум, естественность, просодия, клиппинг. Русские голоса, среднее по двум лучшим. Детерминированный замер без VITS-шума; в обычном режиме звук может немного отличаться.',
+  'settings.models.quality_value':
+    '{0} / 100',
+'settings.models.signal_label': 'Шум',
+  'settings.models.signal_hint':
+    'SIGMOS P.804: шум 60% и реверберация 40% после выравнивания громкости. Русские голоса, среднее по двум лучшим. Шкала 0–100, больше — чище.',
+  'settings.models.signal_value':
+    '{0} / 100',
+  'settings.models.signal_none': 'нет данных',
+  'settings.models.speed_hint':
+    '«×{0} на статье» — 10-минутная статья синтезируется примерно за {1} с; «{2}» — задержка синтеза одной короткой фразы. Замер на референсной машине.',
+  'settings.models.speed_label': 'Скорость',
+  'settings.models.speed_article': '×{0} на статье',
+  'settings.models.speed_phrase_ms': '{0} мс на фразе',
+  'settings.models.speed_phrase_s': '{0} с на фразе',
+  'settings.models.quality_none': 'нет данных',
+  'settings.models.speed_none': 'нет данных',
   'errors.bundle.in_use': 'Модель используется активным движком — переключитесь на другой движок.',
   'errors.bundle.channel_unavailable': 'Канал обновлений недоступен; установленная модель продолжает работать.',
   'errors.bundle.io_error': 'Ошибка записи на диск: {0}',
@@ -300,6 +318,11 @@ export const ru = {
   'settings.models.column_framework': 'Движок / модель',
   'settings.models.column_voices': 'Голоса',
   'settings.models.column_size': 'Размер',
+  'settings.models.column_notes': 'Особенности',
+  'settings.models.note.silero_native': 'Самый быстрый: ×142 на статье, 34 мс на фразу.',
+'settings.models.note.gigaedge': '220 МБ и 3–4 потока ЦПУ против 12 у TeraTTSv2.',
+  'settings.models.note.teratts': 'Баланс качества, скорости и чистоты звука; простой в использовании.',
+  'settings.models.note.piper': 'Встроенный лёгкий fallback: голос скачивается отдельно, заметно шумнее остальных.',
   'settings.models.bundled_voices': 'В комплекте: {0}',
   'settings.models.bundled_note': 'Устанавливаются и удаляются вместе с моделью.',
   'settings.models.bundled_unknown': 'Список голосов появится после установки.',

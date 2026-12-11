@@ -26,6 +26,15 @@ import type {
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { bundleDownloadPercent } from '../lib/bundleDownload';
+import { engineMetric } from '../lib/engineMetrics';
+import { EngineMetrics } from './EngineMetrics';
+import type { MessageKey } from '../i18n/ru';
+
+const ENGINE_NOTE: Record<string, MessageKey> = {
+  silero_native: 'settings.models.note.silero_native',
+  gigaedge: 'settings.models.note.gigaedge',
+  teratts: 'settings.models.note.teratts',
+};
 
 /** Red destructive button shared by the three delete actions. */
 const DELETE_BUTTON_STYLES = {
@@ -489,7 +498,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
             </Group>
           )}
         </Table.Td>
-        <Table.Td>
+<Table.Td style={{ verticalAlign: 'top' }}>
           <Text size="xs">
             {voices.length > 0
               ? t('settings.models.bundled_voices', [voices.join(', ')])
@@ -497,6 +506,11 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
           </Text>
           <Text size="xs" c="dimmed">
             {t('settings.models.bundled_note')}
+          </Text>
+        </Table.Td>
+<Table.Td w={190} style={{ verticalAlign: 'top' }}>
+          <Text size="xs" c="dimmed">
+            {t(ENGINE_NOTE[asset.id])}
           </Text>
         </Table.Td>
         <Table.Td ta="right">
@@ -548,7 +562,8 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('settings.models.column_framework')}</Table.Th>
-                <Table.Th>{t('settings.models.column_voices')}</Table.Th>
+<Table.Th w={150}>{t('settings.models.column_voices')}</Table.Th>
+                <Table.Th w={190}>{t('settings.models.column_notes')}</Table.Th>
                 <Table.Th ta="right">{t('settings.models.column_size')}</Table.Th>
               </Table.Tr>
             </Table.Thead>

@@ -289,7 +289,25 @@ export const en: Record<MessageKey, string> = {
   'settings.models.check_no_updates': 'No updates available',
   'settings.models.check_updates_found': 'Updates available: {0}',
   'settings.models.check_failed': 'Could not check for updates',
-  'settings.models.quality_hint': 'Approximate quality guide: UTMOS/DNSMOS and audio bandwidth. More filled segments mean better quality.',
+  'settings.models.quality_label': 'Quality',
+  'settings.models.quality_hint':
+    'Composite estimate: intelligibility, noise, naturalness, prosody, clipping. Russian voices, mean of the two best. Deterministic measurement without VITS noise; normal playback may sound slightly different.',
+  'settings.models.quality_value':
+    '{0} / 100',
+'settings.models.signal_label': 'Noise',
+  'settings.models.signal_hint':
+    'SIGMOS P.804: noise 60% and reverb 40% after level normalization. Russian voices, mean of the two best. Scale 0–100, higher is cleaner.',
+  'settings.models.signal_value':
+    '{0} / 100',
+  'settings.models.signal_none': 'no data',
+  'settings.models.speed_hint':
+    '"×{0} on an article" means a 10-minute article synthesises in about {1} s; "{2}" is the latency of one short phrase. Measured on the reference machine.',
+  'settings.models.speed_label': 'Speed',
+  'settings.models.speed_article': '×{0} on an article',
+  'settings.models.speed_phrase_ms': '{0} ms on a phrase',
+  'settings.models.speed_phrase_s': '{0} s on a phrase',
+  'settings.models.quality_none': 'no data',
+  'settings.models.speed_none': 'no data',
   'errors.bundle.in_use': 'The model is used by the active engine — switch to another engine.',
   'errors.bundle.channel_unavailable': 'The update channel is unavailable; the installed model keeps working.',
   'errors.bundle.io_error': 'Disk write failed: {0}',
@@ -299,6 +317,11 @@ export const en: Record<MessageKey, string> = {
   'settings.models.column_framework': 'Engine / model',
   'settings.models.column_voices': 'Voices',
   'settings.models.column_size': 'Size',
+  'settings.models.column_notes': 'Notes',
+  'settings.models.note.silero_native': 'Fastest: ×142 on an article, 34 ms per phrase.',
+'settings.models.note.gigaedge': '220 MB and 3–4 CPU threads versus 12 in TeraTTSv2.',
+  'settings.models.note.teratts': 'Balanced quality, speed and clean audio; easy to use.',
+  'settings.models.note.piper': 'Built-in lightweight fallback: the voice downloads separately, noticeably noisier.',
   'settings.models.bundled_voices': 'Bundled: {0}',
   'settings.models.bundled_note': 'Installed and removed together with the model.',
   'settings.models.bundled_unknown': 'The voice list appears after installation.',

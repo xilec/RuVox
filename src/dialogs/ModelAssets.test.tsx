@@ -9,6 +9,7 @@ import type {
   BundleDownloadFinishedPayload,
   ModelStatus,
 } from '../lib/tauri';
+import { engineMetric, qualityBarValue, signalBarValue } from '../lib/engineMetrics';
 
 const {
   getModelStatus,
@@ -154,7 +155,37 @@ describe('ModelAssetsDialog', () => {
     expect(text).toContain('v5_ru-2');
     expect(document.querySelectorAll('[data-active-icon]').length).toBe(1);
     expect(text).not.toContain('Piper');
-    expect(document.querySelectorAll('[data-quality-bar]').length).toBe(2);
+    // Every engine row feeds its bars from the generated benchmark summary.
+    const bars = [...document.querySelectorAll<HTMLElement>('[data-quality-bar]')];
+    expect(bars.length).toBe(3);
+    const measured = ['silero_native', 'teratts', 'gigaedge']
+      .flatMap((id) => {
+        const metric = engineMetric(id);
+        return metric ? [qualityBarValue(metric.quality)] : [];
+      })
+      .sort((a, b) => a - b);
+    const rendered = bars
+      .map((bar) => Number(bar.dataset.qualityValue))
+      .sort((a, b) => a - b);
+    expect(rendered).toEqual(measured);
+    const signalBars = [
+      ...document.querySelectorAll<HTMLElement>('[data-signal-bar]'),
+    ];
+    expect(signalBars.length).toBe(3);
+    const measuredSignals = ['silero_native', 'teratts', 'gigaedge']
+      .flatMap((id) => {
+        const metric = engineMetric(id);
+        return metric ? [signalBarValue(metric.signal)] : [];
+      })
+      .sort((a, b) => a - b);
+    const renderedSignals = signalBars
+      .map((bar) => Number(bar.dataset.signalValue))
+      .sort((a, b) => a - b);
+    expect(renderedSignals).toEqual(measuredSignals);
+    expect(text).toContain('Особенности');
+    expect(text).toContain('Самый быстрый');
+    expect(text).toContain('на статье');
+    expect(text).toContain('на фразе');
   });
 
   it('shows the GigaEdge bundle with its version, model and both voices', async () => {
