@@ -114,7 +114,10 @@ from `dur_hat` (cumsum × 0.0125 s).
    with the model id. It exports, runs the self-check and uploads
    `silero-onnx-bundle-<model>.tar.gz` + `manifest` + `selfcheck` report to a
    release tagged `silero-models-<model>`. Release upload uses
-   `softprops/action-gh-release` (re-runnable via `overwrite: true`).
+   `softprops/action-gh-release` (re-runnable via `overwrite: true`) and the
+   release is created as a **pre-release**, so `releases/latest` keeps
+   pointing at the application release that carries the updater's
+   `latest.json`.
 
 **Note:** the workflow has not been executed on GitHub yet (written and
 reviewed locally only) — first run may need small fixes.

@@ -58,7 +58,9 @@ given.
    exporter, and listen to the new voices before publishing.
 2. Assemble with a new `--bundle-version` (monotonic) into a fresh directory.
 3. Publish a new tag (`teratts-models-v2`, …) with `--publish-tag`; the release
-   notes template is `RELEASE_NOTES.md`.
+   is created as a **pre-release** — keep it that way: `releases/latest` must
+   stay on the application release, whose `latest.json` the updater reads.
+   The notes template is `RELEASE_NOTES.md`.
 4. The application pins the release tag in
    `src-tauri/src/tts/teratts/download.rs`; update it when the bundle is meant
    to ship. Version discovery, in-app update and deletion are issue #317.

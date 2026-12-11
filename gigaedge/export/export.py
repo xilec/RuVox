@@ -325,8 +325,12 @@ def publish(out: Path, manifest: dict, tag: str, notes_file: Path) -> None:
             target.hardlink_to(source)
             assets.append(str(target))
         notes = notes_file.read_text()
+        # Model bundles must publish as pre-release: GitHub's `releases/latest`
+        # resolves the app updater's manifest endpoint, which only the
+        # application release carries.
         subprocess.run(
-            ["gh", "release", "create", tag, "--title", f"GigaEdge model bundle ({tag})", "--notes", notes],
+            ["gh", "release", "create", tag, "--prerelease",
+             "--title", f"GigaEdge model bundle ({tag})", "--notes", notes],
             check=True,
         )
         subprocess.run(["gh", "release", "upload", tag, *assets], check=True)

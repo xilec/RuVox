@@ -48,6 +48,11 @@ uv run python export.py \
   --publish-tag gigaedge-models-v1
 ```
 
+`--publish-tag` creates the release as a **pre-release** — keep it that way:
+GitHub's `releases/latest` feeds the app updater's `latest.json`, and only the
+application release may own that slot; a model bundle published as a normal
+release would make the updater request 404.
+
 The release assets are flat (`models__decoder.onnx`, `text__ru__stress.dict`,
 …). After publishing, regenerate `model-channels/gigaedge.json` from the
 release `manifest.json` (asset, bundle version, manifest URL and sha256, total

@@ -133,8 +133,12 @@ def publish(out: Path, manifest: dict, tag: str) -> None:
                 target = staging_path / entry["asset"]
                 target.hardlink_to(source)
                 assets.append(str(target))
+        # Model bundles must publish as pre-release: GitHub's `releases/latest`
+        # resolves the app updater's manifest endpoint, which only the
+        # application release carries.
         subprocess.run(
-            ["gh", "release", "create", tag, "--title", f"RUAccent neural accentuation ({tag})",
+            ["gh", "release", "create", tag, "--prerelease",
+             "--title", f"RUAccent neural accentuation ({tag})",
              "--notes", "Optional RUAccent neural accentuation models for RuVox (MIT)."],
             check=True,
         )
