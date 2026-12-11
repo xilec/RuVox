@@ -18,4 +18,6 @@
 - [x] 3.4 Bundle-gated `termination` test (fails without the fix: 299 vs
   502 ms, ratio 0.60)
 - [x] 3.5 Bundle-gated `tempo` suite
-- [ ] 3.6 Manual pass: listen to the two sample texts in the dev app
+- [x] 3.6 Manual pass: listen to the two sample texts in the dev app
+- [x] 3.7 Bundle-gated mid-sentence boundary test: a cut chunk keeps the
+  chunker's pause (measured 320-321 ms against a sentence pause of 650 ms)

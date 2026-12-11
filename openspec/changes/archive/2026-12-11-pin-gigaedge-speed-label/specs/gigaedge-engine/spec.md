@@ -1,6 +1,19 @@
-## MODIFIED Requirements
+## REMOVED Requirements
 
 ### Requirement: Speed prosody label bounding
+
+**Reason**: The `3..=4` clamp is replaced by a fixed `speed` label. The clamp
+made the voice skip its slow end on every text; the fixed label keeps the
+default pace and still honors the per-voice `embedding_dims`.
+
+**Migration**: No data or API migration. The `gigaedge-engine` capability gains
+the `Fixed speed prosody label` requirement below; a voice without a `speed`
+feature, an explicit `force_feature_label_dict` value and a
+`question_label_dict` value keep their previous behavior.
+
+## ADDED Requirements
+
+### Requirement: Fixed speed prosody label
 
 The engine SHALL set the `speed` prosody label before it is passed to
 `full_text.onnx`. When the voice exposes a `speed` feature, every symbol of a

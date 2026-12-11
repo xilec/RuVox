@@ -11,6 +11,8 @@
 
 use std::path::{Path, PathBuf};
 
+use gigaedge::format::{FormattedText, format};
+use gigaedge::text::{ParagraphChunk, SentenceParams, split_paragraph_chunks};
 use gigaedge::{Engine, Synthesis};
 
 const TEXT: &str = "Метрика усреднена по двум лучшим голосам, и разброс по голосам \
@@ -39,6 +41,35 @@ fn words(synthesis: &Synthesis) -> Vec<(String, usize, usize)> {
                 timing.source.begin,
                 timing.source.end(),
             )
+        })
+        .collect()
+}
+
+/// The pause between the last word of every chunk and the first word of the
+/// next one, with both words.
+fn boundary_gaps(
+    formatted: &FormattedText,
+    chunks: &[ParagraphChunk],
+    synthesis: &Synthesis,
+) -> Vec<(u32, String, String)> {
+    chunks
+        .windows(2)
+        .filter_map(|pair| {
+            let end = formatted.source_range(pair[0].range);
+            let start = formatted.source_range(pair[1].range);
+            let last = synthesis
+                .words
+                .iter()
+                .rfind(|word| word.source.end() <= end.end())?;
+            let first = synthesis
+                .words
+                .iter()
+                .find(|word| word.source.begin >= start.begin)?;
+            Some((
+                first.start_ms.saturating_sub(last.end_ms),
+                last.text.clone(),
+                first.text.clone(),
+            ))
         })
         .collect()
 }
@@ -80,4 +111,40 @@ fn a_chunk_without_a_terminal_mark_keeps_the_pace() {
     assert_same_pace(&mut engine, TEXT, &format!("{TEXT}."));
     assert_same_pace(&mut engine, &format!("{TEXT};"), &format!("{TEXT}."));
     assert_same_pace(&mut engine, &format!("{TEXT}\""), &format!("{TEXT}.\""));
+}
+
+/// A sentence longer than the chunk budget is cut at a comma or a space. The
+/// engine terminates the piece, but the pause after it stays the chunker's
+/// clause or word pause: the boundary must stay shorter than a sentence pause.
+#[test]
+fn a_cut_chunk_does_not_get_the_sentence_pause() {
+    let Some(dir) = bundle() else {
+        eprintln!("no bundle, skipping");
+        return;
+    };
+    let mut text = String::from(
+        "Это проверка длинного предложения без завершающей точки, где перечисляются однородные \
+         пункты и уточнения",
+    );
+    for _ in 0..24 {
+        text.push_str(", и ещё один пункт с уточнением и примером использования");
+    }
+    text.push('.');
+    let formatted = format(&text);
+    let chunks = split_paragraph_chunks(formatted.text(), &SentenceParams::default());
+    assert!(
+        chunks.len() >= 3,
+        "the sentence must cross several chunks: {chunks:?}"
+    );
+    let mut engine = Engine::load(Path::new(&dir)).expect("load the bundle");
+    let synthesis = synthesize(&mut engine, &text);
+    let gaps = boundary_gaps(&formatted, &chunks, &synthesis);
+    assert_eq!(gaps.len(), chunks.len() - 1);
+    for (gap, last, first) in &gaps {
+        assert!(
+            *gap < 500,
+            "a {gap} ms pause after {last:?} before {first:?} reads as a sentence end, \
+             but the chunk was cut mid-sentence"
+        );
+    }
 }

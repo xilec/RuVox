@@ -18,4 +18,4 @@
 - [x] 3.2 `cargo clippy -p gigaedge --all-targets -- -D warnings`
 - [x] 3.3 `cargo test -p gigaedge --lib`
 - [x] 3.4 Bundle-gated tempo suite on the two sample texts
-- [ ] 3.5 Manual pass: listen to the two sample texts in the dev app
+- [x] 3.5 Manual pass: listen to the two sample texts in the dev app
