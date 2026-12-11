@@ -4,9 +4,29 @@ Notable changes in RuVox, in chronological order.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and streaming synthesis
 
 ### Added
+- **TeraTTSv2 engine** — an in-process engine runs the 99M TeraTTSv2
+  flow-matching model on ONNX Runtime at 44.1 kHz, with four Russian voices
+  (`ru_m5` default, `ru_f1`, `ru_f2`, `ru_m1`) and dictionary-based
+  accentuation; its ~410 MB model bundle is downloaded on demand from
+  Settings. Text-to-speech powered by TeraTTSv2 by TeraSpace
+  (Open RAIL-M; see `teratts/NOTICE`).
+- **Mixed Russian/English narration on TeraTTSv2** — Latin prose, brands and
+  code identifiers stay for the engine, which reads them in English with the
+  same selected voice, while numbers, units, URLs, emails and code blocks stay
+  with the Russian pipeline; the engine synthesizes language segments into one
+  44.1 kHz file with continuous word highlighting (#308, #311).
+- **GigaEdge TTS engine** — an in-process engine with two voices
+  («Женский»/«Мужской»), 24 kHz, and a ~220 MB bundle downloaded on demand
+  from Settings (#411).
+- **Optional neural accentuation for TeraTTSv2** — a new «Акцентуатор» card in
+  the model inventory downloads the RUAccent component (int8 ~150 MB, the
+  recommended variant, or fp32 ~500 MB) into `voices/ruaccent-nn/`, shows the
+  installed variant and frees it again on delete; without it the dictionary
+  keeps placing stress.
+
 - **Unreadable-character warning in the preview** — when the active engine's
   text frontend would drop a character (say `|` for TeraTTSv2), the normalized
   pane shows an error card naming the character, its code point and its source
@@ -16,9 +36,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
   prefilled upstream issue).
 
-- **Piper is no longer a selectable engine** — existing entries keep their
-  audio and legacy labels; new narration uses TeraTTSv2, GigaEdge or Silero
-  Native, each with an on-demand model bundle.
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
   engines through the shared contract for audio and word timings, keeping
   per-word highlighting and the queue's remaining-time estimate (#420).
@@ -29,8 +46,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   every bundle also shows its long-article `×N` speed and short-phrase latency,
   a second bar for the SIGMOS noise/reverb subscore, and a short engine note,
   or «нет данных» when an engine has no measured score.
-- **GigaEdge TTS engine** — a fifth engine: two voices («Женский»/«Мужской»),
-  24 kHz, and a ~220 MB bundle downloaded on demand from Settings (#411).
 - **Stage and remaining time on the queue card** — a processing card now names
   the stage that is running («Синтез…» / «Сохранение…») and, once measured, adds
   «осталось ~N мин»; a cancelled run stops updating the card at once (#402).
@@ -77,11 +92,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   hyphen, and such an entry is matched as a whole word: `UTF-8` → «у тэф
   восемь» wins over entries for its parts and over the built-in reading, while
   part entries keep working when no whole-word entry exists (#279).
-- **Optional neural accentuation for TeraTTSv2** — a new «Акцентуатор» card in
-  the model inventory downloads the RUAccent component (int8 ~150 MB, the
-  recommended variant, or fp32 ~500 MB) into `voices/ruaccent-nn/`, shows the
-  installed variant and frees it again on delete; without it the dictionary
-  keeps placing stress.
+- **Model bundle updates and cleanup** — Settings shows installed versions,
+  model ids and sizes for each engine bundle; checks
+  a small update channel, installs updates atomically with rollback, skips a
+  version, and deletes inactive assets; the generation snapshot records bundle
+  provenance (#317).
+- **Engine-scoped dictionaries** — the dictionary file now holds named
+  collections: a global one for every engine and optional per-engine ones.
+  Engine entries win on the same source word, the editor has a scope selector,
+  and import/export work on the selected collection; existing files migrate
+  losslessly into the global collection (#310).
+- **Russian words in the dictionary** — the source word may be a Russian
+  Cyrillic token (`замок`), so a wrong stress can be fixed with `зам+ок`; the
+  entry matches the exact word form, case-insensitively (#315).
+- **Inflected forms in the dictionary** — a Russian entry can list additional
+  exact word forms (`замка`, `замке`, …) that share its pronunciation, so one
+  entry covers the forms the user confirms without any runtime stemming; the
+  editor has a «Формы слова» field, forms persist in the TOML file, and an
+  unlisted inflection is still left alone (#316).
+- **Dictionary stress marks** — a pronunciation entry may now carry one `+`
+  immediately before a Russian vowel (`Москв+а`), and the mark reaches an
+  engine that supports stress: today the in-process Silero, where it
+  overrides the automatic accentuation. The `ttsd` sidecar drops the mark;
+  the dictionary form shows a help icon and validates the syntax
+  (#312).
 
 ### Changed
 - **GigaEdge reads single quotes as double quotes** — the model alphabet has no
@@ -98,11 +132,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   sentence-by-sentence synthesis; a paragraph longer than 700 characters or
   650 marked symbols is cut at a sentence or word boundary before the model's
   800-symbol limit.
-- **Piper voices verify their files at load** — each voice is described by a
-  `manifest.json` (format version, size and sha256 per file) written when the
-  voice downloads and backfilled once for voices installed earlier, so a
-  truncated or replaced voice file is reported instead of producing broken
-  audio (#415).
 - **Shorter pause when the narrator switches language** — TeraTTSv2 now
   leaves 40 ms instead of 200 ms between language segments, so an English term
   inside a Russian sentence no longer sounds like a sentence break; the
@@ -144,10 +173,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   мэй…»), while Russian sentences, the native route and every other construct
   keep their Russian reading (#371).
 - **TeraTTSv2 is the default engine** — a fresh config starts on it and the
-  first launch offers its ~410 MB bundle; declining runs the session on Piper
-  without persisting anything. Existing configs keep their engine, Silero
-  Native stays the ~230 MB alternative in Settings, Piper the zero-download
-  fallback, and the "experimental" label is gone (#359).
+  first launch offers its ~410 MB bundle; declining the offer opens
+  Settings → «Движок и голос» → «Модели и голоса» and persists nothing, so
+  the prompt returns on the next launch. Existing configs keep their engine,
+  Silero Native (~230 MB) and GigaEdge (~220 MB) stay alternatives in
+  Settings, and the "experimental" label is gone (#359).
 - **Settings split into sections with search** — the dialog is now a two-pane
   window with a section nav (engine and voice, text reading, notifications,
   storage, interface, dictionary, about), a search field that matches labels
@@ -204,10 +234,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   without a restart, survives engine switches, and `auto` keeps the behaviour
   of every existing engine; requesting native reading on an engine without an
   English voice falls back to transliteration with a hint (#330).
-- **Code blocks are read natively by TeraTTSv2 and Piper** — with «Читать
-  полностью», a fenced block is handed to those engines as code instead of
+- **Code blocks are read natively by TeraTTSv2** — with «Читать
+  полностью», a fenced block is handed to the engine as code instead of
   being spelled out in Russian; «Кратко» still announces the block on every
-  engine, and both Silero engines keep narrating it (#325).
+  engine, and the other engines keep narrating it (#325).
 - **English spelling rules** — the transliteration fallback now understands
   silent `e`, vowel digraphs, soft `c`/`g`, voiced `s`, and the common
   `-tion`/`-sion`/`-ture`/`-cial`/`-tial` endings, so words read closer to
@@ -216,6 +246,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   removed and the irregular/guard ones kept; listening-verified readings such
   as `method` → «мэтод» and `function` → «фанкшин» are curated (#306).
 
+- **Letter-digit tokens are spoken** — `p95`, `v2`, `x86`, `sha256` and
+  similar tokens no longer disappear from the audio on Russian-only engines:
+  a curated whole-token reading wins (`mp3`), otherwise the letter and digit
+  runs are read by their existing normalizers (`p95` → `пи девяносто пять`);
+  a native engine keeps the token for its own reading (#313).
+- **`IPv6` and `HTTP/2` read correctly** — an alphanumeric abbreviation is now
+  read as one Russian token (`ай пи ви шесть`, `эйч ти ти пи слэш два`) on
+  every engine instead of dropping the digit or half-transliterating the
+  token; a slash inside such a token is no longer mistaken for a file path.
+- **Curated reading audit** — acronyms now use the letter name `эл` that the spelling fallback already produces (`HTML` → `эйч ти эм эл`, `XML` → `икс эм эл`, `SQL` → `эс кью эл`, `GRAPHQL` → `граф кью эл`), `JPG` reads `джейпег` like `JPEG`, `PNG` reads `пи эн джи` instead of the unpronounceable `пнг`, `succ` reads `сак`, and code identifiers read `hello`, `image`, and `node` exactly like prose (`хеллоу`, `имидж`, `нод`), with `node` now reading `нод`; a test now fails when two dictionaries disagree on a shared word (#282).
+- **`IT_TERMS` keeps pronunciation only** — semantic translations and redundant entries are gone from the curated reading table: `function`, `string`, `array`, `object`, `repository`, `boolean`, and `refactor` now read as English words (`функшн`, `стринг`, `аррэй`, `обджект`, `репоситори`, `булин`, `рефактор`) instead of Russian translations, `method` reads `месод`, and 38 entries that only repeated the transliteration (`commit`, `index`, `docker`, `query`, …) no longer shadow it; the entries that keep an uppercase token from being spelled out (`TEST`, `DATA`, `APP`, `STRING`, …) stay, so every other reading is unchanged (#292).
+- **Long all-caps words are read as words, not spelled out** — `DEVELOPER`, `LINUX`, `UBUNTU`, `JAVASCRIPT`, and `SYSTEM` now read as `девелопер`, `линукс`, `убунту`, `джаваскрипт`, `систем` instead of letter by letter, while short or vowel-poor abbreviations (`API`, `HTML`, `SQL`, `JSON`) keep their letter-by-letter readings (#290).
+- **`stack`, `live`, `dry`, `run`, and `edge` read correctly in phrases** — `stack trace`, `live reload`, `dry run`, and `edge case` now read as `стэк трейс`, `лайв релоуд`, `драй ран`, `эдж кейс` from their curated single words, so the reading no longer depends on the separator between the words (#287).
+- **Closing the window quits by default** — a new Settings switch «Сворачивать в трей при закрытии окна» (off by default) brings back the old behavior of keeping the app running in the tray; the tray icon now appears only while the switch is on, so its menu and clipboard actions are unavailable when closing quits.
+- **English normalization handles common inflected forms** — known IT terms now compose a curated base reading with a phonetic suffix (e.g. `support` + `ing`), while raw transliteration remains the fallback for unknown forms.
+- **All-caps inflected IT terms are composed, not spelled out** — an uppercase form such as `SUPPORTING` or `FEATURES` now reads by its curated stem (`саппортинг`, `фичас`) instead of letter by letter (#288).
+- **Inflected forms that drop an "e" or a "y" read from their base** — `uses`/`using`/`cached`, `caches`, and `driver` now compose the curated `use`/`cache`/`drive` readings (`юзес`, `юзинг`, `кэшед`, `кэшес`, `драйвер`) instead of degrading to raw transliteration, and `species` no longer composes from `spec` (#291).
+
 ### Removed
 - **Unused player hotkey setting** — `player_hotkeys` carried defaults for ten
   shortcuts that nothing consumed (the player hardcodes its three keys and
@@ -223,8 +271,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   patch command and the TypeScript type; existing `config.json` files keep
   working because unknown fields are ignored on load, and the key disappears
   on the next save (#350).
+- **Piper is no longer a selectable engine** — existing entries keep their
+  audio and legacy labels; new narration uses TeraTTSv2, GigaEdge or Silero
+  Native, each with an on-demand model bundle.
 
 ### Fixed
+- **The update check finds the app release again** — the updater reads its
+  manifest from GitHub's `releases/latest`, and a model bundle published as a
+  normal release took that slot, so every check ended in a 404; model bundles
+  are now pre-releases (#438).
 - **A slash or equals sign in prose is spoken** — a branch name, a relative
   path or a formula kept its `/` or `=` and the engine dropped the character
   (`фит/квалити` → «фитквалити»); both now read «слэш» and «равно», one reading
@@ -248,9 +303,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 - **Silero Native reports synthesis progress** — a long run now reports each
   finished chunk, so the queue card shows «осталось ~N мин» instead of an
   open-ended stage clock.
-- **Piper reports synthesis progress** — a long run now reports each finished
-  chunk, so the queue card shows «осталось ~N мин» instead of an open-ended
-  stage clock.
 - **A `+` in the text no longer fails the whole narration** — TeraTTS read a
   literal plus as its stress mark, so a plus between words (a diff notation, an
   expression, a version range) made the prepared text one word longer than the
@@ -260,7 +312,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   instead of the recording.
 - **An engine failure no longer blames the ttsd sidecar** — the queue card showed
   «ttsd error [synthesis_failed]: Ошибка синтеза TeraTTS: …», naming a component
-  the run never touched. An in-process engine (TeraTTS, Silero Native, Piper)
+  the run never touched. An in-process engine (TeraTTS, Silero Native, GigaEdge)
   now stores its own sentence alone; the Python sidecar's failures keep their
   label and code.
 - **Interrupted entries no longer wait forever** — an entry left `pending` or
@@ -331,62 +383,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   the bracket pass could not edit it, so the whole synthesis aborted with
   `text_invalid_tags`; the pipeline now reads any leftover `<`/`>` once after
   every phase, while native code blocks still keep their delimiters.
-
-### Added
-- **Model bundle updates and cleanup** — Settings shows installed versions,
-  model ids, and sizes for Silero Native, TeraTTSv2, and Piper voices; checks
-  a small update channel, installs updates atomically with rollback, skips a
-  version, and deletes inactive assets; the generation snapshot records bundle
-  provenance (#317).
-- **Engine-scoped dictionaries** — the dictionary file now holds named
-  collections: a global one for every engine and optional per-engine ones.
-  Engine entries win on the same source word, the editor has a scope selector,
-  and import/export work on the selected collection; existing files migrate
-  losslessly into the global collection (#310).
-- **TeraTTSv2 engine** — a fourth TTS engine runs the 99M
-  TeraTTSv2 flow-matching model fully in-process on ONNX Runtime at 44.1 kHz,
-  with four Russian voices (`ru_m5` default, `ru_f1`, `ru_f2`, `ru_m1`) and
-  dictionary-based accentuation; its ~410 MB model bundle is downloaded on
-  demand from Settings. Text-to-speech powered by TeraTTSv2 by TeraSpace
-  (Open RAIL-M; see `teratts/NOTICE`).
-- **Mixed Russian/English narration on TeraTTSv2** — Latin prose, brands and
-  code identifiers stay for the engine, which reads them in English with the
-  same selected voice, while numbers, units, URLs, emails and code blocks stay
-  with the Russian pipeline; the engine synthesizes language segments into one
-  44.1 kHz file with continuous word highlighting (#308, #311).
-- **Russian words in the dictionary** — the source word may be a Russian
-  Cyrillic token (`замок`), so a wrong stress can be fixed with `зам+ок`; the
-  entry matches the exact word form, case-insensitively (#315).
-- **Inflected forms in the dictionary** — a Russian entry can list additional
-  exact word forms (`замка`, `замке`, …) that share its pronunciation, so one
-  entry covers the forms the user confirms without any runtime stemming; the
-  editor has a «Формы слова» field, forms persist in the TOML file, and an
-  unlisted inflection is still left alone (#316).
-- **Dictionary stress marks** — a pronunciation entry may now carry one `+`
-  immediately before a Russian vowel (`Москв+а`), and the mark reaches an
-  engine that supports stress: today the in-process Silero, where it
-  overrides the automatic accentuation. The `ttsd` sidecar and Piper strip
-  the mark; the dictionary form shows a help icon and validates the syntax
-  (#312).
-
-### Changed
-- **Letter-digit tokens are spoken** — `p95`, `v2`, `x86`, `sha256` and
-  similar tokens no longer disappear from the audio on Russian-only engines:
-  a curated whole-token reading wins (`mp3`), otherwise the letter and digit
-  runs are read by their existing normalizers (`p95` → `пи девяносто пять`);
-  a native engine keeps the token for its own reading (#313).
-- **`IPv6` and `HTTP/2` read correctly** — an alphanumeric abbreviation is now
-  read as one Russian token (`ай пи ви шесть`, `эйч ти ти пи слэш два`) on
-  every engine instead of dropping the digit or half-transliterating the
-  token; a slash inside such a token is no longer mistaken for a file path.
-- **Curated reading audit** — acronyms now use the letter name `эл` that the spelling fallback already produces (`HTML` → `эйч ти эм эл`, `XML` → `икс эм эл`, `SQL` → `эс кью эл`, `GRAPHQL` → `граф кью эл`), `JPG` reads `джейпег` like `JPEG`, `PNG` reads `пи эн джи` instead of the unpronounceable `пнг`, `succ` reads `сак`, and code identifiers read `hello`, `image`, and `node` exactly like prose (`хеллоу`, `имидж`, `нод`), with `node` now reading `нод`; a test now fails when two dictionaries disagree on a shared word (#282).
-- **`IT_TERMS` keeps pronunciation only** — semantic translations and redundant entries are gone from the curated reading table: `function`, `string`, `array`, `object`, `repository`, `boolean`, and `refactor` now read as English words (`функшн`, `стринг`, `аррэй`, `обджект`, `репоситори`, `булин`, `рефактор`) instead of Russian translations, `method` reads `месод`, and 38 entries that only repeated the transliteration (`commit`, `index`, `docker`, `query`, …) no longer shadow it; the entries that keep an uppercase token from being spelled out (`TEST`, `DATA`, `APP`, `STRING`, …) stay, so every other reading is unchanged (#292).
-- **Long all-caps words are read as words, not spelled out** — `DEVELOPER`, `LINUX`, `UBUNTU`, `JAVASCRIPT`, and `SYSTEM` now read as `девелопер`, `линукс`, `убунту`, `джаваскрипт`, `систем` instead of letter by letter, while short or vowel-poor abbreviations (`API`, `HTML`, `SQL`, `JSON`) keep their letter-by-letter readings (#290).
-- **`stack`, `live`, `dry`, `run`, and `edge` read correctly in phrases** — `stack trace`, `live reload`, `dry run`, and `edge case` now read as `стэк трейс`, `лайв релоуд`, `драй ран`, `эдж кейс` from their curated single words, so the reading no longer depends on the separator between the words (#287).
-- **Closing the window quits by default** — a new Settings switch «Сворачивать в трей при закрытии окна» (off by default) brings back the old behavior of keeping the app running in the tray; the tray icon now appears only while the switch is on, so its menu and clipboard actions are unavailable when closing quits.
-- **English normalization handles common inflected forms** — known IT terms now compose a curated base reading with a phonetic suffix (e.g. `support` + `ing`), while raw transliteration remains the fallback for unknown forms.
-- **All-caps inflected IT terms are composed, not spelled out** — an uppercase form such as `SUPPORTING` or `FEATURES` now reads by its curated stem (`саппортинг`, `фичас`) instead of letter by letter (#288).
-- **Inflected forms that drop an "e" or a "y" read from their base** — `uses`/`using`/`cached`, `caches`, and `driver` now compose the curated `use`/`cache`/`drive` readings (`юзес`, `юзинг`, `кэшед`, `кэшес`, `драйвер`) instead of degrading to raw transliteration, and `species` no longer composes from `spec` (#291).
 
 ## [0.6.0] — 2026-09-05
 
