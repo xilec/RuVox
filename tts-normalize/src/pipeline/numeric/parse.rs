@@ -125,6 +125,14 @@ const YEAR_WORD_PUNCTUATION: &[char] = &[
     '.', ',', ';', ':', '!', '?', '…', ')', '»', '"', '\'', '—', '–', '*', '_', '`', '~', ']', '}',
 ];
 
+/// Whether `ch` ends a line, for the paragraph boundary in [`year_word_at`].
+fn is_line_break(ch: char) -> bool {
+    matches!(
+        ch,
+        '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
 /// A year word that follows `pos`, matched case-insensitively and ignoring
 /// punctuation glued to it ("2024 год,", "2024 году.", "**2024 год**").
 ///
@@ -138,16 +146,19 @@ const YEAR_WORD_PUNCTUATION: &[char] = &[
 pub(crate) fn year_word_at(text: &str, pos: usize) -> Option<(YearWord, usize)> {
     let mut start = pos;
     let mut line_breaks = 0;
+    let mut after_cr = false;
     for ch in text[pos..].chars() {
         if !ch.is_whitespace() {
             break;
         }
-        if ch == '\n' {
+        // `\r\n` is one line break, not two.
+        if is_line_break(ch) && !(ch == '\n' && after_cr) {
             line_breaks += 1;
             if line_breaks > 1 {
                 return None;
             }
         }
+        after_cr = ch == '\r';
         start += ch.len_utf8();
     }
     let (token_end, token) = read_token(text, start);
@@ -1683,5 +1694,11 @@ mod tests {
             Some((YearWord::Abbreviation, "2024 г."))
         );
         assert_eq!(token_at("2024\n\nгод", 4), None);
+        assert_eq!(
+            token_at("2024\r\nгод", 4),
+            Some((YearWord::Nominative, "2024\r\nгод"))
+        );
+        assert_eq!(token_at("2024\r\n\r\nгод", 4), None);
+        assert_eq!(token_at("2024\u{2028}\u{2028}год", 4), None);
     }
 }

@@ -563,9 +563,23 @@ mod tests {
             read_all("2024 г.,", true),
             "две тысячи двадцать четвёртого года,"
         );
+    }
+
+    #[test]
+    fn year_word_stays_within_its_paragraph() {
+        // A hard wrap is still a separator: the year keeps its word.
+        assert_eq!(
+            read_all("2024\nгод", true),
+            "две тысячи двадцать четвёртый\nгод"
+        );
+        // A blank line ends the phrase: the word belongs to the next paragraph.
         assert_eq!(
             read_all("2024\n\nгод", true),
             "две тысячи двадцать четыре\n\nгод"
+        );
+        assert_eq!(
+            read_all("31.12.2024\n\nГод был тяжёлым.", true),
+            "тридцать первое декабря две тысячи двадцать четвёртого года\n\nГод был тяжёлым."
         );
     }
 
