@@ -101,8 +101,7 @@ pub trait StreamingEngine: Send {
     /// keeps a copy of it. The default is [`TextReadability::Unknown`]: an
     /// engine without a model alphabet (an eSpeak frontend) cannot answer,
     /// and guessing "readable" would hide a silent drop.
-    fn text_readability(&self, text: &str) -> TextReadability {
-        let _ = text;
+    fn text_readability(&self, _text: &str) -> TextReadability {
         TextReadability::Unknown
     }
 

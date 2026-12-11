@@ -253,6 +253,10 @@ mod tests {
     fn probe_reports_the_first_dropped_character() {
         let tail = symbols_tail();
         assert_eq!(first_dropped("Привет, мир\nвторой", &tail), None);
+        // The frontend rewrites the typographic dash, so it does not count
+        // as a dropped character.
+        assert_eq!(first_dropped("раз—два · три‑четыре", &tail), Some(('·', 8)));
+        assert_eq!(first_dropped("раз — два\u{2011}три", &tail), None);
         assert_eq!(first_dropped("привет | мир", &tail), Some(('|', 7)));
         assert_eq!(first_dropped("привет 😀", &tail), Some(('😀', 7)));
     }
