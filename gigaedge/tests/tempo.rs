@@ -17,12 +17,14 @@ use tts_normalize::pipeline::TTSPipeline;
 const QUALITY_TABLE: &str = include_str!("fixtures/tempo/quality-table.md");
 const SPEECH_UI_STATUS: &str = include_str!("fixtures/tempo/speech-ui-status.md");
 
-/// The table may not read faster than this. Prose in these fixtures sits
-/// around 4–7 vowels/s; before the change the table reached 8.2.
+/// The table may not read faster than this. With the fixed speed label `2` and
+/// chunk termination the fixture measures 4.78 vowels/s; the table used to
+/// reach 8.2 before the table normalization.
 const TABLE_MAX_RATE: f64 = 6.0;
 
-/// A four-second voiced window may not read faster than this. The old chunking
-/// mode reached 10.5 on the status fixture; the current mode stays below 7.0.
+/// A four-second voiced window may not read faster than this. With the fixed
+/// speed label `2` and chunk termination the status fixture measures 6.98; the
+/// old chunking mode reached 10.5 and the old `3..=4` clamp 6.95.
 const WINDOW_MAX_RATE: f64 = 8.0;
 
 const VOWELS: &str = "аеёиоуыэюяАЕЁИОУЫЭЮЯ";

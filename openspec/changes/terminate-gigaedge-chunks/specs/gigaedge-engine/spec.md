@@ -7,7 +7,7 @@ When the chunk text, ignoring trailing whitespace and closing quotes or
 brackets, does not end with `.`, `!` or `?`, the engine SHALL append `.` to the
 text it passes to the stresser and the model. The appended mark SHALL NOT
 change the source ranges of the words. A chunk that already ends with a
-sentence-final mark SHALL be passed through byte-identically.
+sentence-final mark SHALL be unchanged by the termination step.
 
 #### Scenario: A chunk cut at a semicolon
 
@@ -28,3 +28,11 @@ sentence-final mark SHALL be passed through byte-identically.
   quote or bracket
 - WHEN the chunk reaches the acoustic stage
 - THEN no mark is appended
+
+#### Scenario: A closing quote without a mark
+
+- GIVEN a paragraph chunk ending with a closing quote or bracket and no
+  sentence mark
+- WHEN the chunk reaches the acoustic stage
+- THEN a `.` is appended after the closing quote or bracket
+- AND the word source ranges are unchanged

@@ -28,6 +28,21 @@ fn synthesize(engine: &mut Engine, text: &str) -> Synthesis {
         .expect("synthesize")
 }
 
+/// The word text and its byte range in the normalized text, in order.
+fn words(synthesis: &Synthesis) -> Vec<(String, usize, usize)> {
+    synthesis
+        .words
+        .iter()
+        .map(|timing| {
+            (
+                timing.text.clone(),
+                timing.source.begin,
+                timing.source.end(),
+            )
+        })
+        .collect()
+}
+
 fn word_ms(synthesis: &Synthesis, word: &str) -> u32 {
     let timing = synthesis
         .words
@@ -43,6 +58,11 @@ fn assert_same_pace(engine: &mut Engine, unterminated: &str, terminated: &str) {
     let open_ms = word_ms(&open, "усреднена");
     let closed_ms = word_ms(&closed, "усреднена");
     let ratio = f64::from(open_ms) / f64::from(closed_ms);
+    assert_eq!(
+        words(&open),
+        words(&closed),
+        "termination must not move the word texts or their source ranges"
+    );
     assert!(
         ratio > 0.8,
         "{unterminated:?} reads {open_ms} ms vs {closed_ms} ms for the terminated text \
@@ -59,4 +79,5 @@ fn a_chunk_without_a_terminal_mark_keeps_the_pace() {
     let mut engine = Engine::load(Path::new(&dir)).expect("load the bundle");
     assert_same_pace(&mut engine, TEXT, &format!("{TEXT}."));
     assert_same_pace(&mut engine, &format!("{TEXT};"), &format!("{TEXT}."));
+    assert_same_pace(&mut engine, &format!("{TEXT}\""), &format!("{TEXT}.\""));
 }

@@ -3,20 +3,22 @@
 ### Requirement: Speed prosody label bounding
 
 The engine SHALL set the `speed` prosody label before it is passed to
-`full_text.onnx`. When the voice exposes a `speed` feature, every marked symbol
-SHALL carry the fixed label `2`, further bounded by that feature's
-`embedding_dims` so the value stays a valid label for the voice. The model's
-predicted label SHALL be ignored for this feature. A voice without a `speed`
-feature SHALL be unaffected. An explicit `force_feature_label_dict` value or a
-`question_label_dict` value for `speed` SHALL remain authoritative and MUST be
-applied after the fixed label. Other prosody features are not bounded.
+`full_text.onnx`. When the voice exposes a `speed` feature, every symbol of a
+letter token SHALL carry the fixed label `2`, further bounded by that feature's
+`embedding_dims` so the value stays a valid label for the voice. Rows that do
+not belong to a letter (spaces, punctuation, pauses) are outside this
+requirement. The model's predicted label SHALL be ignored for this feature. A
+voice without a `speed` feature SHALL be unaffected. An explicit
+`force_feature_label_dict` value or a `question_label_dict` value for `speed`
+SHALL remain authoritative and MUST be applied after the fixed label. Other
+prosody features are not bounded.
 
 #### Scenario: Prediction is ignored
 
 - GIVEN a voice whose `speed` feature has five labels
 - AND a token whose `speed` argmax is any label from `0` to `4`
 - WHEN the prosody labels are built
-- THEN every marked symbol of that token carries the label `2`
+- THEN every symbol of that token carries the label `2`
 
 #### Scenario: The fixed label respects embedding_dims
 
