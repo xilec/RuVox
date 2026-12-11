@@ -211,6 +211,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 - **Year words survive punctuation** — «2026 год,» / «в 2024 году.» now
   read as ordinals, a written date no longer says «года года», and
   «2020–2024 годы.» keeps its range reading instead of dropping to a cardinal.
+- **Markdown tables no longer race** — a table used to reach the engine as one
+  punctuation-free run, so the model rushed through it (~8.2 syllables/s
+  against 4–7 in prose). Rows now read as «метка. значение; значение.» with the
+  delimiter row dropped and the cells still going through number and English
+  normalization; the table reads at 3.8 syllables/s.
 - **Silero Native reports synthesis progress** — a long run now reports each
   finished chunk, so the queue card shows «осталось ~N мин» instead of an
   open-ended stage clock.
