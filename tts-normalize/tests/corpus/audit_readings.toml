@@ -1,0 +1,59 @@
+# Prose readings fixed by the normalization audit (change
+# `fix-normalization-readings`): a leftover slash and equals sign are spoken,
+# a hex hash reads per character, and the audit's dictionary terms resolve.
+
+[[case]]
+id = "audit_readings/branch-slash"
+subcategory = "slash"
+status = "locked"
+input = "Ветка feat/quality-metrics-ui готова"
+expected = "Ветка фит слэш квалити метрикс ю ай готова"
+
+[[case]]
+id = "audit_readings/relative-path"
+subcategory = "slash"
+status = "locked"
+input = "правки в ai/rules/conventions.md"
+expected = "правки в эй ай слэш рулс слэш конвеншнс.эм ди"
+
+[[case]]
+id = "audit_readings/slash-run"
+subcategory = "slash"
+status = "locked"
+input = "путь a//b"
+expected = "путь эй слэш слэш би"
+
+[[case]]
+id = "audit_readings/equals-in-prose"
+subcategory = "operator"
+status = "locked"
+input = "scrollWidth = clientWidth"
+expected = "скролл видс равно клиент видс"
+
+[[case]]
+id = "audit_readings/commit-hash"
+subcategory = "hash"
+status = "locked"
+input = "50c6792 и 7ec8812"
+expected = "пять ноль си шесть семь девять два и семь и си восемь восемь один два"
+
+[[case]]
+id = "audit_readings/all-digit-token-is-a-number"
+subcategory = "hash"
+status = "locked"
+input = "506792"
+expected = "пятьсот шесть тысяч семьсот девяносто два"
+
+[[case]]
+id = "audit_readings/tool-names"
+subcategory = "dictionary"
+status = "locked"
+input = "pnpm install и npm run и npx"
+expected = "пнпм инсталл и нпм ран и нпкс"
+
+[[case]]
+id = "audit_readings/curated-terms"
+subcategory = "dictionary"
+status = "locked"
+input = "tauri и qmetrics и changelog и md"
+expected = "таури и кью метрикс и чейнджлог и эм ди"

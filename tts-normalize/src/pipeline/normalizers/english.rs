@@ -139,6 +139,10 @@ pub static IT_TERMS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| {
     m.insert("django", "джанго");
     m.insert("fastapi", "фаст эй пи ай");
     m.insert("github", "гитхаб");
+    m.insert("tauri", "таури");
+    m.insert("pnpm", "пнпм");
+    m.insert("npm", "нпм");
+    m.insert("npx", "нпкс");
     // Additional common terms
     m.insert("daily", "дейли");
     m.insert("standup", "стендап");
@@ -204,6 +208,8 @@ pub static IT_TERMS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| {
     m.insert("download", "даунлоад");
     m.insert("upload", "аплоад");
     m.insert("api", "эй пи ай");
+    m.insert("ui", "ю ай");
+    m.insert("ai", "эй ай");
     m.insert("src", "сорс");
     m.insert("tmp", "темп");
     m.insert("etc", "етс");
@@ -211,6 +217,7 @@ pub static IT_TERMS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| {
     m.insert("pdf", "пэ дэ эф");
     m.insert("txt", "тэкст");
     m.insert("csv", "си эс ви");
+    m.insert("md", "эм ди");
     m.insert("jpg", "джейпег");
     m.insert("svg", "эс ви джи");
     m.insert("mp3", "эм пэ три");
@@ -318,6 +325,10 @@ pub static ENGLISH_WORDS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(
     m.insert("plugin", "плагин");
     m.insert("unavailable", "анэвейлабл");
     m.insert("turn", "тёрн");
+    // Layout and project vocabulary.
+    m.insert("width", "видс");
+    m.insert("changelog", "чейнджлог");
+    m.insert("qmetrics", "кью метрикс");
     // Git and shells
     m.insert("head", "хээд");
     m.insert("force", "форс");
