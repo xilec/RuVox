@@ -151,6 +151,16 @@ impl Engine {
         } else {
             slice
         };
+        // The duration model shortens the whole utterance when its text has
+        // no sentence-final mark (a `;` or a chunk cut mid-sentence), so the
+        // acoustic stage always sees a terminated sentence.
+        let terminated;
+        let slice = if ends_with_sentence_mark(slice) {
+            slice
+        } else {
+            terminated = format!("{}.", slice.trim_end());
+            terminated.as_str()
+        };
         let items = self.stresser.stress(slice)?;
         let (prepared, dropped) = self.stresser.prepare(&items, &self.alphabet)?;
         if !dropped.is_empty() {
@@ -386,6 +396,47 @@ struct PendingWord {
 
 fn shift(base: TextRange, range: TextRange) -> TextRange {
     TextRange::new(base.begin + range.begin, range.size)
+}
+
+/// Whether `text` ends with a sentence-final mark, ignoring a closing quote
+/// or bracket. The duration model compresses an utterance whose text has no
+/// terminal mark, so the acoustic stage must not receive one.
+fn ends_with_sentence_mark(text: &str) -> bool {
+    for ch in text.trim_end().chars().rev() {
+        match ch {
+            '"' | ')' | ']' | '}' | '»' | '”' => continue,
+            '.' | '!' | '?' => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod sentence_mark_tests {
+    use super::ends_with_sentence_mark;
+
+    #[test]
+    fn accepts_a_period() {
+        assert!(ends_with_sentence_mark("привет."));
+        assert!(ends_with_sentence_mark("привет!"));
+        assert!(ends_with_sentence_mark("привет?"));
+        assert!(ends_with_sentence_mark("привет. "));
+    }
+
+    #[test]
+    fn accepts_a_mark_before_a_closing_quote() {
+        assert!(ends_with_sentence_mark("привет."));
+        assert!(ends_with_sentence_mark("он сказал \"привет.\""));
+    }
+
+    #[test]
+    fn rejects_a_chunk_without_a_terminal_mark() {
+        assert!(!ends_with_sentence_mark("привет"));
+        assert!(!ends_with_sentence_mark("привет;"));
+        assert!(!ends_with_sentence_mark("привет:"));
+        assert!(!ends_with_sentence_mark(""));
+    }
 }
 
 #[cfg(test)]

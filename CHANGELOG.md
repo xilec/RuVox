@@ -216,6 +216,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   against 4–7 in prose). Rows now read as «метка. значение; значение.» with the
   delimiter row dropped and the cells still going through number and English
   normalization; the table reads at 3.8 vowels/s.
+- **GigaEdge no longer races through an unterminated chunk** — a chunk cut at
+  `;` or at the character budget reached the duration model without a final
+  `.`, `!` or `?`, and the model compressed the whole utterance (the same 23
+  words took 4.98 s without the mark and 8.22 s with it; a 500 ms word became
+  299 ms). The engine now terminates every chunk before the acoustic stage,
+  keeping the appended mark out of the word ranges.
 - **Silero Native reports synthesis progress** — a long run now reports each
   finished chunk, so the queue card shows «осталось ~N мин» instead of an
   open-ended stage clock.

@@ -1,0 +1,30 @@
+## ADDED Requirements
+
+### Requirement: Chunk termination
+
+The engine SHALL terminate every paragraph chunk before the acoustic stage.
+When the chunk text, ignoring trailing whitespace and closing quotes or
+brackets, does not end with `.`, `!` or `?`, the engine SHALL append `.` to the
+text it passes to the stresser and the model. The appended mark SHALL NOT
+change the source ranges of the words. A chunk that already ends with a
+sentence-final mark SHALL be passed through byte-identically.
+
+#### Scenario: A chunk cut at a semicolon
+
+- GIVEN a paragraph chunk whose last non-space character is `;`
+- WHEN the chunk reaches the acoustic stage
+- THEN the text ends with `.`
+- AND the word source ranges are unchanged
+
+#### Scenario: A terminated chunk is untouched
+
+- GIVEN a paragraph chunk ending with `.`, `!` or `?`
+- WHEN the chunk reaches the acoustic stage
+- THEN no mark is appended
+
+#### Scenario: A closing quote after the mark
+
+- GIVEN a paragraph chunk ending with a sentence mark followed by a closing
+  quote or bracket
+- WHEN the chunk reaches the acoustic stage
+- THEN no mark is appended
