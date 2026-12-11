@@ -79,10 +79,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   hands GigaEdge `"` in their place (the profile decides: other engines keep
   the quote). Without it a text with `'цитата'` would be reported unreadable and
   blocked in the preview.
-- **GigaEdge bounds its speed outlier** — the duration model's per-token
-  `speed` prosody label is clamped to the slower `3..=4` range, so a long
-  code-heavy line no longer runs away from its neighbours; an explicit voice
-  override still wins.
+- **GigaEdge pins its speed label** — the duration model's per-token `speed`
+  prosody label is fixed at `2` instead of following the prediction (the
+  previous `3..=4` clamp made ordinary prose read slowly); a voice without the
+  feature and an explicit override still win.
 - **GigaEdge speaks whole paragraphs** — the engine now sends one paragraph per
   model start and uses zero noise, which keeps the rate and F0 steadier than
   sentence-by-sentence synthesis; a paragraph longer than 700 characters or
@@ -224,6 +224,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 - **Year words survive punctuation** — «2026 год,» / «в 2024 году.» now
   read as ordinals, a written date no longer says «года года», and
   «2020–2024 годы.» keeps its range reading instead of dropping to a cardinal.
+- **Markdown tables no longer race** — a table used to reach the engine as one
+  punctuation-free run, so the model rushed through it (~8.2 vowels/s
+  against 4–7 in prose). Rows now read as «метка. значение; значение.» with the
+  delimiter row dropped and the cells still going through number and English
+  normalization; the table reads at 3.8 vowels/s.
+- **GigaEdge no longer races through an unterminated chunk** — a chunk cut at
+  `;` or at the character budget reached the duration model without a final
+  `.`, `!` or `?`, and the model compressed the whole utterance (the same 23
+  words took 4.98 s without the mark and 8.22 s with it; a 500 ms word became
+  299 ms). The engine now terminates every chunk before the acoustic stage,
+  keeping the appended mark out of the word ranges.
 - **Silero Native reports synthesis progress** — a long run now reports each
   finished chunk, so the queue card shows «осталось ~N мин» instead of an
   open-ended stage clock.

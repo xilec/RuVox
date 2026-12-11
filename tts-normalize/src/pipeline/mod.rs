@@ -1142,27 +1142,32 @@ impl TTSPipeline {
         // Numbered lists: "1. " → "первое: ". Gated with the digit phases: the
         // marker is a number, and an engine that reads digits itself does not
         // need it spelled out.
-        if !expand_digits {
-            return;
+        if expand_digits {
+            let num = &self.number_normalizer;
+            tracked.sub(re_md_list_number(), |caps| {
+                let n: u32 = caps.get(1).unwrap().as_str().parse().unwrap_or(0);
+                let ordinal = match n {
+                    1 => "первое".to_string(),
+                    2 => "второе".to_string(),
+                    3 => "третье".to_string(),
+                    4 => "четвёртое".to_string(),
+                    5 => "пятое".to_string(),
+                    6 => "шестое".to_string(),
+                    7 => "седьмое".to_string(),
+                    8 => "восьмое".to_string(),
+                    9 => "девятое".to_string(),
+                    10 => "десятое".to_string(),
+                    _ => num.normalize_number(&n.to_string()),
+                };
+                format!("{}:", ordinal)
+            });
         }
-        let num = &self.number_normalizer;
-        tracked.sub(re_md_list_number(), |caps| {
-            let n: u32 = caps.get(1).unwrap().as_str().parse().unwrap_or(0);
-            let ordinal = match n {
-                1 => "первое".to_string(),
-                2 => "второе".to_string(),
-                3 => "третье".to_string(),
-                4 => "четвёртое".to_string(),
-                5 => "пятое".to_string(),
-                6 => "шестое".to_string(),
-                7 => "седьмое".to_string(),
-                8 => "восьмое".to_string(),
-                9 => "девятое".to_string(),
-                10 => "десятое".to_string(),
-                _ => num.normalize_number(&n.to_string()),
-            };
-            format!("{}:", ordinal)
-        });
+
+        // Markdown tables: the delimiter row is structure, not speech; each
+        // remaining row reads as its label and its values (change
+        // `read-markdown-tables`). Runs after the list pass so a row whose
+        // label starts with "1. " is not mistaken for a numbered list.
+        normalizers::tables::normalize(tracked);
     }
 
     /// Whole-token user-dictionary pass for hyphenated keys (change

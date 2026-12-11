@@ -242,7 +242,7 @@ fn word_end_after(text: &str, start: usize) -> usize {
     end
 }
 
-fn is_sentence_end(ch: char) -> bool {
+pub(crate) fn is_sentence_end(ch: char) -> bool {
     matches!(ch, '.' | '!' | '?' | '…')
 }
 

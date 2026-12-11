@@ -460,41 +460,88 @@ first chunk, one increasing report per finished chunk, and
 - THEN progress starts at `(0, N)` and ends at `(N, N)` with no decreasing
   `done`
 
-### Requirement: Speed prosody label bounding
+### Requirement: Fixed speed prosody label
 
-The engine SHALL bound the predicted `speed` prosody label before it is passed
-to `full_text.onnx`. When the voice exposes a `speed` feature, the predicted
-label SHALL be clamped to the inclusive range `3..=4`, further bounded by that
-feature's `embedding_dims` so the value stays a valid label for the voice. A
-voice without a `speed` feature SHALL be unaffected. The clamp SHALL apply only
-to the model prediction: an explicit `force_feature_label_dict` value or a
-`question_label_dict` value for `speed` SHALL remain authoritative and MUST be
-applied after the clamp. Other prosody features are not bounded.
+The engine SHALL set the `speed` prosody label before it is passed to
+`full_text.onnx`. When the voice exposes a `speed` feature, every symbol of a
+letter token SHALL carry the fixed label `2`, further bounded by that feature's
+`embedding_dims` so the value stays a valid label for the voice. Rows that do
+not belong to a letter (spaces, punctuation, pauses) are outside this
+requirement. The model's predicted label SHALL be ignored for this feature. A
+voice without a `speed` feature SHALL be unaffected. An explicit
+`force_feature_label_dict` value or a `question_label_dict` value for `speed`
+SHALL remain authoritative and MUST be applied after the fixed label. Other
+prosody features are not bounded.
 
-#### Scenario: Fast prediction is raised to the lower bound
-
-- GIVEN a voice whose `speed` feature has five labels
-- AND a token whose `speed` argmax is `0`, `1` or `2`
-- WHEN the prosody labels are built
-- THEN every marked symbol of that token carries the label `3`
-
-#### Scenario: Labels inside the bound are preserved
+#### Scenario: Prediction is ignored
 
 - GIVEN a voice whose `speed` feature has five labels
-- AND a token whose `speed` argmax is `3` or `4`
+- AND a token whose `speed` argmax is any label from `0` to `4`
 - WHEN the prosody labels are built
-- THEN the token keeps its predicted label
+- THEN every symbol of that token carries the label `2`
+
+#### Scenario: The fixed label respects embedding_dims
+
+- GIVEN a voice whose `speed` feature has fewer than three labels
+- WHEN the prosody labels are built
+- THEN the token carries the largest valid label for that feature
 
 #### Scenario: Explicit speed override wins
 
 - GIVEN a voice whose `force_feature_label_dict` sets `speed` to `1`
 - WHEN the prosody labels are built from a token whose argmax is `0`
-- THEN the token carries the label `1`, not the clamped `3`
+- THEN the token carries the label `1`, not the fixed `2`
 
 #### Scenario: Voice without speed is unchanged
 
 - GIVEN a voice whose `feature_names` do not contain `speed`
 - WHEN the prosody labels are built
-- THEN the other feature labels keep their predicted values and no clamp is
-  applied
+- THEN the other feature labels keep their predicted values and no fixed
+  `speed` label is applied
+
+### Requirement: Chunk termination
+
+The engine SHALL terminate every paragraph chunk before the acoustic stage.
+When the chunk text, ignoring trailing whitespace and closing quotes or
+brackets, does not end with `.`, `!` or `?`, the engine SHALL append `.` to the
+text it passes to the stresser and the model. The appended mark SHALL NOT
+change the source ranges of the words or the pause after the chunk: a piece
+cut at a comma or a space keeps the chunker's clause or word pause. A chunk
+that already ends with a sentence-final mark SHALL be unchanged by the
+termination step.
+
+#### Scenario: A chunk cut at a semicolon
+
+- GIVEN a paragraph chunk whose last non-space character is `;`
+- WHEN the chunk reaches the acoustic stage
+- THEN the text ends with `.`
+- AND the word source ranges are unchanged
+
+#### Scenario: A terminated chunk is untouched
+
+- GIVEN a paragraph chunk ending with `.`, `!` or `?`
+- WHEN the chunk reaches the acoustic stage
+- THEN no mark is appended
+
+#### Scenario: A closing quote after the mark
+
+- GIVEN a paragraph chunk ending with a sentence mark followed by a closing
+  quote or bracket
+- WHEN the chunk reaches the acoustic stage
+- THEN no mark is appended
+
+#### Scenario: A cut chunk keeps the chunker's pause
+
+- GIVEN a chunk cut mid-sentence at a comma or a space
+- WHEN the chunk is terminated
+- THEN the pause after the chunk is the chunker's clause or word pause, not
+  the sentence pause
+
+#### Scenario: A closing quote without a mark
+
+- GIVEN a paragraph chunk ending with a closing quote or bracket and no
+  sentence mark
+- WHEN the chunk reaches the acoustic stage
+- THEN a `.` is appended after the closing quote or bracket
+- AND the word source ranges are unchanged
 

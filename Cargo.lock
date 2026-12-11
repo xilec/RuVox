@@ -1780,6 +1780,7 @@ dependencies = [
  "tracing",
  "tts-contract",
  "tts-engine",
+ "tts-normalize",
 ]
 
 [[package]]

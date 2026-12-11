@@ -870,6 +870,77 @@ fn markdown_blockquote_markers_are_not_read() {
 }
 
 #[test]
+fn markdown_table_rows_read_as_label_and_values() {
+    let mut p = TTSPipeline::new();
+    let mut profile = *native_profile();
+    profile.reads_latin_natively = false;
+    profile.digits = Digits::Expanded;
+    let out = p.process_for_engine(
+        "| Движок | Качество |\n|---|---|\n| GigaEdge | 83 | 73 |\n| Piper | 58 |",
+        &profile,
+    );
+    assert_eq!(
+        out.text,
+        "Движок. Качество.\nGigaEdge. восемьдесят три; семьдесят три.\nпайпер. пятьдесят восемь."
+    );
+}
+
+#[test]
+fn a_pipe_line_without_a_delimiter_row_is_not_a_table() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("a | b\nc | d", native_profile());
+    assert_eq!(out.text, "a | b\nc | d");
+}
+
+#[test]
+fn a_table_without_outer_pipes_reads_the_same() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("A | B\n---|---\n1 | 2", native_profile());
+    assert_eq!(out.text, "A. B.\n1. 2.");
+}
+
+#[test]
+fn table_alignment_colons_are_not_spoken() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("| A | B |\n|:---|---:|\n| 1 | 2 |", native_profile());
+    assert_eq!(out.text, "A. B.\n1. 2.");
+}
+
+#[test]
+fn a_table_label_ending_in_a_colon_gets_one_stop() {
+    let mut p = TTSPipeline::new();
+    let mut profile = *native_profile();
+    profile.reads_latin_natively = false;
+    profile.digits = Digits::Expanded;
+    let out = p.process_for_engine("| Метрика: | 5 |\n|---|---|", &profile);
+    assert_eq!(out.text, "Метрика. пять.");
+}
+
+#[test]
+fn a_stray_delimiter_row_is_dropped() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine(
+        "| A | B |\n|---|---|\n| 1 | 2 |\n| C | D |\n|---|---|\n| 3 | 4 |",
+        native_profile(),
+    );
+    assert_eq!(out.text, "A. B.\n1. 2.\nC. D.\n3. 4.");
+}
+
+#[test]
+fn table_cells_keep_their_own_sentence_punctuation() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("| A | B. |\n|---|---|\n| C | D?! |", native_profile());
+    assert_eq!(out.text, "A. B.\nC. D?!");
+}
+
+#[test]
+fn table_empty_cells_do_not_produce_empty_sentences() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("| A | | C |\n|---|---|---|\n| 1 | | 2 |", native_profile());
+    assert_eq!(out.text, "A. C.\n1. 2.");
+}
+
+#[test]
 fn user_dictionary_applies_under_a_native_profile() {
     let mut p = TTSPipeline::new();
     let mut dict = UserDictionary::default();
