@@ -22,9 +22,10 @@ use crate::error::{Error, OrtResultExt, Result};
 use crate::frontend::FrontendConfig;
 use crate::frontend::accentor::Accentor;
 use crate::frontend::homosolver::HomoSolver;
-use crate::frontend::text::{BuiltSequence, build_sequence, prepare_text_input};
+use crate::frontend::text::{BuiltSequence, build_sequence, first_dropped, prepare_text_input};
 use crate::lock_session;
 use crate::timestamps::SymbolDuration;
+use tts_contract::TextReadability;
 
 /// Per-stage wall times of one synthesis, collected with `Instant` around
 /// each pipeline stage (a handful of clock reads per call — negligible
@@ -101,6 +102,21 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// The first character the text frontend would drop, if any.
+    ///
+    /// The probe reuses the frontend's own keep-set (`symbols[3:]` plus `^`)
+    /// and normalization rules, so the answer matches what `prepare` does to
+    /// the same text; it never starts a load because the engine is loaded.
+    pub fn text_readability(&self, text: &str) -> TextReadability {
+        match first_dropped(text, &self.symbols_tail) {
+            Some((character, char_index)) => TextReadability::Unreadable {
+                character,
+                char_index,
+            },
+            None => TextReadability::Readable,
+        }
+    }
+
     /// Verify the bundle, open the always-needed sessions (the rate-specific
     /// PQMF filters are lazy-opened on first use), load the frontend.
     #[instrument(skip_all, fields(dir = %bundle_dir.display()))]

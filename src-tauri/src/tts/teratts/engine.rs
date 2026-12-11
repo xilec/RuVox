@@ -44,6 +44,7 @@ use crate::tts::{
     CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
     WordTimestamp,
 };
+use tts_contract::TextReadability;
 use tts_engine::{CancelToken, StreamingEngine, SynthesisInput, TimedEngine, TimedWord};
 
 /// In-process TeraTTSv2 engine (ONNX Runtime, no Python).
@@ -384,6 +385,18 @@ impl TtsEngine for TeraTtsEngine {
 
     async fn model_info(&self, _voice: &str) -> Option<ModelInfo> {
         Self::bundle_model_info(&self.bundle_dir)
+    }
+
+    async fn text_readability(&self, text: String) -> TextReadability {
+        let Some(engine) = self.loaded.read().await.clone() else {
+            return TextReadability::Unknown;
+        };
+        tokio::task::spawn_blocking(move || {
+            let engine = engine.lock();
+            teratts::Engine::text_readability(&engine, &text)
+        })
+        .await
+        .unwrap_or(TextReadability::Unknown)
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {

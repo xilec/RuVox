@@ -49,6 +49,7 @@ use crate::tts::{
     CharMappingEntry, ModelInfo, ProgressSink, SynthesisStage, SynthesizeOutput, TtsError,
     WordTimestamp,
 };
+use tts_contract::TextReadability;
 use tts_engine::{CancelToken, SynthesisInput, TimedEngine, TimedWord};
 
 /// In-process GigaEdge engine (ONNX Runtime, no Python).
@@ -351,6 +352,18 @@ impl TtsEngine for GigaEdgeEngine {
             .await
             .ok()
             .flatten()
+    }
+
+    async fn text_readability(&self, text: String) -> TextReadability {
+        let Some(engine) = self.loaded.read().await.clone() else {
+            return TextReadability::Unknown;
+        };
+        tokio::task::spawn_blocking(move || {
+            let engine = engine.lock();
+            engine.text_readability(&text)
+        })
+        .await
+        .unwrap_or(TextReadability::Unknown)
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {

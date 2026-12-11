@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tts_contract::TextProfile;
+use tts_contract::{TextProfile, TextReadability};
 use tts_engine::{CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput};
 
 use crate::profile::CHUNK;
@@ -41,6 +41,10 @@ impl StreamingEngine for SileroNative {
 
     fn text_profile(&self) -> &'static TextProfile {
         &crate::profile::PROFILE
+    }
+
+    fn text_readability(&self, text: &str) -> TextReadability {
+        self.engine.text_readability(text)
     }
 
     /// The model narrates punctuation, so a paragraph break is spoken, not

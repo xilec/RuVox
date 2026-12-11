@@ -66,6 +66,26 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// The first character the marked-text stage would drop or reject, if any.
+    ///
+    /// The alphabet is the voice's own `supported_characters` from the bundle.
+    /// Whitespace is skipped: separators are normalized to a space before
+    /// encoding and paragraph breaks belong to the chunker.
+    pub fn text_readability(&self, text: &str) -> tts_contract::TextReadability {
+        for (char_index, character) in text.chars().enumerate() {
+            if character.is_whitespace() {
+                continue;
+            }
+            if !self.alphabet.contains(character) {
+                return tts_contract::TextReadability::Unreadable {
+                    character,
+                    char_index,
+                };
+            }
+        }
+        tts_contract::TextReadability::Readable
+    }
+
     /// Load a verified bundle from `dir`.
     pub fn load(dir: &Path) -> Result<Self> {
         Self::load_with(dir, &EngineParams::default())

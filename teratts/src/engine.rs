@@ -321,6 +321,34 @@ impl Engine {
         &self.bundle.manifest().voices
     }
 
+    /// The first character the text frontend would drop, if any.
+    ///
+    /// Mirrors `text::prepare_with`'s gate: NFKD-normalize the character (the
+    /// frontend normalizes the whole string, and NFKD decomposes per
+    /// character) and ask the model's own indexer whether it has a token.
+    /// Whitespace is never reported: the frontend maps it to a space instead
+    /// of dropping it, and paragraph breaks belong to the chunker.
+    pub fn text_readability(&self, text: &str) -> tts_contract::TextReadability {
+        use unicode_normalization::UnicodeNormalization as _;
+
+        for (index, original) in text.chars().enumerate() {
+            if original.is_whitespace() {
+                continue;
+            }
+            let dropped = original
+                .to_string()
+                .nfkd()
+                .any(|c| !c.is_whitespace() && !self.indexer.supports(c));
+            if dropped {
+                return tts_contract::TextReadability::Unreadable {
+                    character: original,
+                    char_index: index,
+                };
+            }
+        }
+        tts_contract::TextReadability::Readable
+    }
+
     /// Model identity for the generation snapshot.
     pub fn model_info(&self) -> ModelInfo {
         let manifest = self.bundle.manifest();

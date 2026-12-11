@@ -21,7 +21,7 @@ use super::{CharMappingEntry, ModelInfo, ProgressSink, SynthesizeOutput, TtsErro
 use crate::pipeline::Span;
 
 use crate::tts::profiles;
-use tts_contract::TextProfile;
+use tts_contract::{TextProfile, TextReadability};
 
 pub use tts_normalize::EngineKind;
 
@@ -47,6 +47,18 @@ pub trait TtsEngine: Send + Sync {
     /// overrides this method.
     fn text_profile(&self) -> &'static TextProfile {
         profiles::profile_for(self.kind())
+    }
+
+    /// Whether the text frontend of the active engine can read `text`, and
+    /// which character it would silently drop first.
+    ///
+    /// Default: [`TextReadability::Unknown`] — an engine without a model
+    /// alphabet (the eSpeak frontend) cannot answer, and guessing "readable"
+    /// would hide a silent drop. An engine that is not loaded yet answers
+    /// `Unknown` too: the probe never starts a load.
+    async fn text_readability(&self, text: String) -> TextReadability {
+        let _ = text;
+        TextReadability::Unknown
     }
 
     /// Load the model. Idempotent — calling it twice should be a no-op.

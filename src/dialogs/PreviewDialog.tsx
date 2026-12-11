@@ -16,10 +16,13 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { Rnd } from 'react-rnd';
 import classes from './PreviewDialog.module.css';
 import { commands } from '../lib/tauri';
-import type { EntryFormat } from '../lib/tauri';
+import type { EntryFormat, UnreadableCharacter } from '../lib/tauri';
+import { displayEngine } from '../lib/generationDisplay';
+import { formatBugPrompt, formatCodepoint, issueUrl } from '../lib/previewReport';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { isSingleSourceToken } from '../lib/userDictionary';
@@ -156,6 +159,9 @@ export function PreviewDialog({
   const [skipShortTexts, setSkipShortTexts] = useState(false);
   const [playWhenReady, setPlayWhenReady] = useState(true);
   const [normalized, setNormalized] = useState<string>('');
+  // Set when the active engine cannot read the normalized text: the right
+  // pane shows the error card instead.
+  const [unreadable, setUnreadable] = useState<UnreadableCharacter | null>(null);
   const [loading, setLoading] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [syncScroll, setSyncScroll] = useState(false);
@@ -174,6 +180,9 @@ export function PreviewDialog({
 
   const leftPaneRef = useRef<HTMLPreElement>(null);
   const rightPaneRef = useRef<HTMLPreElement>(null);
+  // The last extracted source string — the text `previewNormalize` saw and
+  // the one every position in the report refers to.
+  const sourceRef = useRef('');
   // Guard against sync-scroll ping-pong: setting one pane's scrollTop fires
   // a scroll event on it, which would otherwise re-sync back to the source.
   const syncingRef = useRef(false);
@@ -220,8 +229,12 @@ export function PreviewDialog({
   useEffect(() => {
     if (!opened) return;
     const source = previewTextFor(editedText, effectiveFormat);
+    // The report needs the exact string the positions refer to, which is the
+    // extracted text, not the raw clipboard/edited text.
+    sourceRef.current = source;
     if (!source.trim()) {
       setNormalized('');
+      setUnreadable(null);
       setLoading(false);
       return;
     }
@@ -233,11 +246,16 @@ export function PreviewDialog({
       commands
         .previewNormalize(source)
         .then((result) => {
-          if (!stale) setNormalized(result.normalized);
+          if (!stale) {
+            setNormalized(result.normalized);
+            setUnreadable(result.unreadable ?? null);
+          }
         })
         .catch((err) => {
-          if (!stale)
+          if (!stale) {
             setNormalized(tt('preview.normalize_error', [formatError(err)]));
+            setUnreadable(null);
+          }
         })
         .finally(() => {
           if (!stale) setLoading(false);
@@ -272,6 +290,45 @@ export function PreviewDialog({
 
   function handleSynthesize() {
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
+  }
+
+  /** «Скопировать промпт ошибки»: dump the source, copy the prompt. */
+  async function handleCopyReport() {
+    if (!unreadable) return;
+    try {
+      const path = await commands.savePreviewSource(sourceRef.current);
+      const prompt = formatBugPrompt(
+        unreadable,
+        displayEngine(unreadable.engine, tt),
+        path,
+      );
+      await writeText(prompt);
+      notifications.show({
+        title: tt('preview.report.title'),
+        message: tt('preview.report.copied'),
+        color: 'green',
+      });
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: tt('preview.report.failed', [formatError(err)]),
+        color: 'red',
+      });
+    }
+  }
+
+  /** «Сообщить об ошибке»: open the prefilled upstream issue form. */
+  async function handleReportIssue() {
+    if (!unreadable) return;
+    try {
+      await openUrl(issueUrl(unreadable, displayEngine(unreadable.engine, tt)));
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: tt('preview.report.open_failed', [formatError(err)]),
+        color: 'red',
+      });
+    }
   }
 
   function handleEdit() {
@@ -429,6 +486,47 @@ export function PreviewDialog({
                   <div className={classes.loaderPane}>
                     <Loader size="sm" />
                   </div>
+                ) : unreadable ? (
+                  <div
+                    className={classes.unreadablePane}
+                    data-testid="preview-unreadable"
+                  >
+                    <Text fw={600} c="red" size="sm">
+                      {tt('preview.unreadable.title')}
+                    </Text>
+                    <Text size="sm">
+                      {tt('preview.unreadable.character', [
+                        unreadable.character,
+                        formatCodepoint(unreadable.codepoint),
+                        unreadable.source_line,
+                        unreadable.source_column,
+                      ])}
+                    </Text>
+                    <Text
+                      size="xs"
+                      ff="monospace"
+                      className={classes.unreadableSnippet}
+                    >
+                      {unreadable.source_snippet}
+                    </Text>
+                    <Group gap="xs" mt="xs">
+                      <Button
+                        size="xs"
+                        variant="light"
+                        color="red"
+                        onClick={handleCopyReport}
+                      >
+                        {tt('preview.report.copy')}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="default"
+                        onClick={handleReportIssue}
+                      >
+                        {tt('preview.report.issue')}
+                      </Button>
+                    </Group>
+                  </div>
                 ) : (
                   <pre
                     ref={rightPaneRef}
@@ -518,7 +616,7 @@ export function PreviewDialog({
                     {tt('preview.edit')}
                   </Button>
                 )}
-                <Button onClick={handleSynthesize} disabled={loading}>
+                <Button onClick={handleSynthesize} disabled={loading || unreadable !== null}>
                   {isRegen ? tt('preview.regenerate') : tt('preview.synthesize')}
                 </Button>
               </Group>

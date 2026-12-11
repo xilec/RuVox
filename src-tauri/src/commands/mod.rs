@@ -37,7 +37,7 @@ use crate::tts::{
     AudioOutcome, AvailableEngines, CharMappingEntry, ModelInfo, SynthesizeOutput, TtsEngine,
     TtsError, availability,
 };
-use tts_contract::{Stress, TextProfile};
+use tts_contract::{Stress, TextProfile, TextReadability};
 
 // ── Error type ─────────────────────────────────────────────────────────────────
 
@@ -416,14 +416,91 @@ pub async fn preview_normalize(
     state: State<'_, AppState>,
     text: String,
 ) -> CmdResult<PreviewNormalizeResult> {
-    let (normalized, _char_mapping) =
+    let (normalized, char_mapping) =
         preview_normalization(Arc::clone(&state.pipeline), text, state.tts.text_profile()).await?;
-    Ok(PreviewNormalizeResult { normalized })
+    let unreadable = match state.tts.text_readability(normalized.clone()).await {
+        TextReadability::Unreadable {
+            character,
+            char_index,
+        } => Some(unreadable_character(
+            &char_mapping,
+            state.tts.kind().as_str(),
+            character,
+            char_index,
+        )),
+        TextReadability::Readable | TextReadability::Unknown => None,
+    };
+    Ok(PreviewNormalizeResult {
+        normalized,
+        unreadable,
+    })
 }
 
 #[derive(Debug, Serialize)]
 pub struct PreviewNormalizeResult {
     pub normalized: String,
+    /// `Some` when the active engine's text frontend would drop a character;
+    /// the dialog shows the error card instead of the text.
+    pub unreadable: Option<UnreadableCharacter>,
+}
+
+/// One character the active engine cannot read, located in the input text.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct UnreadableCharacter {
+    /// The character itself, as a one-character string.
+    pub character: String,
+    /// Its Unicode scalar value, for a report (`U+007C`).
+    pub codepoint: u32,
+    /// Zero-based character index in the normalized text.
+    pub char_index: usize,
+    /// 1-based line of its first occurrence in the input text.
+    pub source_line: usize,
+    /// 1-based column of that occurrence.
+    pub source_column: usize,
+    /// The input line containing the occurrence.
+    pub source_snippet: String,
+    /// Stable id of the engine that reported the character (for a report).
+    pub engine: &'static str,
+}
+
+/// Locate `character` at `char_index` in the normalized text back in the
+/// original input through the pipeline's char mapping, and return the 1-based
+/// line and column plus the source line as the snippet.
+fn unreadable_character(
+    mapping: &CharMapping,
+    engine: &'static str,
+    character: char,
+    char_index: usize,
+) -> UnreadableCharacter {
+    let (orig_start, _) = mapping.get_original_range(char_index, char_index + 1);
+    let mut source_line = 1usize;
+    let mut source_column = 1usize;
+    for (index, ch) in mapping.original.chars().enumerate() {
+        if index >= orig_start {
+            break;
+        }
+        if ch == '\n' {
+            source_line += 1;
+            source_column = 1;
+        } else {
+            source_column += 1;
+        }
+    }
+    let source_snippet = mapping
+        .original
+        .lines()
+        .nth(source_line - 1)
+        .unwrap_or_default()
+        .to_string();
+    UnreadableCharacter {
+        character: character.to_string(),
+        codepoint: character as u32,
+        char_index,
+        source_line,
+        source_column,
+        engine,
+        source_snippet,
+    }
 }
 
 /// Response of [`preview_pronunciation`]: the text that was actually spoken
@@ -434,6 +511,41 @@ pub struct PreviewPronunciationResult {
     pub spoken_text: String,
     pub wav_base64: String,
     pub duration_sec: f64,
+}
+
+/// Write the preview source verbatim into `dir` under a file-safe UTC
+/// timestamp and return the file path.
+fn write_preview_source(dir: &Path, text: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!(
+        "{}.txt",
+        chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S")
+    ));
+    std::fs::write(&path, text.as_bytes())?;
+    Ok(path)
+}
+
+/// Dump the preview source text into `<app data>/bug-reports/` so a bug report
+/// can attach it, and return the absolute path.
+///
+/// The preview never creates an entry; this is the only file the report path
+/// writes, and nothing else on disk changes.
+#[tauri::command]
+pub async fn save_preview_source(text: String) -> CmdResult<String> {
+    let dir = crate::paths::data_root()
+        .ok_or_else(|| {
+            CommandError::storage("report.save_failed", vec![])
+                .with_message("no per-user data directory")
+        })?
+        .join("bug-reports");
+    let path = tokio::task::spawn_blocking(move || write_preview_source(&dir, &text))
+        .await
+        .map_err(|err| {
+            CommandError::storage("report.save_failed", vec![])
+                .with_message(format!("report task panicked: {err}"))
+        })?
+        .map_err(|err| CommandError::storage("report.save_failed", vec![err.to_string()]))?;
+    Ok(path.display().to_string())
 }
 
 /// Longest preview input, in Unicode code points (`+` is ASCII, so the
@@ -2205,6 +2317,8 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
 
 #[cfg(test)]
 mod image_url_tests;
+#[cfg(test)]
+mod preview_report_tests;
 #[cfg(test)]
 mod synthesis_tests;
 #[cfg(test)]

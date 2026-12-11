@@ -255,8 +255,26 @@ export function clampSpeed(v: number): number {
   return Math.min(MAX_SPEED, Math.max(MIN_SPEED, v));
 }
 
+/** One character the active engine's text frontend cannot read. */
+export interface UnreadableCharacter {
+  character: string;
+  /** Unicode scalar value (`124` for `|`). */
+  codepoint: number;
+  /** Zero-based character index in the normalized text. */
+  char_index: number;
+  /** 1-based line of the first occurrence in the source text. */
+  source_line: number;
+  /** 1-based column of that occurrence. */
+  source_column: number;
+  /** The source line containing the occurrence. */
+  source_snippet: string;
+  /** Stable engine id that reported the character (`teratts`, …). */
+  engine: EngineKind;
+}
+
 export interface PreviewNormalizeResult {
   normalized: string;
+  unreadable: UnreadableCharacter | null;
 }
 
 /** One-word audio preview for the dictionary editor (issue #349):
@@ -555,6 +573,11 @@ export const commands = {
 
   previewNormalize: (text: string): Promise<PreviewNormalizeResult> =>
     tauriInvoke('preview_normalize', { text }),
+
+  /** Dump the preview source into the app data directory for a bug report and
+   *  return the absolute file path. */
+  savePreviewSource: (text: string): Promise<string> =>
+    tauriInvoke('save_preview_source', { text }),
 
   /** Speak one dictionary word with the active engine (issue #349). The
    *  preview is ephemeral: no entry, timestamps, queue state or events are

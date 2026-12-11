@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../lib/tauri', () => ({
   commands: {
     previewNormalize: vi.fn(),
+    savePreviewSource: vi.fn(),
   },
 }));
 
@@ -14,19 +15,27 @@ vi.mock('@tauri-apps/plugin-opener', () => ({
   openUrl: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: vi.fn(),
+}));
+
 vi.mock('@mantine/notifications', () => ({
   notifications: { show: vi.fn() },
 }));
 
 import { PreviewDialog } from './PreviewDialog';
+import type { UnreadableCharacter } from '../lib/tauri';
 import { commands } from '../lib/tauri';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { notifications } from '@mantine/notifications';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { useLocaleStore } from '../stores/locale';
 
 const previewNormalize = vi.mocked(commands.previewNormalize);
 const openUrlMock = vi.mocked(openUrl);
 const showMock = vi.mocked(notifications.show);
+const savePreviewSourceMock = vi.mocked(commands.savePreviewSource);
+const writeTextMock = vi.mocked(writeText);
 
 const TEXT = 'Вызови getUserData() через API';
 
@@ -53,7 +62,7 @@ describe('PreviewDialog normalization explainer', () => {
   let root: Root;
 
   beforeEach(() => {
-    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст' });
+    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст', unreadable: null });
     openUrlMock.mockReset().mockResolvedValue(undefined);
     showMock.mockReset();
     useLocaleStore.setState({ locale: 'ru' });
@@ -220,7 +229,7 @@ describe('PreviewDialog regeneration mode', () => {
   let root: Root;
 
   beforeEach(() => {
-    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст' });
+    previewNormalize.mockReset().mockResolvedValue({ normalized: 'нормализованный текст', unreadable: null });
     openUrlMock.mockReset().mockResolvedValue(undefined);
     showMock.mockReset();
     useLocaleStore.setState({ locale: 'ru' });
@@ -333,5 +342,126 @@ describe('PreviewDialog regeneration mode', () => {
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onSynthesize).not.toHaveBeenCalled();
+  });
+});
+
+const UNREADABLE: UnreadableCharacter = {
+  character: '|',
+  codepoint: 124,
+  char_index: 12,
+  source_line: 3,
+  source_column: 5,
+  source_snippet: 'фит|квалити',
+  engine: 'teratts',
+};
+
+describe('PreviewDialog unreadable character', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    previewNormalize
+      .mockReset()
+      .mockResolvedValue({ normalized: 'фит квалити', unreadable: UNREADABLE });
+    savePreviewSourceMock
+      .mockReset()
+      .mockResolvedValue('/tmp/bug-reports/2026-12-11T16-00-00.txt');
+    writeTextMock.mockReset().mockResolvedValue(undefined);
+    openUrlMock.mockReset().mockResolvedValue(undefined);
+    showMock.mockReset();
+    useLocaleStore.setState({ locale: 'ru' });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  async function renderDialog() {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    // The dialog debounces normalization; let the real timer fire.
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    });
+  }
+
+  function card(): HTMLElement {
+    const el = document.body.querySelector('[data-testid="preview-unreadable"]');
+    expect(el, 'unreadable card rendered').toBeTruthy();
+    return el as HTMLElement;
+  }
+
+  function confirmButton(): HTMLButtonElement {
+    const el = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Синтезировать',
+    );
+    expect(el, 'confirm button rendered').toBeTruthy();
+    return el as HTMLButtonElement;
+  }
+
+  function buttonWithText(label: string): HTMLButtonElement {
+    const el = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === label,
+    );
+    expect(el, `button «${label}» rendered`).toBeTruthy();
+    return el as HTMLButtonElement;
+  }
+
+  it('shows the card instead of the text and disables synthesis', async () => {
+    await renderDialog();
+    card();
+    expect(document.body.textContent).toContain('Символ вне алфавита движка');
+    expect(document.body.textContent).toContain('U+007C');
+    expect(document.body.textContent).toContain('Строка 3, колонка 5');
+    expect(document.body.textContent).toContain('фит|квалити');
+    expect(document.body.textContent).not.toContain('фит квалити');
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it('copies the bug prompt after dumping the source', async () => {
+    await renderDialog();
+    const item = buttonWithText('Скопировать промпт ошибки');
+
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savePreviewSourceMock).toHaveBeenCalledTimes(1);
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    const prompt = String(writeTextMock.mock.calls[0][0]);
+    expect(prompt).toContain('U+007C');
+    expect(prompt).toContain('/tmp/bug-reports/2026-12-11T16-00-00.txt');
+    expect(showMock).toHaveBeenCalled();
+  });
+
+  it('opens the prefilled upstream issue form', async () => {
+    await renderDialog();
+    const item = buttonWithText('Сообщить об ошибке');
+
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+
+    expect(openUrlMock).toHaveBeenCalledTimes(1);
+    const url = String(openUrlMock.mock.calls[0][0]);
+    expect(url.startsWith('https://github.com/xilec/RuVox/issues/new?title=')).toBe(true);
+    expect(url).toContain('U%2B007C');
   });
 });

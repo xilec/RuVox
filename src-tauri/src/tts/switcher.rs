@@ -25,6 +25,7 @@ use super::silero_native::SileroNativeEngine;
 use super::supervisor::{CommandFactory, Emitter, TtsSupervisor};
 use super::teratts::TeraTtsEngine;
 use super::{CharMappingEntry, ProgressSink, SynthesizeOutput, TtsError};
+use tts_contract::TextReadability;
 
 /// Currently-active engine plus the inputs needed to rebuild either side.
 pub struct EngineSwitcher {
@@ -350,6 +351,12 @@ impl TtsEngine for EngineSwitcher {
         self.current_engine().await.model_info(voice).await
     }
 
+    /// Delegates to the engine current at call time: the preview checks the
+    /// text against the engine that will actually synthesize it.
+    async fn text_readability(&self, text: String) -> TextReadability {
+        self.current_engine().await.text_readability(text).await
+    }
+
     async fn warmup(&self) -> Result<(), TtsError> {
         self.current_engine().await.warmup().await
     }
@@ -462,6 +469,17 @@ mod tests {
         );
         assert_eq!(parse_kind("teratts").unwrap(), EngineKind::TeraTts);
         assert_eq!(parse_kind("gigaedge").unwrap(), EngineKind::GigaEdge);
+    }
+
+    /// The probe follows the active engine; Piper has no alphabet, so the
+    /// trait default answers `Unknown`.
+    #[tokio::test]
+    async fn text_readability_follows_the_active_engine() {
+        let (sw, _voices_tmp, _ttsd_tmp, _bundle_tmp) = fake_switcher();
+        assert_eq!(
+            sw.text_readability("привет".to_string()).await,
+            tts_contract::TextReadability::Unknown
+        );
     }
 
     /// Selecting TeraTTS before its bundle is downloaded must fail with the

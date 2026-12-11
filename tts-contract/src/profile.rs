@@ -103,6 +103,26 @@ pub enum Charset {
     ModelAlphabet,
 }
 
+/// What an engine's text frontend would do with a string's characters.
+///
+/// The probe answers from the engine's own alphabet: the app never keeps a
+/// copy of a model's symbol table. `Unknown` is the safe default — an engine
+/// without a model alphabet (an eSpeak frontend) cannot answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextReadability {
+    /// The frontend reads every character of the probed string.
+    Readable,
+    /// The frontend would silently drop `character` at `char_index`.
+    Unreadable {
+        /// The first character the frontend would drop.
+        character: char,
+        /// Zero-based character index of `character` in the probed string.
+        char_index: usize,
+    },
+    /// The engine has no alphabet the contract can express.
+    Unknown,
+}
+
 /// Markup the adapter wraps around a [`Reading::Native`] span.
 ///
 /// The pipeline never emits markup: tags belong to the engine call, not to the
