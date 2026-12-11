@@ -17,8 +17,6 @@ export function formatCodepoint(codepoint: number): string {
  */
 export function engineName(engine: EngineKind): string {
   switch (engine) {
-    case 'piper':
-      return 'Piper';
     case 'silero':
       return 'Silero (Python)';
     case 'silero_native':

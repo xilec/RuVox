@@ -2,14 +2,14 @@
 //! audio export (#252).
 //!
 //! Inputs are mono WAV files in one of the two shapes the TTS engines
-//! produce: 32-bit float PCM (ttsd, Piper) or 16-bit int PCM (silero-native,
+//! produce: 32-bit float PCM (ttsd) or 16-bit int PCM (silero-native,
 //! matching upstream `save_wav`). Output is a valid Ogg-Opus stream at
 //! 32 kbps VOIP, 20 ms frames. The implementation is streaming — samples
 //! are read from the WAV in frame-sized chunks and fed straight to the
 //! encoder, so memory use stays constant regardless of audio length.
 //!
 //! The encoder only accepts the five Opus-native rates (RFC 6716 §2: 8/12/16/24/48
-//! kHz) as an encoder input rate, so a WAV at any other rate (e.g. Piper's
+//! kHz) as an encoder input rate, so a WAV at any other rate (e.g.
 //! 22050 Hz, or 44100 Hz) is linear-resampled to the nearest native rate
 //! before encoding. The native path (Silero ttsd's 48 kHz) is passed through
 //! untouched, keeping that common case streaming.
@@ -68,7 +68,7 @@ pub enum AudioError {
 pub type Result<T> = std::result::Result<T, AudioError>;
 
 /// The mono WAV sample shapes the TTS engines write: 32-bit float PCM
-/// (ttsd, Piper) or 16-bit int PCM (silero-native, matching upstream
+/// (ttsd) or 16-bit int PCM (silero-native, matching upstream
 /// `save_wav`, #254). Anything else is rejected before decoding a sample.
 #[derive(Clone, Copy)]
 enum SampleShape {
@@ -318,7 +318,7 @@ impl StreamingResampler {
 /// use is bounded regardless of audio length.
 ///
 /// The WAV's sample rate must be one Opus accepts natively (8/12/16/24/48 kHz)
-/// or, if it is off-list (e.g. Piper's 22050 Hz), it is resampled to the
+/// or, if it is off-list (e.g. 22050 Hz), it is resampled to the
 /// nearest native rate first. The resampled (native) rate is what gets
 /// recorded in `OpusHead`, so a 22050 Hz clip ends up as a 24 kHz Opus stream.
 pub fn encode_wav_to_opus(wav_path: &Path, opus_path: &Path) -> Result<()> {
@@ -755,7 +755,7 @@ mod tests {
         );
     }
 
-    /// An off-list rate (Piper's 22050 Hz) must NOT be rejected — it is
+    /// An off-list rate (e.g. 22050 Hz from old recordings) must NOT be rejected — it is
     /// resampled to the nearest Opus-native rate (24000 Hz) and encoded, with
     /// the resampled rate recorded in `OpusHead`. Regression guard for #206.
     #[test]

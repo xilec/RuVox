@@ -12,9 +12,7 @@ At release time they are replaced with real content:
 - `onnxruntime.dll` — from the pinned PyPI wheel (same script)
 - `libonnxruntime.so` — Linux twin, from the pinned PyPI wheel
   (`scripts/fetch-linux-onnxruntime.sh`, release.yml linux-packages job);
-  bundled into the .deb/.AppImage for the silero-native engine
-- `espeak-ng-data/` — copied out of the espeak-rs-sys build tree by the
-  release workflow (`.github/workflows/release.yml`)
+  bundled into the .deb/.AppImage for the native ONNX engines
 - `mpv-linux/` — the pinned Ubuntu noble `mpv` player bundle for the
   AppImage only (#265; the .deb depends on the system `mpv` instead,
   #266), assembled by `scripts/fetch-linux-mpv.sh` and wired into the

@@ -59,6 +59,9 @@ export function AppShell() {
   const { setColorScheme } = useMantineColorScheme();
   const [pending, setPending] = useState(false);
   const [settingsOpened, setSettingsOpened] = useState(false);
+  // Set by the first-run prompt's decline: open Settings straight into the
+  // «Модели и голоса» dialog without touching the saved engine.
+  const [settingsModelsOpen, setSettingsModelsOpen] = useState(false);
   const [dictModalOpened, setDictModalOpened] = useState(false);
   const [dictInitialFrom, setDictInitialFrom] = useState<string | null>(null);
   // Whether the dictionary editor was opened from Settings — Settings hides
@@ -92,6 +95,7 @@ export function AppShell() {
   const [regenEntry, setRegenEntry] = useState<TextEntry | null>(null);
   const [config, setConfig] = useState<UIConfig | null>(null);
   const configLoaded = useRef(false);
+  const previewEngine = config?.engine === 'piper' ? undefined : config?.engine;
   const [promptEngine, setPromptEngine] = useState<BundlePromptEngine | null>(null);
   const [navWidth, setNavWidth] = useState(280);
   const navResizeRef = useRef<{
@@ -680,7 +684,10 @@ export function AppShell() {
 
       <SettingsModal
         opened={settingsOpened}
-        onClose={() => setSettingsOpened(false)}
+        onClose={() => {
+          setSettingsOpened(false);
+          setSettingsModelsOpen(false);
+        }}
         onSaved={() => {
           commands.getConfig().then(setConfig).catch(() => {});
         }}
@@ -691,9 +698,11 @@ export function AppShell() {
           // Settings for the editing session and bring it back afterwards.
           setDictReturnToSettings(settingsOpened);
           setSettingsOpened(false);
+          setSettingsModelsOpen(false);
           setDictModalOpened(true);
         }}
         dictionaryRevision={dictRevision}
+        openModels={settingsModelsOpen}
       />
 
       {/* Quick-add target for the preview's «В словарь» action; also opened
@@ -708,6 +717,11 @@ export function AppShell() {
         opened={promptEngine !== null}
         engine={promptEngine}
         onClose={() => setPromptEngine(null)}
+        onChooseEngine={() => {
+          setPromptEngine(null);
+          setSettingsModelsOpen(true);
+          setSettingsOpened(true);
+        }}
       />
 
       <MantineAppShell.Navbar p="md">
@@ -860,7 +874,7 @@ export function AppShell() {
         opened={previewOpen}
         suppressed={dictModalOpened}
         text={previewText}
-        engine={config?.engine}
+        engine={previewEngine}
         initialFormat={previewFormat ?? undefined}
         onSynthesize={handlePreviewSynthesize}
         onCancel={handlePreviewCancel}
@@ -881,7 +895,7 @@ export function AppShell() {
         suppressed={dictModalOpened}
         mode="regenerate"
         text={regenEntry?.original_text ?? ''}
-        engine={config?.engine}
+        engine={previewEngine}
         onSynthesize={(_finalText, _skipShortTexts, playWhenReady) => {
           // Pass the entry this instance was opened for explicitly instead
           // of letting the helper fall back to the current selection.

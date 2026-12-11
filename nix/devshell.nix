@@ -51,28 +51,17 @@ pkgs.mkShell {
 
     # ── Build tools ────────────────────────────────────────────────────────
     pkg-config
-    cmake
     clang
     llvmPackages.libclang
 
-    # ── Piper TTS native runtime ───────────────────────────────────────────
-    # onnxruntime is load-bearing for BOTH native TTS engines: piper-rs and
-    # the silero-native engine (see silero-native/docs/architecture.md) link
-    # libonnxruntime via `ort` (pykeio/ort v2) with the `load-dynamic`
-    # feature, which dlopens the shared library at runtime from
-    # ORT_DYLIB_PATH (set below). Do not download ort's prebuilt binaries:
-    # impure in dev and impossible in the offline Nix build sandbox.
-    # espeak-rs-sys vendors libespeak-ng and
-    # builds it via cmake, so we don't need the package for linking — but
-    # the cmake build's espeak-ng-data ends up in target/debug/build/.../out
-    # which espeak-rs never looks at (it checks $CWD/espeak-ng-data and
-    # $exe_dir/espeak-ng-data only). Without PIPER_ESPEAKNG_DATA_DIRECTORY
-    # (set in shellHook) the library initialises with NULL data path, the
-    # ru_dict / phondata / intonations files are not loaded, and Russian
-    # phonemization falls back to skeleton defaults — manifesting as
-    # consistently wrong word stress on every Piper voice.
+    # ── Native TTS runtime ────────────────────────────────────────────────
+    # onnxruntime is load-bearing for the in-process ONNX engines (teratts,
+    # gigaedge, silero-native; see silero-native/docs/architecture.md): `ort`
+    # (pykeio/ort v2) links libonnxruntime via the `load-dynamic` feature and
+    # dlopens the shared library at runtime from ORT_DYLIB_PATH (set below).
+    # Do not download ort's prebuilt binaries: impure in dev and impossible
+    # in the offline Nix build sandbox.
     onnxruntime
-    espeak-ng
 
     # ── Tauri 2 Linux system dependencies ─────────────────────────────────
     # WebKit with ABI 4.1 (required by Tauri 2; 4.0 was removed)
@@ -96,13 +85,6 @@ pkgs.mkShell {
     # mpv-unwrapped provides both the library and pkg-config .pc file
     mpv-unwrapped
 
-    # ── libsonic (espeak-ng dependency) ────────────────────────────────────
-    # espeak-rs-sys 0.2.0 vendors espeak-ng and builds it via cmake; its
-    # deps.cmake does find_library(SONIC_LIB sonic) and falls back to
-    # git-cloning https://github.com/waywardgeek/sonic via FetchContent,
-    # which is flaky and breaks `cargo clippy` in the pre-push hook
-    # (same rationale as `sonic` in flake.nix buildInputs).
-    sonic
 
     # ── Wayland + X11 support ──────────────────────────────────────────────
     wayland
@@ -181,33 +163,20 @@ pkgs.mkShell {
   OPENSSL_DIR = "${pkgs.openssl.dev}";
   OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
 
-  # bindgen (used by sonic-rs-sys, espeak-rs-sys, ort-sys) needs libclang.
+  # bindgen (used by ort-sys) needs libclang.
   LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
 
   # `ort` with the `load-dynamic` feature dlopens libonnxruntime at runtime.
   ORT_DYLIB_PATH = "${pkgs.onnxruntime}/lib/libonnxruntime.so";
 
-  # Point espeak-rs at the full nixpkgs espeak-ng data dir. The crate looks
-  # for `<this>/espeak-ng-data/` and falls back to NULL (= no data path) if
-  # the directory is missing — see comment next to `espeak-ng` in buildInputs.
-  PIPER_ESPEAKNG_DATA_DIRECTORY = "${pkgs.espeak-ng}/share";
 
   shellHook = ''
     export LD_LIBRARY_PATH="${pkgs.stdenv.cc.cc.lib}/lib:$LD_LIBRARY_PATH"
 
-    # espeak-rs-sys 0.2.0 finds the system libsonic via CMake's
-    # find_library() and links it into the static espeak-ng target with
-    # `target_link_libraries(... PRIVATE ''${SONIC_LIB})`. CMake does not
-    # propagate PRIVATE link libraries of a STATIC target to consumers, so
-    # build.rs never emits `cargo:rustc-link-lib=sonic` and dev/test
-    # binaries fail to link with undefined references to sonic* symbols.
-    # Same workaround as the production build (flake.nix `env.RUSTFLAGS`);
-    # the -L search path comes from buildInputs' `sonic` via NIX_LDFLAGS.
-    export RUSTFLAGS="-C link-arg=-lsonic''${RUSTFLAGS:+ $RUSTFLAGS}"
 
     # bindgen needs the C system include paths from stdenv.cc — without these,
-    # `#include <stdio.h>` fails inside the espeak-rs-sys / sonic-rs-sys build
-    # scripts because clang has no implicit C system headers under nix.
+    # `#include <stdio.h>` fails inside the ort-sys build script because
+    # clang has no implicit C system headers under nix.
     if [ -f "${pkgs.stdenv.cc}/nix-support/libcxx-cxxflags" ]; then
       _cxxflags="$(< ${pkgs.stdenv.cc}/nix-support/libcxx-cxxflags)"
     else

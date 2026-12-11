@@ -24,7 +24,6 @@ describe('previewReport', () => {
   });
 
   it('names every engine in English regardless of the interface locale', () => {
-    expect(engineName('piper')).toBe('Piper');
     expect(engineName('silero')).toBe('Silero (Python)');
     expect(engineName('silero_native')).toBe('Silero (native)');
     expect(engineName('teratts')).toBe('TeraTTSv2');

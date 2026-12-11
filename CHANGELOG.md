@@ -15,10 +15,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   edited there); the card offers «Скопировать промпт ошибки» (dumps the source to
   `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
   prefilled upstream issue).
+
+- **Piper is no longer a selectable engine** — existing entries keep their
+  audio and legacy labels; new narration uses TeraTTSv2, GigaEdge or Silero
+  Native, each with an on-demand model bundle.
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
   engines through the shared contract for audio and word timings, keeping
   per-word highlighting and the queue's remaining-time estimate (#420).
 
+- **Measured quality and speed in the model download dialog** — quality is now
+  one integer score on a 20–100 scale from the deterministic quality benchmark
+  (Russian voices, mean of the two best), with the bar derived from that score;
+  every bundle also shows its long-article `×N` speed and short-phrase latency,
+  a second bar for the SIGMOS noise/reverb subscore, and a short engine note,
+  or «нет данных» when an engine has no measured score.
 - **GigaEdge TTS engine** — a fifth engine: two voices («Женский»/«Мужской»),
   24 kHz, and a ~220 MB bundle downloaded on demand from Settings (#411).
 - **Stage and remaining time on the queue card** — a processing card now names

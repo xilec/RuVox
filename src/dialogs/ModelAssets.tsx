@@ -3,7 +3,6 @@ import {
   Alert,
   Badge,
   Button,
-  Collapse,
   Divider,
   Group,
   Loader,
@@ -20,15 +19,21 @@ import { ACCENT_COMPONENT_ID, commands, events } from '../lib/tauri';
 import type {
   AccentStatus,
   AccentVariant,
-  ModelAssetId,
   ModelAssetStatus,
   ModelStatus,
-  VoiceDownloadProgressPayload,
 } from '../lib/tauri';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { bundleDownloadPercent } from '../lib/bundleDownload';
-import { PIPER_VOICES } from '../lib/piperVoices';
+import { engineMetric } from '../lib/engineMetrics';
+import { EngineMetrics } from './EngineMetrics';
+import type { MessageKey } from '../i18n/ru';
+
+const ENGINE_NOTE: Record<string, MessageKey> = {
+  silero_native: 'settings.models.note.silero_native',
+  gigaedge: 'settings.models.note.gigaedge',
+  teratts: 'settings.models.note.teratts',
+};
 
 /** Red destructive button shared by the three delete actions. */
 const DELETE_BUTTON_STYLES = {
@@ -48,42 +53,6 @@ interface DownloadState {
   percent: number;
 }
 
-// Coarse 20-point quality guide from the internal TTS research. It combines
-// UTMOS/DNSMOS with the practical caveat from REPORT.md: Piper scores high on
-// UTMOS but is capped at 22.05 kHz and sounds buzzy; Silero has a full band but
-// more hiss and a synthetic timbre; TeraTTSv2 is the cleanest full-band
-// compromise; GigaEdge has no UTMOS measurement in the repository yet, so it
-// sits between Silero Native and TeraTTSv2 instead of claiming a ranking. The
-// exact numbers stay out of the UI by design.
-const QUALITY_SCORES = {
-  silero_native: 15,
-  teratts: 18,
-  gigaedge: 17,
-  piper: 12,
-} as const;
-
-function EngineQualityBar({ score, label }: { score: number; label: string }) {
-  return (
-    <Tooltip label={label} withArrow zIndex={600}>
-      <Progress.Root
-        size="sm"
-        radius="xl"
-        w={150}
-        role="img"
-        aria-label={label}
-        data-quality-bar
-      >
-        {Array.from({ length: 20 }, (_, index) => (
-          <Progress.Section
-            key={index}
-            value={5}
-            color={index < score ? 'teal.5' : 'dark.4'}
-          />
-        ))}
-      </Progress.Root>
-    </Tooltip>
-  );
-}
 
 /** Filled radio marker for the asset the current engine is using. */
 function ActiveAssetIcon({ hint }: { hint: string }) {
@@ -116,37 +85,18 @@ function formatBytes(bytes: number, mb: string, gb: string): string {
   return `${Math.max(0, Math.round(bytes / 1024 ** 2))} ${mb}`;
 }
 
-function voiceId(asset: ModelAssetId): string {
-  return asset.startsWith('piper:') ? asset.slice('piper:'.length) : asset;
-}
-
-function voicePercent(p: VoiceDownloadProgressPayload): number {
-  const fileProgress = p.total_bytes ? Math.min(1, p.downloaded_bytes / p.total_bytes) : 0;
-  return Math.min(100, ((p.file_idx + fileProgress) / Math.max(1, p.total_files)) * 100);
-}
-
 function assetLabel(asset: ModelAssetStatus, t: ReturnType<typeof useT>): string {
   if (asset.id === 'silero_native') return t('settings.models.silero_native');
   if (asset.id === 'teratts') return t('settings.models.teratts');
   if (asset.id === 'gigaedge') return t('settings.models.gigaedge');
-  const id = voiceId(asset.id);
-  const voice = PIPER_VOICES.find((v) => v.id === id);
-  return voice ? t(voice.key) : id;
+  return asset.id;
 }
 
-/** Quality guide of a bundle row; `piper:*` voice assets never reach it. */
-function bundleQualityScore(id: ModelAssetId): number {
-  return id === 'silero_native'
-    ? QUALITY_SCORES.silero_native
-    : id === 'gigaedge'
-      ? QUALITY_SCORES.gigaedge
-      : QUALITY_SCORES.teratts;
-}
 
 /**
  * Model inventory as one table per model family: the first column owns the
- * framework/bundle and its actions, the second explains the voices (bundled
- * for Silero/TeraTTS/GigaEdge, expandable for Piper), the third shows disk usage.
+ * framework/bundle and its actions, the second explains the bundled voices,
+ * the third shows disk usage.
  */
 export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Props) {
   const t = useT();
@@ -167,7 +117,6 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   const [accentProbeFailed, setAccentProbeFailed] = useState(false);
   const [accentDeleting, setAccentDeleting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [piperOpen, setPiperOpen] = useState(false);
 
   const load = (force = false) => {
     setLoading(true);
@@ -268,23 +217,6 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
           });
         }
       }),
-      // Voice downloads share the global notification bridge for the final
-      // toast; here they only drive the in-dialog progress bar and refresh.
-      events.voiceDownloadStarted((p) => {
-        setDownload({ asset: `piper:${p.voice}`, file: 'config', percent: 0 });
-      }),
-      events.voiceDownloadProgress((p) => {
-        setDownload({
-          asset: `piper:${p.voice}`,
-          file: p.file_kind,
-          percent: voicePercent(p),
-        });
-      }),
-      events.voiceDownloadFinished(() => {
-        setDownload(null);
-        load(false);
-        onAvailabilityChanged();
-      }),
     ];
     return () => {
       unlisteners.forEach((u) => {
@@ -294,13 +226,9 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   }, [opened, t, onAvailabilityChanged]);
 
   const install = (asset: ModelAssetStatus) => {
-    if (asset.kind === 'bundle') ownedBundleRef.current = asset.id;
+    ownedBundleRef.current = asset.id;
     setDownload({ asset: asset.id, file: 'manifest.json', percent: 0 });
-    const start =
-      asset.kind === 'voice'
-        ? commands.downloadPiperVoice(voiceId(asset.id))
-        : commands.installModelAsset(asset.id);
-    start.catch((err) => {
+    commands.installModelAsset(asset.id).catch((err) => {
       setDownload(null);
       notifications.show({
         title: t('settings.models.failed.title'),
@@ -413,9 +341,6 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
   };
 
   const bundleAssets = status?.assets.filter((a) => a.kind === 'bundle') ?? [];
-  const voiceAssets = status?.assets.filter((a) => a.kind === 'voice') ?? [];
-  const installedVoices = voiceAssets.filter((a) => a.installed).length;
-  const piperBytes = voiceAssets.reduce((sum, a) => sum + a.installed_bytes, 0);
   /** Accent download progress, when the running download is the component's. */
   const accentDownload = download?.asset === ACCENT_COMPONENT_ID ? download : null;
 
@@ -470,10 +395,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
               </Badge>
             )}
           </Group>
-          <EngineQualityBar
-            score={bundleQualityScore(asset.id)}
-            label={t('settings.models.quality_hint')}
-          />
+<EngineMetrics metric={engineMetric(asset.id)} />
           <Text size="xs" c="dimmed" mt={8}>
             {t('settings.models.version_label')}: {version}
           </Text>
@@ -530,7 +452,7 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
             </Group>
           )}
         </Table.Td>
-        <Table.Td>
+<Table.Td style={{ verticalAlign: 'top' }}>
           <Text size="xs">
             {voices.length > 0
               ? t('settings.models.bundled_voices', [voices.join(', ')])
@@ -538,6 +460,11 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
           </Text>
           <Text size="xs" c="dimmed">
             {t('settings.models.bundled_note')}
+          </Text>
+        </Table.Td>
+<Table.Td w={190} style={{ verticalAlign: 'top' }}>
+          <Text size="xs" c="dimmed">
+            {t(ENGINE_NOTE[asset.id])}
           </Text>
         </Table.Td>
         <Table.Td ta="right">
@@ -549,54 +476,6 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
     );
   };
 
-  const renderVoiceRow = (asset: ModelAssetStatus) => (
-    <Table.Tr key={asset.id}>
-      <Table.Td>
-        <Group gap={6}>
-          <Text size="sm">{assetLabel(asset, t)}</Text>
-          {asset.active && <ActiveAssetIcon hint={t('settings.models.voice_active_hint')} />}
-        </Group>
-      </Table.Td>
-      <Table.Td>
-        {progress(asset) ?? (
-          <Group gap="xs">
-            {!asset.installed && (
-              <Button
-                size="xs"
-                variant="default"
-                disabled={download !== null}
-                onClick={() => install(asset)}
-              >
-                {t('settings.models.download_button')}
-              </Button>
-            )}
-            {asset.installed && (
-              <Text size="xs" c="dimmed">
-                {t('settings.models.voice_installed')}
-              </Text>
-            )}
-            {(asset.installed || asset.installed_bytes > 0) && (
-              <Button
-                size="xs"
-                variant="default"
-                color="gray"
-                disabled={!asset.deletable || deleting}
-                onClick={() => setDeleteTarget(asset)}
-                styles={DELETE_BUTTON_STYLES}
-              >
-                {t('settings.models.delete_button')}
-              </Button>
-            )}
-          </Group>
-        )}
-      </Table.Td>
-      <Table.Td ta="right">
-        <Text size="xs" c="dimmed">
-          {asset.installed ? formatSize(asset.installed_bytes) : '—'}
-        </Text>
-      </Table.Td>
-    </Table.Tr>
-  );
 
   return (
     <Modal
@@ -637,62 +516,13 @@ export function ModelAssetsDialog({ opened, onClose, onAvailabilityChanged }: Pr
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('settings.models.column_framework')}</Table.Th>
-                <Table.Th>{t('settings.models.column_voices')}</Table.Th>
+<Table.Th w={150}>{t('settings.models.column_voices')}</Table.Th>
+                <Table.Th w={190}>{t('settings.models.column_notes')}</Table.Th>
                 <Table.Th ta="right">{t('settings.models.column_size')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {bundleAssets.map(renderBundleRow)}
-              <Table.Tr style={piperOpen ? { borderBottom: 'none' } : undefined}>
-                <Table.Td style={piperOpen ? { borderBottom: 'none' } : undefined}>
-                  <Text size="sm" fw={500}>
-                    Piper
-                  </Text>
-                  <EngineQualityBar
-                    score={QUALITY_SCORES.piper}
-                    label={t('settings.models.quality_hint')}
-                  />
-                  <Text size="xs" c="dimmed" mt={6}>
-                    {t('settings.models.piper_builtin')}
-                  </Text>
-                </Table.Td>
-                <Table.Td style={piperOpen ? { borderBottom: 'none' } : undefined}>
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={() => setPiperOpen((open) => !open)}
-                  >
-                    {piperOpen ? '▾' : '▸'}{' '}
-                    {t('settings.models.piper_voices_count', [
-                      installedVoices,
-                      voiceAssets.length,
-                    ])}
-                  </Button>
-                </Table.Td>
-                <Table.Td ta="right" style={piperOpen ? { borderBottom: 'none' } : undefined}>
-                  <Text size="xs" c="dimmed">
-                    {formatSize(piperBytes)}
-                  </Text>
-                </Table.Td>
-              </Table.Tr>
-              {piperOpen && (
-                <Table.Tr style={{ borderTop: 'none', borderBottom: 'none' }}>
-                  <Table.Td
-                    colSpan={3}
-                    p={0}
-                    style={{ borderTop: 'none', borderBottom: 'none' }}
-                  >
-                    <Collapse in={piperOpen}>
-                      <Table verticalSpacing="xs" horizontalSpacing="sm" withRowBorders={false}>
-                        <Table.Tbody>{voiceAssets.map(renderVoiceRow)}</Table.Tbody>
-                      </Table>
-                      <Text size="xs" c="dimmed" px="sm" pb="xs">
-                        {t('settings.models.voice_update_note')}
-                      </Text>
-                    </Collapse>
-                  </Table.Td>
-                </Table.Tr>
-              )}
             </Table.Tbody>
           </Table>
         )}

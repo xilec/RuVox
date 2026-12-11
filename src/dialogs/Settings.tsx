@@ -27,7 +27,6 @@ import { formatError } from '../lib/errors';
 import { canonicalReadingWidth, READING_SCALE_DEFAULT } from '../lib/reading';
 import { t, useT } from '../lib/i18n';
 import { setLocale, toLocale } from '../stores/locale';
-import { PIPER_VOICES } from '../lib/piperVoices';
 import { DEFAULT_GIGAEDGE_VOICE, gigaEdgeVoiceLabel } from '../lib/gigaedgeVoices';
 import { bundleDownloadPercent } from '../lib/bundleDownload';
 import { SILERO_SPEAKERS } from '../lib/sileroVoices';
@@ -62,7 +61,6 @@ import classes from './Settings.module.css';
 
 const ENGINE_OPTIONS: ReadonlyArray<{ value: EngineKind; key: MessageKey }> = [
   { value: 'silero_native', key: 'settings.engine.silero_native' },
-  { value: 'piper', key: 'settings.engine.piper' },
   { value: 'silero', key: 'settings.engine.silero' },
   { value: 'teratts', key: 'settings.engine.teratts' },
   { value: 'gigaedge', key: 'settings.engine.gigaedge' },
@@ -75,9 +73,9 @@ const BUNDLE_DOWNLOADERS: Record<BundleEngineKind, () => Promise<void>> = {
   gigaedge: () => commands.downloadGigaEdgeBundle(),
 };
 
-/// Pessimistic default used until `getAvailableEngines()` resolves: Piper
-/// is always on; the Silero engines are treated as unavailable so users
-/// don't briefly see them as enabled and click before the probe lands.
+/// Pessimistic default used until `getAvailableEngines()` resolves: every
+/// engine is treated as unavailable so users don't briefly see one enabled
+/// and click before the probe lands.
 /// Reasons are catalog codes resolved through formatError at render time
 /// (locale-aware, same path as the live probe results).
 ///
@@ -86,7 +84,6 @@ const BUNDLE_DOWNLOADERS: Record<BundleEngineKind, () => Promise<void>> = {
 /// the capability only from the probe, which stamps it from the engine profile.
 function pessimisticAvailability(): AvailabilityMap {
   return {
-    piper: { available: true, reason: null, reads_latin_natively: false },
     silero: {
       available: false,
       reason: { code: 'settings.availability.probing_python' },
@@ -123,6 +120,10 @@ interface SettingsModalProps {
   /** Bumped by the owner whenever the dictionary editor closes; re-reads
    *  the entry count for the section summary. */
   dictionaryRevision?: number;
+  /** Open the «Модели и голоса» inventory as soon as the dialog is shown.
+   *  Set by the first-run prompt's decline action; the owner resets it on
+   *  close so later openings keep their normal section. */
+  openModels?: boolean;
 }
 
 type Translator = ReturnType<typeof useT>;
@@ -158,7 +159,6 @@ const SAMPLE_RATES = [8000, 24000, 48000];
 // factory default must touch both places.
 const SETTINGS_DEFAULTS: SettingsFormValues = {
   engine: 'teratts',
-  piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
   gigaedge_voice: DEFAULT_GIGAEDGE_VOICE,
   speaker: 'aidar',
@@ -307,11 +307,16 @@ export function SettingsModal({
   onSaved,
   onOpenDictionary,
   dictionaryRevision,
+  openModels = false,
 }: SettingsModalProps) {
   const tt = useT();
   const { setColorScheme } = useMantineColorScheme();
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
+  // The first-run prompt decline lands directly in the model inventory.
+  useEffect(() => {
+    if (opened && openModels) setModelsOpen(true);
+  }, [opened, openModels]);
   const [dictionaryCount, setDictionaryCount] = useState<number | null>(null);
   const [cacheDir, setCacheDir] = useState<string>('');
   const [appVersion, setAppVersion] = useState<string>('');
@@ -411,7 +416,6 @@ export function SettingsModal({
         const initial = computeEngineFormState(config, probed);
         const loaded = {
           engine: initial.engine,
-          piper_voice: initial.piperVoice,
           teratts_voice: initial.terattsVoice,
           gigaedge_voice: initial.gigaEdgeVoice,
           speaker: initial.sileroSpeaker,
@@ -459,10 +463,6 @@ export function SettingsModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 
-  const piperVoiceOptions = useMemo(
-    () => PIPER_VOICES.map((v) => ({ value: v.id, label: tt(v.key) })),
-    [tt],
-  );
 
   const speakerOptions = useMemo(
     () =>
@@ -517,7 +517,6 @@ export function SettingsModal({
   const handleEngineChange = (next: EngineKind) => {
     const current = {
       engine: form.values.engine,
-      piperVoice: form.values.piper_voice,
       sileroSpeaker: form.values.speaker,
       terattsVoice: form.values.teratts_voice,
       gigaEdgeVoice: form.values.gigaedge_voice,
@@ -656,7 +655,6 @@ export function SettingsModal({
     const patch = buildSettingsPatch(
       {
         engine: values.engine,
-        piper_voice: values.piper_voice,
         teratts_voice: values.teratts_voice,
         gigaedge_voice: values.gigaedge_voice,
         speaker: values.speaker,
@@ -745,7 +743,6 @@ export function SettingsModal({
     const reset = computeEngineFormState(
       {
         engine: SETTINGS_DEFAULTS.engine,
-        piper_voice: SETTINGS_DEFAULTS.piper_voice,
         speaker: SETTINGS_DEFAULTS.speaker,
         teratts_voice: SETTINGS_DEFAULTS.teratts_voice,
         gigaedge_voice: SETTINGS_DEFAULTS.gigaedge_voice,
@@ -810,8 +807,6 @@ export function SettingsModal({
   const changedFields = changedSettingsFields(form.values, baseline);
   const dirtySections = changedSettingsSections(changedFields);
   const dirtyCount = changedFields.length;
-  const piperVoiceRecommended =
-    PIPER_VOICES.find((voice) => voice.id === form.values.piper_voice)?.recommended === true;
 
   // The panes swap their content in place; keep the reading position
   // predictable when the section changes (including a search-driven jump).
@@ -974,8 +969,6 @@ export function SettingsModal({
                     accentMode={accentMode}
                     coercedAlert={coercedAlert}
                     engineOptions={engineOptions}
-                    piperVoiceOptions={piperVoiceOptions}
-                    piperVoiceRecommended={piperVoiceRecommended}
                     speakerOptions={speakerOptions}
                     sampleRateOptions={sampleRateOptions}
                     terattsVoiceOptions={terattsVoiceOptions}

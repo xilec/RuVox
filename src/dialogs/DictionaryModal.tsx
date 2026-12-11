@@ -105,7 +105,6 @@ const SCOPE_LABEL_KEY: Record<DictionaryScope, Parameters<ReturnType<typeof useT
   global: 'dictionary.scope.global',
   silero_native: 'dictionary.scope.silero_native',
   silero: 'dictionary.scope.silero',
-  piper: 'dictionary.scope.piper',
   teratts: 'dictionary.scope.teratts',
   gigaedge: 'dictionary.scope.gigaedge',
 };
@@ -426,7 +425,7 @@ export function DictionaryModal({
 
   // The preview speaks with the engine actually serving this session — the
   // same fallback reducer Settings uses, so a startup fallback (e.g. a missing
-  // Silero bundle serving Piper) names the engine that will really speak.
+  // TeraTTS bundle) names the engine that will really speak.
   useEffect(() => {
     if (!opened) return;
     let cancelled = false;

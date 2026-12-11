@@ -6,7 +6,6 @@
 import { Fragment, type ReactNode } from 'react';
 import {
   Alert,
-  Badge,
   Button,
   Divider,
   Group,
@@ -17,7 +16,6 @@ import {
   Stack,
   Switch,
   Text,
-  Tooltip,
 } from '@mantine/core';
 import type { UseFormReturnType } from '@mantine/form';
 import type { MessageKey } from '../i18n/ru';
@@ -58,8 +56,6 @@ export interface SettingsSectionsProps {
   accentMode: AccentMode | null;
   coercedAlert: boolean;
   engineOptions: SelectOption[];
-  piperVoiceOptions: SelectOption[];
-  piperVoiceRecommended: boolean;
   speakerOptions: SelectOption[];
   sampleRateOptions: SelectOption[];
   terattsVoiceOptions: SelectOption[];
@@ -242,24 +238,6 @@ export function SettingsSections(props: SettingsSectionsProps) {
                 data={props.gigaEdgeVoiceOptions}
                 key={form.key('gigaedge_voice')}
                 {...form.getInputProps('gigaedge_voice')}
-              />
-            ) : form.values.engine === 'piper' ? (
-              <Select
-                label={label('settings.piper_voice.label')}
-                description={tt('settings.piper_voice.description')}
-                data={props.piperVoiceOptions}
-                key={form.key('piper_voice')}
-                {...form.getInputProps('piper_voice')}
-                rightSection={
-                  props.piperVoiceRecommended ? (
-                    <Tooltip label={tt('settings.piper_voice.recommended_tooltip')}>
-                      <Badge size="xs" color="blue" variant="light">
-                        {tt('settings.piper_voice.recommended_badge')}
-                      </Badge>
-                    </Tooltip>
-                  ) : null
-                }
-                rightSectionWidth={60}
               />
             ) : (
               <Select

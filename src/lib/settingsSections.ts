@@ -10,7 +10,6 @@ import type { EngineKind, ImportAssetMode, ModelAssetId, ReadingWidth } from './
 /** Single source of truth for the form state shared by every section. */
 export interface SettingsFormValues {
   engine: EngineKind;
-  piper_voice: string;
   teratts_voice: string;
   gigaedge_voice: string;
   speaker: string;
@@ -133,12 +132,11 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     id: 'voice',
     section: 'engine',
     labelKeys: [
-      'settings.piper_voice.label',
       'settings.speaker.label',
       'settings.teratts_voice.label',
       'settings.gigaedge_voice.label',
     ],
-    synonyms: ['voice', 'speaker', 'голос', 'диктор', 'piper', 'silero', 'teratts', 'gigaedge'],
+    synonyms: ['voice', 'speaker', 'голос', 'диктор', 'silero', 'teratts', 'gigaedge'],
   },
   {
     id: 'sample_rate',
@@ -279,7 +277,7 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
  * this catalogue so the section body stays a pure renderer; the same assets are
  * the `ModelAssetId` bundle entries of the models inventory.
  */
-export type BundleEngineKind = Exclude<ModelAssetId, `piper:${string}`>;
+export type BundleEngineKind = ModelAssetId;
 
 export interface BundleEngineRow {
   readonly engine: BundleEngineKind;
@@ -355,7 +353,6 @@ export function availableSettingsRows(
  */
 export const SECTION_OF: Record<SettingsField, SettingsSectionId> = {
   engine: 'engine',
-  piper_voice: 'engine',
   teratts_voice: 'engine',
   gigaedge_voice: 'engine',
   speaker: 'engine',

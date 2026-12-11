@@ -842,7 +842,7 @@ async fn update_config_failed_engine_switch_preserves_previous_config() {
         serde_json::to_value(&before).unwrap(),
         "config must be unchanged after a failed engine switch"
     );
-    assert_eq!(t.state().tts.kind(), EngineKind::Piper);
+    assert_eq!(t.state().tts.kind(), EngineKind::TeraTts);
 }
 
 /// Picking `silero_native` without a downloaded bundle aborts
@@ -873,7 +873,7 @@ async fn update_config_silero_native_without_bundle_preserves_previous_config() 
         serde_json::to_value(&before).unwrap(),
         "config must be unchanged after a failed engine switch"
     );
-    assert_eq!(t.state().tts.kind(), EngineKind::Piper);
+    assert_eq!(t.state().tts.kind(), EngineKind::TeraTts);
 }
 
 /// `get_available_engines` reports `silero_native` as unavailable with a
@@ -883,7 +883,6 @@ async fn update_config_silero_native_without_bundle_preserves_previous_config() 
 async fn get_available_engines_reports_silero_native_unavailable_without_bundle() {
     let t = build_test_app();
     let engines = get_available_engines(t.state()).await.unwrap();
-    assert!(engines.piper.available);
     assert!(!engines.silero_native.available);
     let reason = engines.silero_native.reason.expect("reason set");
     assert_eq!(reason.code, "native.bundle_missing");
@@ -1228,10 +1227,10 @@ async fn add_text_entry_with_html_params_persists_source_and_synthesizes_text() 
         "ingestion source annotation is persisted"
     );
     assert_eq!(entry.original_text, "Вызови API");
-    // The pipeline normalized the extracted text (Latin is transliterated),
+    // The pipeline normalized the extracted text under the active profile,
     // so the markup never reached synthesis.
     let normalized = entry.normalized_text.unwrap_or_default();
-    assert!(normalized.contains("эй пи ай"), "normalized: {normalized}");
+    assert!(normalized.contains("API"), "normalized: {normalized}");
     assert!(!normalized.contains('<'), "normalized: {normalized}");
 }
 
@@ -1334,45 +1333,10 @@ async fn preview_normalize_returns_text_without_history_or_audio_side_effects() 
 
 // ── long input acceptance (no length limit; engines bound their own inference) ──
 
-/// Long text is accepted by `add_text_entry` with the Piper engine active
-/// (the default test-app kind): Piper synthesizes in bounded chunks, so
-/// there is no length-based rejection and the entry synthesizes normally.
-#[tokio::test(flavor = "multi_thread")]
-async fn add_text_entry_accepts_long_input_with_piper() {
-    let t = build_test_app();
-    assert_eq!(t.state().tts.kind(), EngineKind::Piper);
-
-    let id = add_text_entry(
-        t.app.handle().clone(),
-        t.state(),
-        "а".repeat(100_001),
-        false,
-        None,
-        None,
-        None,
-        None,
-    )
-    .await
-    .expect("long input must be accepted with Piper active");
-    // Pin the behavioral outcome: the entry synthesizes to Ready with no
-    // error. (The synthesis-task registry is drained by a detached reaper
-    // after the status flip, so it is not asserted here — no happens-before.)
-    wait_entry_status(&t, &entry_uuid(&id), EntryStatus::Ready).await;
-}
-
-/// Long input is normalized by `preview_normalize` with Piper active — in
+/// Long text is accepted with the Silero Native engine active: synthesis
+/// runs in bounded chunks, so there is no length-based rejection.
+/// Long input is normalized by `preview_normalize` with Silero Native active — in
 /// full, with no content dropped.
-#[tokio::test(flavor = "multi_thread")]
-async fn preview_normalize_accepts_long_input_with_piper() {
-    let t = build_test_app();
-    assert_eq!(t.state().tts.kind(), EngineKind::Piper);
-
-    let result = preview_normalize(t.state(), "а".repeat(100_001))
-        .await
-        .expect("long input must be normalized with Piper active");
-    assert_eq!(result.normalized.chars().count(), 100_001);
-}
-
 /// Text of exactly 100 000 codepoints is accepted and synthesized.
 #[tokio::test(flavor = "multi_thread")]
 async fn add_text_entry_accepts_input_at_limit() {
@@ -1545,11 +1509,11 @@ async fn synthesis_records_generation_snapshot() {
     let entry = t.state().storage.get_entry(&uuid).unwrap();
     assert_eq!(entry.generation_count, 1);
     let g = entry.generation.expect("snapshot recorded on success");
-    assert_eq!(g.engine, "piper");
+    assert_eq!(g.engine, "teratts");
     assert_eq!(
         g.voice,
-        t.state().storage.load_config().unwrap().piper_voice,
-        "voice is the resolved piper_voice, not the silero speaker"
+        t.state().storage.load_config().unwrap().teratts_voice,
+        "voice is the resolved teratts_voice"
     );
     assert_eq!(g.model, None, "stub engine exposes no model identity");
     assert_eq!(
@@ -1573,11 +1537,10 @@ async fn update_config_code_block_mode_applies_live_to_synthesis() {
 
     // `update_config` routes through the engine switcher, which cannot
     // activate the (absent) silero-native bundle in tests: pin the saved
-    // engine to the stub-active piper first (with the switcher's stub voice,
+    // engine to the stub-active TeraTTS first (with the switcher's stub voice,
     // so `apply_config` is a no-op and the stub engine stays in place).
     let mut config = t.state().storage.load_config().unwrap();
-    config.engine = "piper".to_string();
-    config.piper_voice = "stub-voice".to_string();
+    config.engine = "teratts".to_string();
     t.state()
         .storage
         .save_config(&config)
@@ -1610,7 +1573,7 @@ async fn update_config_code_block_mode_applies_live_to_synthesis() {
     assert_eq!(
         entry.normalized_text.as_deref(),
         Some("print('hi')"),
-        "fenced block read (by the engine, per the Piper route) after the live mode switch"
+        "fenced block read by the engine after the live mode switch"
     );
     let g = entry.generation.expect("snapshot recorded");
     assert_eq!(g.code_block_mode.as_deref(), Some("read"));
@@ -1619,19 +1582,18 @@ async fn update_config_code_block_mode_applies_live_to_synthesis() {
 /// Switching the English reading setting through `update_config` reaches the
 /// shared pipeline live, and an unknown value canonicalizes to `auto` instead
 /// of being persisted. Synthesis itself cannot tell the modes apart on the
-/// stub Piper (it narrates Latin prose either way), so the assertion is on the
+/// stub TeraTTS (it narrates Latin prose either way), so the assertion is on the
 /// shared state the next synthesis reads — the same state the code-block test
 /// exercises end to end.
 #[tokio::test(flavor = "multi_thread")]
 async fn update_config_english_reading_reaches_the_shared_pipeline() {
     let t = build_test_app();
 
-    // Pin the saved engine to the stub-active piper, as the code-block test
+    // Pin the saved engine to the stub-active TeraTTS, as the code-block test
     // does: `update_config` routes through the switcher, which cannot activate
     // the absent silero-native bundle in tests.
     let mut config = t.state().storage.load_config().unwrap();
-    config.engine = "piper".to_string();
-    config.piper_voice = "stub-voice".to_string();
+    config.engine = "teratts".to_string();
     t.state()
         .storage
         .save_config(&config)
@@ -1698,7 +1660,7 @@ async fn regeneration_refreshes_generation_snapshot() {
     // Persist the voice switch directly: `update_config` routes through the
     // engine switcher, which validates the (absent) silero-native bundle.
     let mut config = t.state().storage.load_config().unwrap();
-    config.piper_voice = "irina".to_string();
+    config.teratts_voice = "ru_f1".to_string();
     t.state()
         .storage
         .save_config(&config)
@@ -1712,7 +1674,7 @@ async fn regeneration_refreshes_generation_snapshot() {
     let entry = t.state().storage.get_entry(&uuid).unwrap();
     assert_eq!(entry.generation_count, 2);
     let g = entry.generation.expect("snapshot refreshed");
-    assert_eq!(g.voice, "irina");
+    assert_eq!(g.voice, "ru_f1");
 }
 
 /// HTML ingestion keeps image URLs in `html_source`, not in the extracted
@@ -1774,4 +1736,30 @@ async fn failed_asset_preparation_leaves_no_entry() {
     .await;
     assert!(result.is_err());
     assert!(t.state().storage.get_all_entries().is_empty());
+}
+
+/// A legacy `engine: "piper"` must not block unrelated Settings saves: the
+/// frontend deliberately omits `engine` from the patch, and the backend must
+/// skip the engine switch without rejecting the whole patch.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_config_keeps_legacy_piper_config_when_saving_other_fields() {
+    let t = build_test_app();
+    let mut config = t.state().storage.load_config().unwrap();
+    config.engine = "piper".to_string();
+    t.state().storage.save_config(&config).unwrap();
+
+    update_config(
+        t.app.handle().clone(),
+        t.state(),
+        UIConfigPatch {
+            theme: Some("light".to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("legacy engine must not block other settings");
+
+    let saved = t.state().storage.load_config().unwrap();
+    assert_eq!(saved.engine, "piper");
+    assert_eq!(saved.theme, "light");
 }

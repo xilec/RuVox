@@ -2,7 +2,7 @@
 
 Silero Native and TeraTTSv2 ship their weights as GitHub Release assets. The
 app installs them on demand, checks for updates through a small channel file,
-and lets the user delete an inactive bundle or a Piper voice from Settings.
+and lets the user delete an inactive bundle from Settings.
 
 ## Channel file
 

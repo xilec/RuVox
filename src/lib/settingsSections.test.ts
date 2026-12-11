@@ -20,7 +20,6 @@ import {
 
 const DEFAULTS: SettingsFormValues = {
   engine: 'silero_native',
-  piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
   gigaedge_voice: 'voice_2',
   speaker: 'aidar',
@@ -206,14 +205,14 @@ describe('settings dirty fields', () => {
   it('reports no dirt for the coerced engine baseline', () => {
     // The dialog loads the coerced engine into both the form and the
     // baseline, so the fallback itself is not a change.
-    const coerced = { ...DEFAULTS, engine: 'piper' as const };
+    const coerced = { ...DEFAULTS, engine: 'teratts' as const };
     expect(changedSettingsFields(coerced, coerced)).toEqual([]);
   });
 
   it('reports an explicit engine change against a coerced baseline', () => {
     // The saved engine was coerced to the fallback; picking another engine is
     // a real change and only that field is dirty.
-    const coerced = { ...DEFAULTS, engine: 'piper' as const };
+    const coerced = { ...DEFAULTS, engine: 'teratts' as const };
     expect(changedSettingsFields({ ...coerced, engine: 'silero' }, coerced)).toEqual([
       'engine',
     ]);

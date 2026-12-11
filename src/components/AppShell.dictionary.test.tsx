@@ -83,7 +83,7 @@ const CONFIG = {
   reading_width: 'wide',
   reading_scale: 100,
   preview_dialog_enabled: true,
-  engine: 'piper',
+  engine: 'teratts',
   speaker: 'xenia',
   sample_rate: 24000,
   speech_rate: 1,
@@ -95,12 +95,10 @@ const CONFIG = {
   english_reading: 'auto',
   window_geometry: null,
   hide_to_tray_on_close: false,
-  piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
 };
 
 const ENGINES = {
-  piper: { available: true, reason: null },
   silero: { available: true, reason: null },
   silero_native: { available: true, reason: null },
   teratts: { available: true, reason: null },

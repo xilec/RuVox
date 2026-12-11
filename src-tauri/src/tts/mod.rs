@@ -14,7 +14,6 @@ pub mod bundle_download;
 pub mod engine;
 pub mod gigaedge;
 pub mod model_lifecycle;
-pub mod piper;
 pub mod profiles;
 pub mod progress;
 pub mod ruaccent;
@@ -27,7 +26,6 @@ pub mod teratts;
 pub use availability::{AvailableEngines, EngineAvailability};
 pub use engine::{EngineKind, SharedEngine, TtsEngine};
 pub use gigaedge::GigaEdgeEngine;
-pub use piper::PiperEngine;
 pub use progress::{ProgressSink, SynthesisStage};
 pub use silero_native::SileroNativeEngine;
 pub use supervisor::TtsSupervisor;
@@ -124,8 +122,7 @@ pub struct CharMappingEntry {
 /// `_map_via_spans` helper in `ttsd/timestamps.py`.
 ///
 /// Shared by every engine that maps normalized-text char offsets back to
-/// original-text offsets (Piper timestamps, Silero Native word timestamps) —
-/// it is not Piper-specific.
+/// original-text offsets (Silero Native word timestamps).
 pub(crate) fn map_via_spans(
     spans: &[CharMappingEntry],
     norm_start: usize,
@@ -257,8 +254,7 @@ pub struct SynthesizeOutput {
 /// guessed value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelInfo {
-    /// e.g. the silero-native bundle `model_id` or the Piper voice model
-    /// file name (`ru_RU-ruslan-medium.onnx`).
+    /// e.g. the silero-native bundle `model_id`.
     pub name: String,
     pub sha256: Option<String>,
     /// Installed bundle version when the engine has one.

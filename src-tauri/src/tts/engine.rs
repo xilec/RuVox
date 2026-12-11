@@ -3,12 +3,12 @@
 //! Four concrete impls exist:
 //! - [`crate::tts::supervisor::TtsSupervisor`] — Silero, runs as a Python
 //!   `ttsd` sidecar that can die and respawn.
-//! - [`crate::tts::piper::PiperEngine`] — Piper, runs in-process via the
-//!   `piper-rs` ONNX wrapper.
 //! - [`crate::tts::silero_native::SileroNativeEngine`] — Silero v5, runs
 //!   in-process via the `silero-native` crate on ONNX Runtime.
 //! - [`crate::tts::teratts::TeraTtsEngine`] — TeraTTSv2, runs in-process via
 //!   the `teratts` crate on ONNX Runtime.
+//! - [`crate::tts::gigaedge::GigaEdgeEngine`] — GigaEdge, runs in-process via
+//!   the `gigaedge` crate on ONNX Runtime.
 //!
 //! [`crate::state::AppState::tts`] holds a `Arc<dyn TtsEngine>` so the rest of
 //! the codebase (commands, synthesis worker, tray) is engine-agnostic.
@@ -75,7 +75,7 @@ pub trait TtsEngine: Send + Sync {
     /// Synthesize `text` and write the WAV file to `out_wav`.
     ///
     /// `voice` is the engine-specific voice id (`xenia` for Silero,
-    /// `ruslan` for Piper, etc.). `char_mapping` is the optional pipeline
+    /// `ru_m5` for TeraTTS, etc.). `char_mapping` is the optional pipeline
     /// bridge for mapping normalized text positions back to original-text
     /// offsets in the returned word timestamps.
     async fn synthesize(
@@ -131,7 +131,7 @@ pub trait TtsEngine: Send + Sync {
 
     /// Forcibly terminate the engine's current in-flight work (for Silero,
     /// the ttsd subprocess). Default is a no-op: engines with no external
-    /// subprocess (Piper, test stubs) have nothing to kill. Called by
+    /// subprocess (test stubs) have nothing to kill. Called by
     /// `cancel_synthesis` when the cancelled entry had entered the TTS stage.
     async fn kill_current(&self) {}
 

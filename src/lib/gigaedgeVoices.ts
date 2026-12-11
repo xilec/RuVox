@@ -2,7 +2,7 @@ import type { MessageKey } from '../i18n/ru';
 
 /**
  * GigaEdge voice catalogue: the two voices the model bundle ships. Unlike the
- * Piper and Silero catalogues the ids are model internals (`voice_1`,
+ * Silero catalogue, the ids are model internals (`voice_1`,
  * `voice_2`) rather than pronounceable names, so the label is localized and
  * resolved through the active catalog at render time. Hand-mirrored from the
  * installed bundle manifest (`get_gigaedge_voices`); an id the catalogue does

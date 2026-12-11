@@ -322,8 +322,7 @@ The shared engine contract SHALL expose
 - `Unknown` — the engine has no alphabet the contract can express.
 
 The default implementation SHALL answer `Unknown`, so an engine without a model
-alphabet (Piper: the eSpeak frontend) needs no implementation and the
-conformance suite compiles unchanged.
+alphabet needs no implementation and the conformance suite compiles unchanged.
 
 An engine whose frontend filters against a model alphabet SHALL derive the
 answer from its own table — Silero Native's bundle `frontend.json` symbol tail,
@@ -352,7 +351,7 @@ answers only when it is loaded, and the command layer maps a missing engine to
 
 #### Scenario: An engine without an alphabet answers unknown
 
-- GIVEN a Piper engine
+- GIVEN an engine with no model alphabet
 - WHEN `text_readability` is called for any string
 - THEN the result is `Unknown`
 

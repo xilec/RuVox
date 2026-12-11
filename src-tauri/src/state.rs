@@ -34,10 +34,6 @@ pub struct AppState {
     /// Consumed by `get_available_engines` to probe Silero's environment
     /// without re-discovering the path on every call.
     pub ttsd_dir: PathBuf,
-    /// Root directory for Piper voice files (one subdir per voice id).
-    /// Used by `download_piper_voice` and the auto-download fallback in
-    /// `synthesize_audio` so they don't need to re-derive the path.
-    pub piper_voices_dir: PathBuf,
     /// Directory holding the Silero Native model bundle (`manifest.json` +
     /// ONNX/dict files). Consumed by `get_available_engines` (availability
     /// probe) and `download_silero_native_bundle`.

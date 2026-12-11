@@ -85,11 +85,6 @@ allow = ["GPL-3.0-only"]
 crate = "gigaedge"
 allow = ["GPL-3.0-only"]
 
-# Same policy for the in-process Piper engine crate (path dependency).
-[[licenses.exceptions]]
-crate = "piper-engine"
-allow = ["GPL-3.0-only"]
-
 [bans]
 multiple-versions = "warn"
 wildcards = "warn"

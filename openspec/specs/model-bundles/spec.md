@@ -3,69 +3,6 @@
 ## Purpose
 TBD - created by archiving change model-bundle-lifecycle. Update Purpose after archive.
 ## Requirements
-### Requirement: Model asset inventory
-
-The system SHALL expose one inventory for every downloadable model asset:
-Silero Native, TeraTTSv2, GigaEdge, and every Piper voice (installed or
-missing). The inventory SHALL be a table with one row per model family: the
-framework/bundle and its actions in the first column, the voices in the second,
-and the disk size in the third. Bundled Silero/TeraTTS/GigaEdge voices SHALL be
-listed as part of the bundle; Piper voices SHALL live in an expandable list with
-per-voice download and delete actions. Each entry SHALL report whether it is
-installed, its installed bytes, whether it is active, and whether it can be
-deleted. Installed bundles SHALL report their bundle version, model id, and
-upstream revision when the bundle metadata provides them. The inventory SHALL
-report total disk usage across all assets.
-
-#### Scenario: Installed TeraTTS bundle reports its version
-
-- GIVEN a TeraTTS bundle whose manifest has `bundle_version` 2 and
-  `upstream_revision` `abc123`
-- WHEN the user opens the model inventory
-- THEN the TeraTTS entry is installed, reports version `2` and revision
-  `abc123`, and includes the bundle's recursive size
-
-#### Scenario: Installed GigaEdge bundle reports its version
-
-- GIVEN a GigaEdge bundle whose manifest has `bundle_version` 1 and
-  `upstream_revision` `abc123`
-- WHEN the user opens the model inventory
-- THEN the GigaEdge entry is installed, reports version `1`, the manifest
-  `model_id` and revision `abc123`, lists both bundled voices `voice_1` and
-  `voice_2`, and includes the bundle's recursive size (about 220 MB)
-
-#### Scenario: Inventory opens in its own dialog
-
-- GIVEN the user is in Settings
-- WHEN they open the model inventory
-- THEN Settings shows only a compact entry point above the engine selector and
-  the inventory opens in a separate dialog, keeping the main Settings form short
-- AND no divider separates the engine selector from the voice selectors
-
-#### Scenario: Table rows explain per-family behavior
-
-- GIVEN installed bundles and Piper voices
-- WHEN the inventory opens
-- THEN Silero Native, TeraTTSv2 and GigaEdge each occupy one row with version,
-  model, update, actions, and an enumeration of their bundled voices
-- AND every engine row shows a smooth 20-step approximate quality bar under
-  its name, without a numeric value, with a tooltip that the bar combines
-  UTMOS/DNSMOS and bandwidth and is only a rough guide
-- AND the bundle rows explain channel updates, while the active asset is
-  marked with an icon whose tooltip explains the active-update/delete
-  restriction
-- AND the Piper row explains that its voices have no versions and are
-  refreshed by deleting and downloading again
-
-#### Scenario: Piper voices appear as an expandable list
-
-- GIVEN Piper voices `ruslan` and `denis`, with `denis` installed
-- WHEN the user expands the Piper row
-- THEN both voices appear with their sizes, `denis` offers delete, `ruslan`
-  offers download, and the active voice is marked as not deletable
-- AND the expanded list does not repeat the "Piper voice" label and has no
-  separator from the Piper description row
-
 ### Requirement: Channel discovery and offline safety
 
 The system SHALL read a per-family `<asset>.json` channel file containing
@@ -120,30 +57,6 @@ return a coded `bundle.in_use` error.
 - WHEN the user tries to delete or update its bundle
 - THEN the command fails with `bundle.in_use` and the bundle is untouched
 
-### Requirement: Deletion and skip-version
-
-The system SHALL delete a downloaded asset after confirmation and report the
-bytes reclaimed. Deletion SHALL be refused for the active engine's bundle or
-the active Piper voice. The user SHALL be able to skip a specific available
-version; a skipped version SHALL remain installed, SHALL be marked deferred,
-and SHALL NOT be advertised as an available update by automatic checks. The
-manual "Update" action SHALL remain available for a deferred version, and an
-explicit channel check SHALL NOT clear the deferral.
-
-#### Scenario: Deleting an inactive bundle reclaims space
-
-- GIVEN an installed TeraTTS bundle and Piper is active
-- WHEN the user deletes the TeraTTS bundle
-- THEN the bundle directory is removed, the inventory no longer lists it as
-  installed, and total disk usage drops by its size
-
-#### Scenario: Deferred version remains installable
-
-- GIVEN a channel version newer than the installed TeraTTS bundle
-- WHEN the user defers that version
-- THEN the inventory marks it deferred and hides the update badge
-- AND the manual "Update" action remains available and installs it
-
 ### Requirement: Version in generation snapshot
 
 The generation-params snapshot SHALL include the installed bundle version,
@@ -193,4 +106,62 @@ replace the installed one after the new download is verified.
 - GIVEN int8 is installed
 - WHEN the user selects fp32 and the download completes
 - THEN the fp32 files replace int8 and only fp32 remains installed
+
+### Requirement: Model inventory excludes Piper voices
+The model dialog SHALL list only bundle-backed engines. It SHALL NOT show a Piper row or an expandable Piper voice list.
+
+#### Scenario: inventory has no Piper row
+- **WHEN** the user opens the model dialog
+- **THEN** the listed rows are Silero Native, TeraTTSv2 and GigaEdge, with no Piper download or update controls
+
+### Requirement: Model asset inventory (Piper retired)
+The system SHALL expose one inventory for every downloadable model asset:
+missing). The inventory SHALL be a table with one row per model family: the
+framework/bundle and its actions in the first column, the voices in the second,
+and the disk size in the third. Bundled Silero/TeraTTS/GigaEdge voices SHALL be
+per-voice download and delete actions. Each entry SHALL report whether it is
+installed, its installed bytes, whether it is active, and whether it can be
+deleted. Installed bundles SHALL report their bundle version, model id, and
+upstream revision when the bundle metadata provides them. The inventory SHALL
+report total disk usage across all assets.
+
+#### Scenario: Installed TeraTTS bundle reports its version
+
+- GIVEN a TeraTTS bundle whose manifest has `bundle_version` 2 and
+  `upstream_revision` `abc123`
+- WHEN the user opens the model inventory
+- THEN the TeraTTS entry is installed, reports version `2` and revision
+  `abc123`, and includes the bundle's recursive size
+
+#### Scenario: Installed GigaEdge bundle reports its version
+
+- GIVEN a GigaEdge bundle whose manifest has `bundle_version` 1 and
+  `upstream_revision` `abc123`
+- WHEN the user opens the model inventory
+- THEN the GigaEdge entry is installed, reports version `1`, the manifest
+  `model_id` and revision `abc123`, lists both bundled voices `voice_1` and
+  `voice_2`, and includes the bundle's recursive size (about 220 MB)
+
+#### Scenario: Inventory opens in its own dialog
+
+- GIVEN the user is in Settings
+- WHEN they open the model inventory
+- THEN Settings shows only a compact entry point above the engine selector and
+  the inventory opens in a separate dialog, keeping the main Settings form short
+- AND no divider separates the engine selector from the voice selectors
+
+### Requirement: Deletion and skip-version (Piper retired)
+The system SHALL delete a downloaded asset after confirmation and report the
+bytes reclaimed. Deletion SHALL be refused for the active engine's bundle or
+version; a skipped version SHALL remain installed, SHALL be marked deferred,
+and SHALL NOT be advertised as an available update by automatic checks. The
+manual "Update" action SHALL remain available for a deferred version, and an
+explicit channel check SHALL NOT clear the deferral.
+
+#### Scenario: Deferred version remains installable
+
+- GIVEN a channel version newer than the installed TeraTTS bundle
+- WHEN the user defers that version
+- THEN the inventory marks it deferred and hides the update badge
+- AND the manual "Update" action remains available and installs it
 

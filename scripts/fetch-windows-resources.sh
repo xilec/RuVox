@@ -15,10 +15,6 @@
 #                located via vswhere (license allows shipping these DLLs
 #                next to the exe). A clean Windows has no MSVCP140.dll —
 #                the first v0.3.0 VM run failed to start without it.
-#
-# espeak-ng-data is NOT here: it is extracted from the espeak-rs-sys build
-# tree after `cargo build` (see release.yml), so it always matches the
-# linked library version.
 
 set -euo pipefail
 

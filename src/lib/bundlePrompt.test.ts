@@ -4,7 +4,6 @@ import { bundlePromptEngine } from './bundlePrompt';
 import type { AvailableEngines } from './tauri';
 
 const BUNDLE_PRESENT: AvailableEngines = {
-  piper: { available: true, reason: null, reads_latin_natively: false },
   silero: { available: false, reason: { code: 'silero.uv_missing' }, reads_latin_natively: false },
   silero_native: { available: true, reason: null, reads_latin_natively: false },
   teratts: { available: true, reason: null, reads_latin_natively: true },
@@ -12,7 +11,6 @@ const BUNDLE_PRESENT: AvailableEngines = {
 };
 
 const BUNDLE_MISSING: AvailableEngines = {
-  piper: { available: true, reason: null, reads_latin_natively: false },
   silero: { available: false, reason: { code: 'silero.uv_missing' }, reads_latin_natively: false },
   silero_native: { available: false, reason: { code: 'native.bundle_missing' }, reads_latin_natively: false },
   teratts: { available: false, reason: { code: 'teratts.bundle_missing' }, reads_latin_natively: true },
@@ -58,7 +56,8 @@ describe('bundlePromptEngine', () => {
     expect(bundlePromptEngine({ engine: 'silero_native' }, BUNDLE_PRESENT)).toBeNull();
   });
 
-  it('stays silent for an explicit Piper choice, even with both bundles missing', () => {
+  it('stays silent for a legacy Piper config stored by an older build', () => {
+    // The engine no longer exists: no bundle can be offered for it.
     expect(bundlePromptEngine({ engine: 'piper' }, BUNDLE_MISSING)).toBeNull();
     expect(bundlePromptEngine({ engine: 'piper' }, BUNDLE_PRESENT)).toBeNull();
   });

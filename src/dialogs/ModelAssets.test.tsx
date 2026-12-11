@@ -9,6 +9,7 @@ import type {
   BundleDownloadFinishedPayload,
   ModelStatus,
 } from '../lib/tauri';
+import { engineMetric, qualityBarValue, signalBarValue } from '../lib/engineMetrics';
 
 const {
   getModelStatus,
@@ -37,7 +38,6 @@ vi.mock('../lib/tauri', () => ({
     installModelAsset: vi.fn().mockResolvedValue(undefined),
     deleteModelAsset: vi.fn().mockResolvedValue(0),
     skipModelUpdate: vi.fn().mockResolvedValue(undefined),
-    downloadPiperVoice: vi.fn().mockResolvedValue(undefined),
   },
   events: {
     bundleDownloadStarted: () => Promise.resolve(() => {}),
@@ -49,9 +49,6 @@ vi.mock('../lib/tauri', () => ({
       eventHandlers.bundleDownloadFinished = handler;
       return Promise.resolve(() => {});
     },
-    voiceDownloadStarted: () => Promise.resolve(() => {}),
-    voiceDownloadProgress: () => Promise.resolve(() => {}),
-    voiceDownloadFinished: () => Promise.resolve(() => {}),
   },
 }));
 
@@ -98,22 +95,6 @@ const status: ModelStatus = {
       update_available: false,
       skipped: false,
       deletable: true,
-      error: null,
-    },
-    {
-      id: 'piper:ruslan',
-      kind: 'voice',
-      installed: false,
-      active: false,
-      installed_version: null,
-      model_id: 'ruslan',
-      upstream_revision: null,
-      installed_bytes: 0,
-      latest_version: null,
-      latest_bytes: null,
-      update_available: false,
-      skipped: false,
-      deletable: false,
       error: null,
     },
   ],
@@ -173,15 +154,38 @@ describe('ModelAssetsDialog', () => {
     expect(text).toContain('Silero (нативный)');
     expect(text).toContain('v5_ru-2');
     expect(document.querySelectorAll('[data-active-icon]').length).toBe(1);
-    expect(text).toContain('Голоса Piper');
-    expect(document.querySelectorAll('[data-quality-bar]').length).toBeGreaterThanOrEqual(2);
-
-    const expander = [...document.querySelectorAll('button')].find((button) =>
-      (button.textContent ?? '').includes('Голоса Piper'),
-    );
-    expect(expander, 'Piper expander rendered').toBeTruthy();
-    act(() => expander!.click());
-    expect(document.body.textContent).toContain('Скачать');
+    expect(text).not.toContain('Piper');
+    // Every engine row feeds its bars from the generated benchmark summary.
+    const bars = [...document.querySelectorAll<HTMLElement>('[data-quality-bar]')];
+    expect(bars.length).toBe(2);
+    const measured = ['silero_native', 'gigaedge']
+      .flatMap((id) => {
+        const metric = engineMetric(id);
+        return metric ? [qualityBarValue(metric.quality)] : [];
+      })
+      .sort((a, b) => a - b);
+    const rendered = bars
+      .map((bar) => Number(bar.dataset.qualityValue))
+      .sort((a, b) => a - b);
+    expect(rendered).toEqual(measured);
+    const signalBars = [
+      ...document.querySelectorAll<HTMLElement>('[data-signal-bar]'),
+    ];
+    expect(signalBars.length).toBe(2);
+    const measuredSignals = ['silero_native', 'gigaedge']
+      .flatMap((id) => {
+        const metric = engineMetric(id);
+        return metric ? [signalBarValue(metric.signal)] : [];
+      })
+      .sort((a, b) => a - b);
+    const renderedSignals = signalBars
+      .map((bar) => Number(bar.dataset.signalValue))
+      .sort((a, b) => a - b);
+    expect(renderedSignals).toEqual(measuredSignals);
+    expect(text).toContain('Особенности');
+    expect(text).toContain('Самый быстрый');
+    expect(text).toContain('на статье');
+    expect(text).toContain('на фразе');
   });
 
   it('shows the GigaEdge bundle with its version, model and both voices', async () => {
@@ -196,8 +200,9 @@ describe('ModelAssetsDialog', () => {
     expect(text).toContain('gigaedge-ru');
     expect(text).toContain('abc12345');
     expect(text).toContain('voice_1, voice_2');
-    // Three bundle rows, three approximate quality bars.
-    expect(document.querySelectorAll('[data-quality-bar]').length).toBe(3);
+    // Two bundle rows, two approximate quality bars; the retired Piper row
+    // and its voice expander are gone.
+    expect(document.querySelectorAll('[data-quality-bar]').length).toBe(2);
   });
 
   it('shows a visible result after checking for updates', async () => {

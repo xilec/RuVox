@@ -104,14 +104,12 @@ const CONFIG: UIConfig = {
   // The new default: a fresh config starts on TeraTTSv2 even before its
   // bundle exists.
   engine: 'teratts',
-  piper_voice: 'ruslan',
   teratts_voice: 'ru_m5',
   gigaedge_voice: 'voice_2',
 };
 
 function availability(overrides: Partial<AvailableEngines> = {}): AvailableEngines {
   return {
-    piper: { available: true, reason: null, reads_latin_natively: false },
     silero: { available: false, reason: { code: 'silero.uv_missing' }, reads_latin_natively: false },
     silero_native: {
       available: false,
@@ -137,7 +135,7 @@ function availability(overrides: Partial<AvailableEngines> = {}): AvailableEngin
 function promptText(): string {
   const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
     (candidate) =>
-      candidate.textContent?.includes('Остаться на Piper') ||
+      candidate.textContent?.includes('Выбрать движок') ||
       candidate.textContent?.includes('Движок по умолчанию'),
   );
   return dialog?.textContent ?? '';
@@ -193,6 +191,10 @@ describe('first-run bundle prompt', () => {
     commands.getEntries = vi.fn().mockResolvedValue([]);
     commands.getAvailableEngines = vi.fn().mockResolvedValue(availability());
     commands.getAccentStatus = vi.fn().mockResolvedValue({ installed: false, variant: null, bytes: 0 });
+    // Declining the prompt opens Settings; its catalog probes must resolve.
+    commands.getTerattsVoices = vi.fn().mockResolvedValue([]);
+    commands.getGigaEdgeVoices = vi.fn().mockResolvedValue([]);
+    commands.getDictionaries = vi.fn().mockResolvedValue([]);
     commands.updateConfig = mocks.updateConfig.mockResolvedValue(undefined);
     commands.downloadTerattsBundle = mocks.downloadTerattsBundle.mockResolvedValue(undefined);
     commands.downloadSileroNativeBundle = mocks.downloadSileroNativeBundle.mockResolvedValue(
@@ -201,13 +203,13 @@ describe('first-run bundle prompt', () => {
     events.bundleDownloadStarted = vi.fn().mockResolvedValue(() => {});
     events.bundleDownloadProgress = vi.fn(
       (handler: (payload: BundleDownloadProgressPayload) => void) => {
-        eventHandlers.progress = handler;
+        if (!eventHandlers.progress) eventHandlers.progress = handler;
         return Promise.resolve(() => {});
       },
     );
     events.bundleDownloadFinished = vi.fn(
       (handler: (payload: BundleDownloadFinishedPayload) => void) => {
-        eventHandlers.finished = handler;
+        if (!eventHandlers.finished) eventHandlers.finished = handler;
         return Promise.resolve(() => {});
       },
     );
@@ -228,22 +230,26 @@ describe('first-run bundle prompt', () => {
     });
     expect(promptText()).toContain('~410 МБ');
     expect(promptText()).toContain('Скачать (~410 МБ)');
-    expect(promptText()).toContain('Остаться на Piper');
+    expect(promptText()).toContain('Выбрать движок');
     expect(promptText()).toContain('Быстрее и легче: Silero (нативный) (~230 МБ) — в Настройках.');
   });
 
-  it('declining persists nothing and the prompt returns on the next launch', async () => {
+  it('declining opens Settings with the model inventory and persists nothing', async () => {
     await renderShell();
     await vi.waitFor(() => expect(promptText()).not.toBe(''));
 
     await act(async () => {
-      findButton('Остаться на Piper')!.click();
+      findButton('Выбрать движок')!.click();
       await Promise.resolve();
     });
 
     expect(mocks.updateConfig).not.toHaveBeenCalled();
     expect(mocks.downloadTerattsBundle).not.toHaveBeenCalled();
-
+    // The prompt is gone, but Settings opened straight into «Модели и голоса».
+    await vi.waitFor(() => expect(promptText()).toBe(''));
+    const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
+    expect(dialogs.some((d) => d.textContent?.includes('Настройки'))).toBe(true);
+    expect(dialogs.some((d) => d.textContent?.includes('Модели и голоса'))).toBe(true);
     // Next launch: the same persisted config still lacks the bundle, so the
     // prompt is raised again.
     await unmountShell();
@@ -386,7 +392,7 @@ describe('first-run bundle prompt', () => {
       await Promise.resolve();
     });
     await act(async () => {
-      findButton('Остаться на Piper')!.click();
+      findButton('Выбрать движок')!.click();
       await Promise.resolve();
     });
     await vi.waitFor(() => expect(promptText()).toBe(''));

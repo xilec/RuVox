@@ -15,7 +15,7 @@ fn bundle_row_offers_deletion_for_a_corrupt_directory_but_not_the_active_bundle(
     let inactive = bundle_row(
         model_lifecycle::SILERO_NATIVE,
         dir.path(),
-        EngineKind::Piper,
+        EngineKind::TeraTts,
     );
     assert!(!inactive.installed);
     assert_eq!(inactive.installed_bytes, 1);
@@ -83,7 +83,6 @@ fn apply_config_patch_applies_each_field_in_isolation() {
         preview_dialog_enabled: _,
         hide_to_tray_on_close: _,
         engine: _,
-        piper_voice: _,
         teratts_voice: _,
         gigaedge_voice: _,
         language: _,
@@ -198,13 +197,6 @@ fn apply_config_patch_applies_each_field_in_isolation() {
             field: "engine",
             patch: UIConfigPatch {
                 engine: Some("silero".to_string()),
-                ..Default::default()
-            },
-        },
-        Case {
-            field: "piper_voice",
-            patch: UIConfigPatch {
-                piper_voice: Some("irina".to_string()),
                 ..Default::default()
             },
         },
@@ -663,7 +655,7 @@ use tempfile::TempDir;
 /// Fake engine that records every `voice` argument it is called with.
 /// `kind` reports whichever engine the test wants to simulate as active
 /// (mimicking the `EngineSwitcher` after a startup fallback);
-/// `fail_first_call` makes the first `synthesize` fail the way a Piper
+/// `fail_first_call` makes the first `synthesize` fail the way an engine
 /// engine with missing voice files does.
 struct RecordingEngine {
     kind: EngineKind,
@@ -678,12 +670,6 @@ impl RecordingEngine {
             voices: std::sync::Mutex::new(Vec::new()),
             fail_first_call: AtomicBool::new(false),
         }
-    }
-
-    fn failing_first_call(kind: EngineKind) -> Self {
-        let engine = Self::new(kind);
-        engine.fail_first_call.store(true, Ordering::SeqCst);
-        engine
     }
 
     fn recorded_voices(&self) -> Vec<String> {
@@ -751,58 +737,21 @@ fn persist_config(storage: &StorageService, engine: &str) {
         .unwrap();
 }
 
-/// A Piper fallback session (persisted config names `silero_native`, the
-/// bundle is missing, so the switcher serves Piper) must pass the Piper
-/// voice id to the engine, not the Silero speaker id.
-#[tokio::test]
-async fn synthesize_audio_on_piper_fallback_uses_piper_voice() {
-    let (storage, _dir) = make_service();
-    persist_config(&storage, "silero_native");
-    let engine = RecordingEngine::new(EngineKind::Piper);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
-    let entered = Mutex::new(HashSet::new());
-    let preview_lock = tokio::sync::Mutex::new(());
-
-    let outcome = synthesize_audio(
-        &engine,
-        &storage,
-        voices_dir.path(),
-        &emitter,
-        &entered,
-        &preview_lock,
-        &uuid::Uuid::new_v4(),
-        "текст".to_string(),
-        Vec::new(),
-        &empty_mapping(),
-        ProgressSink::silent(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(engine.recorded_voices(), vec!["ruslan"]);
-    // The outcome must carry the resolved voice for the snapshot.
-    assert_eq!(outcome.voice, "ruslan");
-}
-
-/// The reverse case must not coerce either: an active Silero Native
-/// engine gets the Silero `speaker` even when the persisted config names
-/// `piper`.
+/// An active Silero Native engine gets the Silero `speaker`, even when the
+/// persisted config still names the legacy `piper` engine.
 #[tokio::test]
 async fn synthesize_audio_on_silero_native_uses_speaker_even_with_piper_config() {
     let (storage, _dir) = make_service();
     persist_config(&storage, "piper");
     let engine = RecordingEngine::new(EngineKind::SileroNative);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Mutex::new(HashSet::new());
     let preview_lock = tokio::sync::Mutex::new(());
 
     let outcome = synthesize_audio(
         &engine,
         &storage,
-        voices_dir.path(),
-        &emitter,
         &entered,
         &preview_lock,
         &uuid::Uuid::new_v4(),
@@ -834,16 +783,14 @@ async fn synthesize_audio_on_teratts_uses_teratts_voice() {
         })
         .unwrap();
     let engine = RecordingEngine::new(EngineKind::TeraTts);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Mutex::new(HashSet::new());
     let preview_lock = tokio::sync::Mutex::new(());
 
     let outcome = synthesize_audio(
         &engine,
         &storage,
-        voices_dir.path(),
-        &emitter,
         &entered,
         &preview_lock,
         &uuid::Uuid::new_v4(),
@@ -873,94 +820,6 @@ fn voice_for_engine_gigaedge_uses_gigaedge_voice() {
         ..UIConfig::default()
     };
     assert_eq!(voice_for_engine(EngineKind::GigaEdge, &config), "voice_1");
-}
-
-/// A `voice_not_installed` failure on the active Piper engine enters the
-/// auto-download path even when the persisted config names a Silero
-/// engine. The voice files are pre-seeded in the temp voices dir, so
-/// `download_voice` runs fully offline (both files skipped) and the
-/// retry succeeds; the `voice_download_started` event and the second
-/// synthesize call pin that the gate keyed on the active engine.
-#[tokio::test]
-async fn synthesize_audio_on_piper_fallback_auto_downloads_missing_voice() {
-    let (storage, _dir) = make_service();
-    persist_config(&storage, "silero_native");
-    let engine = RecordingEngine::failing_first_call(EngineKind::Piper);
-    let (emitter, log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
-    let voice_dir = voices_dir.path().join("ruslan");
-    std::fs::create_dir_all(&voice_dir).unwrap();
-    std::fs::write(voice_dir.join("ru_RU-ruslan-medium.onnx.json"), b"{}").unwrap();
-    std::fs::write(voice_dir.join("ru_RU-ruslan-medium.onnx"), b"onnx").unwrap();
-    let entered = Mutex::new(HashSet::new());
-    let preview_lock = tokio::sync::Mutex::new(());
-
-    synthesize_audio(
-        &engine,
-        &storage,
-        voices_dir.path(),
-        &emitter,
-        &entered,
-        &preview_lock,
-        &uuid::Uuid::new_v4(),
-        "текст".to_string(),
-        Vec::new(),
-        &empty_mapping(),
-        ProgressSink::silent(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(engine.recorded_voices(), vec!["ruslan", "ruslan"]);
-    let log = log.lock().unwrap();
-    assert!(
-        log.iter().any(|(name, _)| name == "voice_download_started"),
-        "expected a voice_download_started event, got {log:?}"
-    );
-}
-
-/// When the auto-download itself fails, the error surfaces instead of a
-/// retry loop: the persisted config names a catalog-unknown Piper voice,
-/// so `download_voice` fails fast with `voice_unknown` (no network).
-#[tokio::test]
-async fn synthesize_audio_on_piper_fallback_surfaces_failed_voice_download() {
-    let (storage, _dir) = make_service();
-    storage
-        .save_config(&UIConfig {
-            engine: "silero_native".to_string(),
-            piper_voice: "ghost".to_string(),
-            speaker: "aidar".to_string(),
-            ..UIConfig::default()
-        })
-        .unwrap();
-    let engine = RecordingEngine::failing_first_call(EngineKind::Piper);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
-    let entered = Mutex::new(HashSet::new());
-    let preview_lock = tokio::sync::Mutex::new(());
-
-    let err = synthesize_audio(
-        &engine,
-        &storage,
-        voices_dir.path(),
-        &emitter,
-        &entered,
-        &preview_lock,
-        &uuid::Uuid::new_v4(),
-        "текст".to_string(),
-        Vec::new(),
-        &empty_mapping(),
-        ProgressSink::silent(),
-    )
-    .await
-    .unwrap_err();
-
-    assert!(
-        matches!(err, SynthesisError::TtsFailed(_)),
-        "expected TtsFailed, got {err:?}"
-    );
-    // One pre-download attempt, no retry after the failed download.
-    assert_eq!(engine.recorded_voices(), vec!["ghost"]);
 }
 
 /// Seed a ready entry with a stored audio file: set `audio_path` and
@@ -1247,26 +1106,6 @@ async fn preview_pronunciation_spoken_keeps_the_mark_for_a_stress_engine() {
     assert_eq!(result.spoken_text, "айпи ви ш+есть");
 }
 
-/// ... and strips it for an engine whose profile has `Stress::None` (Piper's
-/// eSpeak-ng frontend has no stress control of its own).
-#[tokio::test]
-async fn preview_pronunciation_spoken_strips_the_mark_for_a_stressless_engine() {
-    use crate::test_support::build_test_app_with_kind;
-
-    let t = build_test_app_with_kind(EngineKind::Piper);
-    assert_eq!(t.state().tts.text_profile().stress, Stress::None);
-
-    let result = preview_pronunciation(
-        t.state(),
-        "айпи ви ш+есть".to_string(),
-        "spoken".to_string(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(result.spoken_text, "айпи ви шесть");
-}
-
 /// A malformed mark is a typed rejection, not a silent strip.
 #[tokio::test]
 async fn preview_pronunciation_rejects_a_malformed_mark() {
@@ -1357,8 +1196,8 @@ async fn synthesize_audio_marks_and_locks_the_engine_around_the_tts_call() {
     let engine = Arc::new(StubEngine::new());
     engine.block_synthesis();
     let engine_for_task = Arc::clone(&engine);
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Arc::new(Mutex::new(HashSet::new()));
     let entered_for_task = Arc::clone(&entered);
     let preview_lock = Arc::new(tokio::sync::Mutex::new(()));
@@ -1369,8 +1208,6 @@ async fn synthesize_audio_marks_and_locks_the_engine_around_the_tts_call() {
         synthesize_audio(
             engine_for_task.as_ref(),
             &storage,
-            voices_dir.path(),
-            &emitter,
             &entered_for_task,
             &lock_for_task,
             &entry_id,
@@ -1415,8 +1252,8 @@ async fn synthesize_audio_waits_for_a_preview_and_then_completes() {
 
     let (storage, _dir) = make_service();
     let engine = Arc::new(StubEngine::new());
-    let (emitter, _log) = recording_emitter();
-    let voices_dir = TempDir::new().unwrap();
+    let (_emitter, _log) = recording_emitter();
+    let _voices_dir = TempDir::new().unwrap();
     let entered = Arc::new(Mutex::new(HashSet::new()));
     let entered_for_task = Arc::clone(&entered);
     let preview_lock = Arc::new(tokio::sync::Mutex::new(()));
@@ -1429,8 +1266,6 @@ async fn synthesize_audio_waits_for_a_preview_and_then_completes() {
         synthesize_audio(
             engine.as_ref(),
             &storage,
-            voices_dir.path(),
-            &emitter,
             &entered_for_task,
             &lock_for_task,
             &uuid::Uuid::new_v4(),

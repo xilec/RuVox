@@ -1,10 +1,10 @@
 //! Manual listening probe for the per-engine native-reading decision (#311).
 //!
-//! Writes raw and today's narrated WAVs for each fragment kind for the engines
-//! that can be driven in-process here: Piper and Silero Native. TeraTTSv2 has
-//! its own probe (`teratts_en_probe.rs`) because its adapter needs language
-//! tags; the Silero `ttsd` sidecar shares the Silero Native model alphabet, so
-//! the Silero Native raw sample is the evidence for both Russian-only engines.
+//! Writes raw and today's narrated WAVs for each fragment kind for the engine
+//! that can be driven in-process here: Silero Native. TeraTTSv2 has its own
+//! probe (`teratts_en_probe.rs`) because its adapter needs language tags; the
+//! Silero `ttsd` sidecar shares the Silero Native model alphabet, so the
+//! Silero Native raw sample is the evidence for both Russian-only engines.
 //!
 //! Gated twice so it never runs incidentally: `#[ignore]` keeps it out of
 //! normal test runs, and `RUVOX_NATIVE_PROBE=1` keeps it out of `--ignored`.
@@ -21,9 +21,9 @@ use std::sync::Arc;
 
 use ruvox_tauri_lib::paths::voices_root;
 use ruvox_tauri_lib::pipeline::TTSPipeline;
-use ruvox_tauri_lib::tts::profiles::{PIPER_PROFILE, SILERO_NATIVE_PROFILE};
+use ruvox_tauri_lib::tts::profiles::SILERO_NATIVE_PROFILE;
 use ruvox_tauri_lib::tts::supervisor::Emitter;
-use ruvox_tauri_lib::tts::{PiperEngine, SileroNativeEngine, TtsEngine};
+use ruvox_tauri_lib::tts::{SileroNativeEngine, TtsEngine};
 
 /// Fragment kinds from the #311 method section, shared with `teratts_en_probe`.
 const FIXTURES: &[(&str, &str)] = &[
@@ -37,7 +37,7 @@ const FIXTURES: &[(&str, &str)] = &[
 ];
 
 #[tokio::test]
-#[ignore = "manual probe: needs RUVOX_NATIVE_PROBE=1 and installed engine models"]
+#[ignore = "manual probe: needs RUVOX_NATIVE_PROBE=1 and an installed engine model"]
 async fn native_reading_probe() {
     if std::env::var("RUVOX_NATIVE_PROBE").as_deref() != Ok("1") {
         println!("skipped: set RUVOX_NATIVE_PROBE=1 to run the probe");
@@ -59,20 +59,6 @@ async fn native_reading_probe() {
     let mut pipeline = TTSPipeline::new();
     let mut rows = Vec::new();
 
-    let piper_voice =
-        std::env::var("RUVOX_PIPER_PROBE_VOICE").unwrap_or_else(|_| "ruslan".to_string());
-    let piper_dir = voices.join("piper");
-    let piper = PiperEngine::new(piper_dir.clone(), piper_voice.clone(), Arc::clone(&emitter));
-    let piper_ready = piper_dir
-        .join(&piper_voice)
-        .join(format!("ru_RU-{piper_voice}-medium.onnx"))
-        .exists();
-    if piper_ready {
-        piper.warmup().await.expect("Piper probe warmup");
-    } else {
-        println!("Piper voice {piper_voice:?} is not installed; skipping its samples");
-    }
-
     let silero_dir = voices.join("silero-native");
     let silero_ready = silero_dir.join("manifest.json").exists();
     let silero = SileroNativeEngine::new(silero_dir, Arc::clone(&emitter));
@@ -83,7 +69,6 @@ async fn native_reading_probe() {
     }
 
     for (kind, text) in FIXTURES {
-        let piper_narrated = pipeline.process_for_engine(text, &PIPER_PROFILE).text;
         let silero_narrated = pipeline
             .process_for_engine(text, &SILERO_NATIVE_PROFILE)
             .text;
@@ -91,32 +76,8 @@ async fn native_reading_probe() {
         let mut row = serde_json::json!({
             "kind": kind,
             "raw": text,
-            "piper": { "narrated": piper_narrated },
             "silero_native": { "narrated": silero_narrated },
         });
-
-        if piper_ready {
-            for (variant, input) in [("raw", (*text).to_string()), ("narrated", piper_narrated)] {
-                let file = format!("piper-{kind}-{variant}.wav");
-                let path = out.join(&file);
-                match piper
-                    .synthesize(
-                        input,
-                        piper_voice.clone(),
-                        22_050,
-                        path.display().to_string(),
-                        None,
-                    )
-                    .await
-                {
-                    Ok(result) => {
-                        row["piper"][variant] =
-                            serde_json::json!({ "file": file, "seconds": result.duration_sec })
-                    }
-                    Err(e) => row["piper"][variant] = serde_json::json!({ "error": e.to_string() }),
-                }
-            }
-        }
 
         if silero_ready {
             for (variant, input) in [("raw", (*text).to_string()), ("narrated", silero_narrated)] {
@@ -153,5 +114,5 @@ async fn native_reading_probe() {
     )
     .expect("write probe.json");
     println!("wrote probe samples to {}", out.display());
-    println!("listen per kind: raw vs narrated for each available engine");
+    println!("listen per kind: raw vs narrated for the available engine");
 }

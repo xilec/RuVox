@@ -289,7 +289,7 @@ async fn swap_in(bundle_dir: &Path, staging: &Path) -> Result<(), TtsError> {
     Ok(())
 }
 
-/// Remove an installed bundle (or a Piper voice directory). The directory is
+/// Remove an installed bundle. The directory is
 /// first renamed to a deleting sibling so a partial removal cannot be mistaken
 /// for an installed asset; the rename is rolled back if it fails.
 pub async fn remove_dir(path: &Path) -> Result<u64, TtsError> {

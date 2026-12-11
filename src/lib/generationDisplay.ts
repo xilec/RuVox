@@ -7,7 +7,6 @@
  */
 
 import type { MessageKey } from '../i18n/ru';
-import { PIPER_VOICES } from './piperVoices';
 import { RANDOM_SPEAKER } from './engineSelection';
 import { sileroSpeakerLabel } from './sileroVoices';
 import { gigaEdgeVoiceLabel } from './gigaedgeVoices';
@@ -17,6 +16,13 @@ type Translator = (
   params?: readonly (string | number)[],
 ) => string;
 
+/** Retired Piper voice names, kept only to label stored history entries. */
+const LEGACY_PIPER_VOICES: Readonly<Record<string, MessageKey>> = {
+  denis: 'settings.piper_voice.denis',
+  dmitri: 'settings.piper_voice.dmitri',
+  irina: 'settings.piper_voice.irina',
+  ruslan: 'settings.piper_voice.ruslan',
+};
 /** Placeholder for values the snapshot does not carry. */
 export const ABSENT = '—';
 
@@ -26,6 +32,7 @@ export function displayEngine(engine: string, tt: Translator): string {
     case 'silero_native':
       return tt('generation.engine.silero_native');
     case 'piper':
+      // Legacy id from stored history; never offered by the selector.
       return tt('generation.engine.piper');
     case 'silero':
       return tt('generation.engine.silero');
@@ -40,8 +47,9 @@ export function displayEngine(engine: string, tt: Translator): string {
 
 /**
  * `generation.voice` → a display name that belongs to the engine that produced
- * the audio: Piper voice names, Silero speaker names, or the stored TeraTTS
- * id. Ids the catalogue does not know fall back to the stored id.
+ * the audio: legacy Piper voice names for old entries, Silero speaker names,
+ * or the stored TeraTTS id. Ids the catalogue does not know fall back to the
+ * stored id.
  */
 export function displayVoice(
   engine: string,
@@ -50,8 +58,8 @@ export function displayVoice(
 ): string {
   switch (engine) {
     case 'piper': {
-      const known = PIPER_VOICES.find((v) => v.id === voice);
-      return known ? tt(known.key) : voice;
+      const key = LEGACY_PIPER_VOICES[voice];
+      return key ? tt(key) : voice;
     }
     case 'silero':
     case 'silero_native':

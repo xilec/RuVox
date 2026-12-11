@@ -267,7 +267,7 @@ pub struct UnreadableCharacter {
 }
 ```
 
-`unreadable` SHALL be `null` when the active engine's probe answers `Readable` or `Unknown` (the model is busy or not loaded, or the engine has no alphabet: Piper, the Python sidecar). Otherwise the command SHALL ask the active engine for the first character its text frontend would drop, map that character's character index through the pipeline's character mapping to the original text, and report the 1-based line and column plus a bounded snippet of the source line.
+`unreadable` SHALL be `null` when the active engine's probe answers `Readable` or `Unknown` (the model is busy or not loaded, or the engine has no alphabet). Otherwise the command SHALL ask the active engine for the first character its text frontend would drop, map that character's character index through the pipeline's character mapping to the original text, and report the 1-based line and column plus a bounded snippet of the source line.
 
 The command MUST NOT touch storage: previewing creates no `TextEntry`, so preview drafts never appear in the queue. The character mapping SHALL NOT be returned as a field — it is used only to locate the character.
 

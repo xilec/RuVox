@@ -7,8 +7,8 @@ const HIGHLIGHT_CLASS = 'word-highlight';
  * (active when `start <= positionSec < end`).
  *
  * `timestamps` MUST be sorted by `start` ascending and non-overlapping —
- * the search silently misses matches otherwise. All producers (ttsd, piper,
- * silero-native) emit sorted, contiguous lists; the sorted half of the
+ * the search silently misses matches otherwise. All producers (ttsd,
+ * silero-native, teratts, gigaedge) emit sorted, contiguous lists; the sorted
  * invariant is asserted in dev builds where timestamps are loaded (see
  * {@link debugAssertSortedTimestamps}).
  *

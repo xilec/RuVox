@@ -13,6 +13,9 @@ interface BundlePromptProps {
   /** Engine whose bundle to offer; `null` renders no prompt. */
   engine: BundlePromptEngine | null;
   onClose: () => void;
+  /** Decline the download: close the prompt and open Settings with the
+   *  «Модели и голоса» inventory. No config value is changed here. */
+  onChooseEngine: () => void;
 }
 
 interface BundleProgress {
@@ -55,8 +58,8 @@ const PROMPTS: Record<BundlePromptEngine, BundlePromptCopy> = {
 
 /**
  * First-run prompt shown when the persisted engine needs a model bundle that
- * is not downloaded yet: offer the one-time download or keep running on the
- * built-in Piper engine for this run (ui spec: first-run model bundle
+ * is not downloaded yet: offer the one-time download or navigate to the
+ * model inventory to pick another engine (ui spec: first-run model bundle
  * prompt). The engine, size, download command and activation call come from
  * PROMPTS; the progress, error and decline mechanics are shared. Declining
  * persists nothing, so the prompt reappears on the next launch while the
@@ -66,7 +69,7 @@ const PROMPTS: Record<BundlePromptEngine, BundlePromptCopy> = {
  * failure. The event listener therefore lives for the component's lifetime
  * instead of only while the dialog is open.
  */
-export function BundlePrompt({ opened, engine, onClose }: BundlePromptProps) {
+export function BundlePrompt({ opened, engine, onClose, onChooseEngine }: BundlePromptProps) {
   const tt = useT();
   const prompt = engine === null ? null : PROMPTS[engine];
   const [download, setDownload] = useState<BundleProgress | null>(null);
@@ -225,8 +228,8 @@ export function BundlePrompt({ opened, engine, onClose }: BundlePromptProps) {
           </Alert>
         )}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            {tt('bundle.prompt.stay_on_piper')}
+          <Button variant="default" onClick={onChooseEngine}>
+            {tt('bundle.prompt.choose_engine')}
           </Button>
           <Button
             onClick={handleDownload}

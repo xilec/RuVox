@@ -83,7 +83,8 @@ export interface ModelParams {
 }
 
 export interface GenerationParams {
-  engine: EngineKind;
+  /** Legacy `piper` is accepted for history snapshots but never selected. */
+  engine: LegacyEngineId;
   voice: string;
   sample_rate: number | null;
   model: ModelParams | null;
@@ -117,7 +118,11 @@ export interface WordTimestamp {
 
 type Theme = 'light' | 'dark' | 'auto';
 
-export type EngineKind = 'piper' | 'silero' | 'silero_native' | 'teratts' | 'gigaedge';
+export type EngineKind = 'silero' | 'silero_native' | 'teratts' | 'gigaedge';
+
+/** Engine id that may still arrive from stored data. `piper` is a legacy
+ * value kept only for display and coercion; it is never selectable. */
+export type LegacyEngineId = EngineKind | 'piper';
 
 /** Machine-readable localizable text (same shape subset as CommandError:
  * translated by the frontend via catalogs, `message` as raw fallback). */
@@ -128,9 +133,8 @@ interface LocalizedText {
 }
 
 interface EngineAvailability {
-  /** Whether the engine can be selected from the UI. Phase 3 of #42 wires
-   *  this to a runtime probe of the ttsd / Python stack; in Phase 2 Silero
-   *  is unconditionally `false` and Piper is unconditionally `true`. */
+  /** Whether the engine can be selected from the UI, as reported by the
+   *  backend's runtime probe (bundle presence or Python availability). */
   available: boolean;
   /** Coded explanation rendered through the localization layer when
    *  `available` is `false`. Null when the engine is available. */
@@ -142,7 +146,7 @@ interface EngineAvailability {
   reads_latin_natively: boolean;
 }
 
-export type ModelAssetId = 'silero_native' | 'teratts' | 'gigaedge' | `piper:${string}`;
+export type ModelAssetId = 'silero_native' | 'teratts' | 'gigaedge';
 
 export interface ModelAssetStatus {
   id: ModelAssetId;
@@ -188,7 +192,6 @@ export interface AccentStatus {
 }
 
 export interface AvailableEngines {
-  piper: EngineAvailability;
   silero: EngineAvailability;
   silero_native: EngineAvailability;
   teratts: EngineAvailability;
@@ -201,8 +204,7 @@ export type ReadingWidth = 'narrow' | 'wide';
 export interface UIConfig {
   speaker: string;
   /** Shared across engines. Global default 24000 — the native Silero
-   *  engine's own default; Piper ignores the field (output rate is fixed
-   *  by the voice model). */
+   *  engine's own default. */
   sample_rate: number;
   speech_rate: number;
   notify_on_ready: boolean;
@@ -230,11 +232,9 @@ export interface UIConfig {
   /** Hide the window into the system tray on close instead of quitting.
    *  Off by default — closing the window exits the app. */
   hide_to_tray_on_close: boolean;
-  /** Active TTS engine. Defaults to "silero_native" on fresh installs and on
-   *  configs that pre-date the engine selector. */
-  engine: EngineKind;
-  /** Active Piper voice id (e.g. "ruslan", "irina"). See piperVoices.ts. */
-  piper_voice: string;
+  /** Active TTS engine. A legacy `piper` value may still come from an old
+   *  config: storage keeps it until the next save, while selection coerces it. */
+  engine: LegacyEngineId;
   /** Active TeraTTS voice id ("ru_m5" default; any id from the installed
    *  bundle manifest, including the English styles). */
   teratts_voice: string;
@@ -243,7 +243,11 @@ export interface UIConfig {
   gigaedge_voice: string;
 }
 
-export type UIConfigPatch = Partial<UIConfig>;
+/** Persisted patch: selectable engine ids only, so a save can never write a
+ *  legacy engine id back into the config. */
+export type UIConfigPatch = Partial<Omit<UIConfig, 'engine'>> & {
+  engine?: EngineKind;
+};
 
 /// Inclusive playback-speed range enforced by the `set_speed` command
 /// (openspec/specs/ipc-commands). Single TS home for the limit — the Rust
@@ -357,10 +361,11 @@ export interface DictionaryEntryInput {
   forms: string[];
 }
 
-/** Dictionary collection scope: every engine, or one engine. */
+/** Dictionary collection scope offered by the editor: every engine, or one
+ *  selectable engine. Legacy scopes (e.g. `piper`) stored in dictionary files
+ *  are preserved by the backend but are never offered here. */
 export type DictionaryScope =
   | 'global'
-  | 'piper'
   | 'silero'
   | 'silero_native'
   | 'teratts'
@@ -518,9 +523,6 @@ export const commands = {
   getGigaEdgeVoices: (): Promise<string[]> =>
     tauriInvoke('get_gigaedge_voices'),
 
-  downloadPiperVoice: (voice_id: string): Promise<void> =>
-    tauriInvoke('download_piper_voice', { voiceId: voice_id }),
-
   downloadSileroNativeBundle: (): Promise<void> =>
     tauriInvoke('download_silero_native_bundle'),
 
@@ -660,30 +662,6 @@ export interface ModelErrorPayload { message: string; }
 export interface TtsErrorPayload { entry_id: EntryId; message: string; }
 export interface TtsFatalPayload { message: string; }
 
-export interface VoiceDownloadStartedPayload {
-  engine: 'piper';
-  voice: string;
-}
-export interface VoiceDownloadProgressPayload {
-  engine: 'piper';
-  voice: string;
-  /** "json" or "onnx". */
-  file_kind: string;
-  file_idx: number;
-  total_files: number;
-  downloaded_bytes: number;
-  /** Server-supplied content-length; null when unknown. */
-  total_bytes: number | null;
-  /** Set when the file was already on disk and download was skipped. */
-  skipped?: boolean;
-}
-export interface VoiceDownloadFinishedPayload {
-  engine: 'piper';
-  voice: string;
-  ok: boolean;
-  /** Russian-language failure message, present when ok=false. */
-  message?: string;
-}
 
 export interface BundleDownloadStartedPayload {
   engine: string;
@@ -755,15 +733,6 @@ export const events = {
 
   trayReadLater: (cb: () => void): Promise<UnlistenFn> =>
     tauriListen<Record<string, never>>('tray_read_later', () => cb()),
-
-  voiceDownloadStarted: (cb: (p: VoiceDownloadStartedPayload) => void): Promise<UnlistenFn> =>
-    tauriListen<VoiceDownloadStartedPayload>('voice_download_started', (e) => cb(e.payload)),
-
-  voiceDownloadProgress: (cb: (p: VoiceDownloadProgressPayload) => void): Promise<UnlistenFn> =>
-    tauriListen<VoiceDownloadProgressPayload>('voice_download_progress', (e) => cb(e.payload)),
-
-  voiceDownloadFinished: (cb: (p: VoiceDownloadFinishedPayload) => void): Promise<UnlistenFn> =>
-    tauriListen<VoiceDownloadFinishedPayload>('voice_download_finished', (e) => cb(e.payload)),
 
   bundleDownloadStarted: (cb: (p: BundleDownloadStartedPayload) => void): Promise<UnlistenFn> =>
     tauriListen<BundleDownloadStartedPayload>('bundle_download_started', (e) => cb(e.payload)),

@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "corpus": "v1",
+  "quality_corpus": "quality-v1",
+  "measured_at": "2026-12-09T10:40:08Z",
+  "machine": "AMD Ryzen 9 7900 12-Core Processor (24 threads)",
+  "harness_commit": "add23b2",
+  "engines": {
+    "gigaedge": {
+      "quality": 83,
+      "signal": 73,
+      "speed_x": 19.325,
+      "short_ms": 214.422,
+      "voices": [
+        "voice_1",
+        "voice_2"
+      ],
+      "sample_size": 2,
+      "bundle_version": 1,
+      "model_id": "tts.oss.1.0.0"
+    },
+    "silero_native": {
+      "quality": 81,
+      "signal": 66,
+      "speed_x": 141.669,
+      "short_ms": 34.006,
+      "voices": [
+        "eugene",
+        "xenia"
+      ],
+      "sample_size": 2,
+      "bundle_version": null,
+      "model_id": "v5_ru"
+    },
+    "teratts": {
+      "quality": 82,
+      "signal": 73,
+      "speed_x": 25.162,
+      "short_ms": 292.857,
+      "voices": [
+        "ru_f2",
+        "ru_m1"
+      ],
+      "sample_size": 2,
+      "bundle_version": 1,
+      "model_id": "terattsv2-distilled"
+    }
+  }
+}
