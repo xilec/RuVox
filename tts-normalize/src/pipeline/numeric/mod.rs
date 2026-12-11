@@ -30,6 +30,7 @@ mod morphology;
 mod parse;
 mod read;
 
+pub(crate) use self::context::is_sentence_end;
 use self::english::constructs;
 use crate::dictionary::UserDictionary;
 use crate::pipeline::spans::{RecordedSpan, SpanKind, byte_to_char_offsets, record_byte_ranges};

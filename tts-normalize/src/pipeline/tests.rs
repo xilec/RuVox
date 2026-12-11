@@ -886,6 +886,33 @@ fn a_table_without_outer_pipes_reads_the_same() {
 }
 
 #[test]
+fn table_alignment_colons_are_not_spoken() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("| A | B |\n|:---|---:|\n| 1 | 2 |", native_profile());
+    assert_eq!(out.text, "A. B.\n1. 2.");
+}
+
+#[test]
+fn a_table_label_ending_in_a_colon_gets_one_stop() {
+    let mut p = TTSPipeline::new();
+    let mut profile = *native_profile();
+    profile.reads_latin_natively = false;
+    profile.digits = Digits::Expanded;
+    let out = p.process_for_engine("| Метрика: | 5 |\n|---|---|", &profile);
+    assert_eq!(out.text, "Метрика. пять.");
+}
+
+#[test]
+fn a_delimiter_row_after_data_rows_starts_a_new_table() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine(
+        "| A | B |\n|---|---|\n| 1 | 2 |\n| C | D |\n|---|---|\n| 3 | 4 |",
+        native_profile(),
+    );
+    assert_eq!(out.text, "A. B.\n1. 2.\nC. D.\n3. 4.");
+}
+
+#[test]
 fn table_cells_keep_their_own_sentence_punctuation() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine("| A | B. |\n|---|---|\n| C | D?! |", native_profile());

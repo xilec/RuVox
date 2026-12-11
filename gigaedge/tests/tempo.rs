@@ -33,33 +33,49 @@ fn bundle() -> Option<std::path::PathBuf> {
     dir.join("manifest.json").is_file().then_some(dir)
 }
 
-/// Normalizes with the GigaEdge profile and synthesizes in the default voice.
-fn synthesize(text: &str, dir: &std::path::Path) -> Synthesis {
+/// Normalizes with the GigaEdge profile, as the app feeds the engine.
+fn normalize(text: &str) -> String {
     let mut pipeline = TTSPipeline::new();
-    let normalized = pipeline
+    pipeline
         .process_for_engine(text, &gigaedge::profile::PROFILE)
-        .text;
+        .text
+}
+
+/// Synthesizes `normalized` in the default voice.
+fn synthesize(normalized: &str, dir: &std::path::Path) -> Synthesis {
     let mut engine = Engine::load(dir).expect("load the bundle");
     engine
-        .synthesize(&normalized, "voice_2", &|| false)
+        .synthesize(normalized, "voice_2", &|| false)
         .expect("synthesize")
 }
 
-fn vowels(words: &[WordTiming]) -> usize {
+/// Byte range of the normalized table block: the paragraph holding the header
+/// and the rows, delimited by blank lines.
+///
+/// Selecting the words by their source range keeps the span anchored to the
+/// table itself, not to a word that a transliteration change could rename.
+fn table_block(normalized: &str) -> Option<(usize, usize)> {
+    let header = normalized.find("Движок")?;
+    let start = normalized[..header]
+        .rfind('\n')
+        .map_or(0, |index| index + 1);
+    let end = normalized[start..]
+        .find("\n\n")
+        .map_or(normalized.len(), |index| start + index);
+    Some((start, end))
+}
+
+fn vowels(words: &[&WordTiming]) -> usize {
     words
         .iter()
         .map(|word| word.text.chars().filter(|ch| VOWELS.contains(*ch)).count())
         .sum()
 }
 
-fn word_matches(word: &WordTiming, expected: &str) -> bool {
-    word.text.to_lowercase() == expected
-}
-
 /// Vowels per second over the span from the first word's start to the last
 /// word's end — pauses inside the span count against the rate, as they do for
 /// a listener.
-fn span_rate(words: &[WordTiming]) -> f64 {
+fn span_rate(words: &[&WordTiming]) -> f64 {
     let span_ms = words
         .last()
         .expect("a non-empty span")
@@ -71,7 +87,7 @@ fn span_rate(words: &[WordTiming]) -> f64 {
 
 /// The highest rate of a window holding at least `window_ms` of voiced speech,
 /// at any start word.
-fn max_window_rate(words: &[WordTiming], window_ms: u32) -> f64 {
+fn max_window_rate(words: &[&WordTiming], window_ms: u32) -> f64 {
     let mut best = 0.0f64;
     for start in 0..words.len() {
         let mut end = start;
@@ -95,27 +111,23 @@ fn the_quality_table_does_not_race() {
         eprintln!("skipping: GIGAEDGE_BUNDLE is not set");
         return;
     };
-    let synthesis = synthesize(QUALITY_TABLE, &dir);
-    let start = synthesis
+    let normalized = normalize(QUALITY_TABLE);
+    let (table_start, table_end) =
+        table_block(&normalized).expect("the table stays one paragraph after normalization");
+    let synthesis = synthesize(&normalized, &dir);
+    let table: Vec<&WordTiming> = synthesis
         .words
         .iter()
-        .position(|word| word_matches(word, "движок"))
-        .expect("the table header is narrated");
-    let end = start
-        + synthesis.words[start..]
-            .iter()
-            .position(|word| word_matches(word, "квалити"))
-            .expect("the paragraph after the table is narrated");
+        .filter(|word| word.source.begin >= table_start && word.source.end() <= table_end)
+        .collect();
 
-    // The header and the six data rows; the marker words themselves are
-    // outside the table.
-    let table = &synthesis.words[start..end];
+    // The header and the six data rows.
     assert!(
         table.len() >= 25,
         "the span covers the header and the rows: {} words",
         table.len()
     );
-    let rate = span_rate(table);
+    let rate = span_rate(&table);
     assert!(
         rate <= TABLE_MAX_RATE,
         "the table reads at {rate:.2} vowels/s (max {TABLE_MAX_RATE}); \
@@ -129,14 +141,16 @@ fn the_status_message_does_not_race() {
         eprintln!("skipping: GIGAEDGE_BUNDLE is not set");
         return;
     };
-    let synthesis = synthesize(SPEECH_UI_STATUS, &dir);
+    let normalized = normalize(SPEECH_UI_STATUS);
+    let synthesis = synthesize(&normalized, &dir);
+    let words: Vec<&WordTiming> = synthesis.words.iter().collect();
     assert!(
-        synthesis.words.len() > 100,
+        words.len() > 100,
         "fixture narrates enough words: {}",
-        synthesis.words.len()
+        words.len()
     );
 
-    let rate = max_window_rate(&synthesis.words, 4_000);
+    let rate = max_window_rate(&words, 4_000);
     assert!(
         rate <= WINDOW_MAX_RATE,
         "a four-second window reads at {rate:.2} vowels/s (max {WINDOW_MAX_RATE}); \
