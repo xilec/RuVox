@@ -64,6 +64,10 @@ jobs:
         with:
           tag_name: "silero-models-${{ inputs.model }}"
           name: "Silero ONNX bundle (${{ inputs.model }})"
+          # Model bundles stay out of GitHub's "latest" release: the app
+          # updater reads releases/latest/download/latest.json, which only the
+          # application release carries.
+          prerelease: true
           body: |
             ONNX export of the Silero TTS `${{ inputs.model }}` torch.package.
             Produced by `silero-native/export/export.py` (see its README for

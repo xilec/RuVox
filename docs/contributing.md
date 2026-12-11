@@ -228,6 +228,13 @@ entries and proposes highlight prose for approval.
    replaces GitHub's auto-generated body, so without this step the PR list is
    lost.
 
+5. Model bundles are published as **pre-release** (`silero-models-*`,
+   `teratts-models-*`, `gigaedge-models-*`, `ruaccent-nn-*`): GitHub's
+   `releases/latest` must keep resolving to the application release, because
+   that is where the updater's `latest.json` lives. The bundle exporters and
+   `.github/workflows/export-silero-bundle.yml` set the flag; mark any bundle
+   release created otherwise with `gh release edit <tag> --prerelease`.
+
 ## Questions
 
 If something is unclear — open an issue with the `question` tag.
