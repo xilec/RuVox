@@ -202,6 +202,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   on the next save (#350).
 
 ### Fixed
+- **A slash or equals sign in prose is spoken** — a branch name, a relative
+  path or a formula kept its `/` or `=` and the engine dropped the character
+  (`фит/квалити` → «фитквалити»); both now read «слэш» and «равно», one reading
+  per sign. A commit hash no longer reads as a number with a unit (`50c6792` →
+  «пять ноль си шесть семь девять два»), and `ui`/`ai`, `pnpm`/`npm`/`npx`,
+  `tauri`, `md`, `qmetrics`, `width` and `changelog` gained curated readings.
 - **Year words survive punctuation** — «2026 год,» / «в 2024 году.» now
   read as ordinals, a written date no longer says «года года», and
   «2020–2024 годы.» keeps its range reading instead of dropping to a cardinal.

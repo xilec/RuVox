@@ -936,6 +936,81 @@ fn alphanumeric_abbreviations_are_narrated_on_both_routes() {
 }
 
 #[test]
+fn audit_readings_are_spoken_in_prose() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        (
+            "Ветка feat/quality-metrics-ui готова",
+            "Ветка фит слэш квалити метрикс ю ай готова",
+        ),
+        (
+            "правки в ai/rules/conventions.md",
+            "правки в эй ай слэш рулс слэш конвеншнс.эм ди",
+        ),
+        ("путь a//b", "путь эй слэш слэш би"),
+        ("scrollWidth = clientWidth", "скролл видс равно клиент видс"),
+        ("a=b", "эй равно би"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.contains('/') && !out.text.contains('='),
+            "a slash or equals reached the output: {:?}",
+            out.text
+        );
+    }
+}
+
+#[test]
+fn hex_hashes_read_character_by_character() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        ("50c6792", "пять ноль си шесть семь девять два"),
+        ("7ec8812", "семь и си восемь восемь один два"),
+        // A hex-shaped code token that is not a hash still reads per
+        // character: it is an identifier, not a word.
+        ("cafe01", "си эй эф и ноль один"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(!out.text.chars().any(|c| c.is_ascii_alphanumeric()));
+    }
+
+    // An all-digit token is a number, not a hash.
+    let digits = p.process_for_engine("506792", &profiles::SILERO_PROFILE);
+    assert_eq!(digits.text, "пятьсот шесть тысяч семьсот девяносто два");
+}
+
+#[test]
+fn audit_dictionary_entries_read_as_curated() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        ("tauri", "таури"),
+        ("qmetrics", "кью метрикс"),
+        ("changelog", "чейнджлог"),
+        ("md", "эм ди"),
+        ("ui", "ю ай"),
+        ("ai", "эй ай"),
+        ("pnpm", "пнпм"),
+        ("npm", "нпм"),
+        ("npx", "нпкс"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+    }
+}
+
+#[test]
+fn camel_case_identifier_parts_read_by_prose_rules() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("scrollWidth", &profiles::SILERO_PROFILE);
+    assert_eq!(out.text, "скролл видс");
+}
+
+#[test]
 fn letter_digit_tokens_are_narrated_with_the_profile_route() {
     let mut p = TTSPipeline::new();
     let cases = [
@@ -2042,5 +2117,24 @@ fn a_number_glued_to_a_hyphenated_word_is_not_an_identifier() {
             .all(|span| span.kind != SpanKind::CodeIdentifier),
         "a spelled number must not be relabelled: {:?}",
         out.spans
+    );
+}
+#[test]
+fn leftover_slash_and_equals_skip_native_code() {
+    let mut p = TTSPipeline::new();
+    p.set_code_block_mode(CodeBlockMode::Full);
+    let out = p.process_for_engine(
+        "```rust\nlet x = a / b;\n```\nснаружи a/b и c=d",
+        &profiles::TERATTS_PROFILE,
+    );
+    assert!(
+        out.text.contains("let x = a / b;"),
+        "native code must stay verbatim: {:?}",
+        out.text
+    );
+    assert!(
+        out.text.contains("слэш") && out.text.contains("равно"),
+        "prose around the block must be spoken: {:?}",
+        out.text
     );
 }

@@ -631,10 +631,11 @@ impl CodeIdentifierNormalizer {
                 } else if part.len() >= 2 && part.chars().all(|c| c.is_ascii_uppercase()) {
                     // All-caps abbreviation not in any dictionary: spell letter by letter
                     Self::spell_abbreviation(part)
-                } else if part.chars().all(|c| c.is_ascii_lowercase()) {
+                } else if part.chars().all(|c| c.is_ascii_alphabetic()) {
                     // Identifiers and inline code read English words through the
-                    // same spelling rules as prose, so `view` sounds the same in
-                    // backticks and outside them.
+                    // same spelling rules as prose, whatever the original case:
+                    // `view` sounds the same in backticks and outside them, and
+                    // `Width` reads like `width` instead of letter-by-letter.
                     super::english::transliterate_simple(&part_lower)
                 } else {
                     self.basic_transliterate(&part_lower)

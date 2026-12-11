@@ -854,11 +854,14 @@ covered by one prose-Latin span.
 The system SHALL replace the multi-character operators `===`, `!==`, `->`,
 `=>`, `>=`, `<=`, `!=`, `==`, `&&`, `||` with their spoken forms ("===" →
 "строго равно", "->" → "стрелка"), processing them longest-first via
-`TRACKED_OPERATOR_KEYS`; a single `=` MUST NOT be replaced at this phase so
-mathematical formulas stay intact. The system SHALL replace Greek letters
-(`GREEK_LETTERS`), math symbols (`MATH_SYMBOLS`), and arrow symbols
-(`ARROW_SYMBOLS`) with their Russian names, surrounded by spaces. A tilde
-directly before a number SHALL be read as "около" ("~46" → "около 46").
+`TRACKED_OPERATOR_KEYS`; a single `=` MUST NOT be replaced at this phase, so the
+longest-first operator pass is not disturbed — the leftover-symbol phase reads
+the remaining one later.
+
+The system SHALL replace Greek letters (`GREEK_LETTERS`), math symbols
+(`MATH_SYMBOLS`), and arrow symbols (`ARROW_SYMBOLS`) with their Russian names,
+surrounded by spaces. A tilde directly before a number SHALL be read as "около"
+("~46" → "около 46").
 
 The same phase SHALL read a bare `<` and `>` that survived the operator phase
 as "меньше" and "больше", also surrounded by spaces, so a comparison, a shell
@@ -881,14 +884,31 @@ that an earlier phase already narrated never reaches this phase — the
 identifier table spells `C++` as "си плюс плюс" and a numeric sign makes `+7`
 read "плюс семь".
 
-Invariant: the text handed to an engine SHALL NOT contain a stray `<` or `>`
-outside a native code-block span (those spans are restored after every
-narrating phase, and the TeraTTS adapter neutralises their tag delimiters
-before wrapping), and SHALL NOT contain a `+` other than a dictionary stress
-mark. TeraTTS reads a `+` as the stress marker its frontend writes before a
-stressed vowel, and it strips every `+` from the source words when it aligns
-timestamps, so a stray one both misleads the model and breaks the word-count
-alignment.
+The same phase SHALL read a bare `/` that survived every earlier phase as
+"слэш", surrounded by spaces, one reading per sign, so a run `//` reads "слэш
+слэш". URLs, absolute paths, inline code and operators are narrated by their
+own phases before this one, so what reaches the leftover phase is a slash no
+rule owns: a branch name (`feat/quality-metrics-ui`), a relative path
+(`ai/rules/conventions.md`) or a ratio. The pipeline MUST NOT try to tell a
+branch name from a file path — both read the same way, which is the whole point
+of the rule.
+
+The same phase SHALL read a bare `=` that survived every earlier phase as
+"равно", surrounded by spaces, one reading per sign. A formula such as
+`a = b` is narrated «а равно б» instead of losing the sign; `==`, `===`, `>=`,
+`<=`, `!=`, `+=` and the rest are consumed by the longest-first operator pass
+and never reach this phase.
+
+Invariant: the text handed to an engine SHALL NOT contain a stray `<`, `>`,
+`+`, `/` or `=` outside a native code-block span (those spans are restored
+after every narrating phase, and the TeraTTS adapter neutralises their tag
+delimiters before wrapping), and SHALL NOT contain a `+` other than a
+dictionary stress mark. TeraTTS reads a `+` as the stress marker its frontend
+writes before a stressed vowel, and it strips every `+` from the source words
+when it aligns timestamps, so a stray one both misleads the model and breaks
+the word-count alignment. A stray `/` is worse than a lost character: the
+Russian engines drop it without a pause and glue the two neighbours into one
+word (`фит/квалити` → «фитквалити»).
 
 #### Scenario: Strict equality operator
 
@@ -901,8 +921,9 @@ alignment.
 
 - GIVEN the input "α = β"
 - WHEN the pipeline processes it
-- THEN the letters are read as "альфа" and "бета" and the single "=" is left
-  for later phases, not consumed by the operator phase
+- THEN the letters are read as "альфа" and "бета", and the single "=" is not
+  consumed by the operator phase but read as "равно" by the leftover-symbol
+  phase, giving «альфа равно бета»
 
 #### Scenario: Tilde as approximately
 
@@ -973,6 +994,40 @@ alignment.
 - GIVEN the input "счёт ++ в конце"
 - WHEN the pipeline processes it
 - THEN the output reads "счёт плюс плюс в конце"
+
+#### Scenario: A branch name slash is spoken
+
+- GIVEN the input "Ветка feat/quality-metrics-ui готова"
+- WHEN the pipeline processes it with the `silero_native` profile
+- THEN the slash reads "слэш" and the output contains no `/`:
+  «Ветка фит слэш квалити метрикс ю ай готова»
+
+#### Scenario: A relative path is spoken the same way
+
+- GIVEN the input "правки в ai/rules/conventions.md"
+- WHEN the pipeline processes it with the `silero_native` profile
+- THEN both slashes read "слэш" and the file name reads by its dictionary
+  entries, keeping the pinned extension dot: «правки в эй ай слэш рулс слэш
+  конвеншнс.эм ди»
+
+#### Scenario: A slash run reads once per sign
+
+- GIVEN the input "путь a//b"
+- WHEN the pipeline processes it
+- THEN the run reads "слэш слэш": «путь эй слэш слэш би»
+
+#### Scenario: A lone equals is spoken
+
+- GIVEN the input "scrollWidth = clientWidth"
+- WHEN the pipeline processes it with the `silero_native` profile
+- THEN the sign reads "равно" and the output contains no `=`
+
+#### Scenario: A multi-character operator is not double-read
+
+- GIVEN the input "a >= b"
+- WHEN the pipeline processes it
+- THEN the pair reads "больше или равно" exactly once; the leftover-symbol
+  phase finds no `=` left to speak
 
 ### Requirement: Code identifiers
 
@@ -2229,6 +2284,17 @@ owner: a single letter by its letter name, a curated code word by its
 order, and a digit run as Russian numerals. The readings SHALL be joined with
 single spaces, and the output SHALL contain no ASCII Latin letters.
 
+A token made only of ASCII hex characters (`0-9a-f`, either case) with at
+least six characters, at least one digit and at least one letter is a commit
+hash, not a number with a unit. Such a token SHALL be read character by
+character instead of being split into runs: each digit reads as its numeral
+name («ноль», «пять»), each letter as its letter name from `LETTER_NAMES`
+(«си», «и», «эф»), and the readings are joined with single spaces. The whole
+token SHALL be treated as one unit — `50c6792` reads «пять ноль си шесть семь
+девять два», never «пятьдесят си шесть тысяч семьсот девяносто два». A token
+that is all digits, or all letters, or contains a character outside `[0-9a-f]`
+SHALL NOT match this rule and keeps the split reading.
+
 When the active profile routes Latin prose `Native`, the token SHALL survive
 unchanged and SHALL be annotated as a code-identifier span carrying the
 profile's native language; the number phase SHALL NOT split it.
@@ -2253,6 +2319,20 @@ and SHALL NOT be split by this rule.
 - GIVEN the input `sha256` and the Silero profile
 - WHEN the pipeline processes it
 - THEN the letter run reads `ша` and the digits read `двести пятьдесят шесть`
+
+#### Scenario: A hex hash reads per character
+
+- GIVEN the input `50c6792` and the Silero profile
+- WHEN the pipeline processes it
+- THEN the output is `пять ноль си шесть семь девять два`, not a number
+  followed by a unit reading
+
+#### Scenario: An all-digit token is not a hash
+
+- GIVEN the input `506792` and the Silero profile
+- WHEN the pipeline processes it
+- THEN the digits read as one number (`пятьсот шесть тысяч семьсот девяносто
+  два`), because a hash needs at least one letter
 
 #### Scenario: Native route leaves and annotates the token
 

@@ -1,0 +1,185 @@
+# Prose readings fixed by the normalization audit (change
+# `fix-normalization-readings`): a leftover slash and equals sign are spoken,
+# a hex hash reads per character, and the audit's dictionary terms resolve.
+
+[[case]]
+id = "audit_readings/branch-slash"
+subcategory = "slash"
+status = "locked"
+input = "Ветка feat/quality-metrics-ui готова"
+expected = "Ветка фит слэш квалити метрикс ю ай готова"
+
+[[case]]
+id = "audit_readings/relative-path"
+subcategory = "slash"
+status = "locked"
+input = "правки в ai/rules/conventions.md"
+expected = "правки в эй ай слэш рулс слэш конвеншнс.эм ди"
+
+[[case]]
+id = "audit_readings/slash-run"
+subcategory = "slash"
+status = "locked"
+input = "путь a//b"
+expected = "путь эй слэш слэш би"
+
+[[case]]
+id = "audit_readings/slash-run-long"
+subcategory = "slash"
+status = "locked"
+input = "путь a///b"
+expected = "путь эй слэш слэш слэш би"
+
+[[case]]
+id = "audit_readings/bare-slash"
+subcategory = "slash"
+status = "locked"
+input = "путь a/b"
+expected = "путь эй слэш би"
+
+[[case]]
+id = "audit_readings/spaced-slash"
+subcategory = "slash"
+status = "locked"
+input = "a / b"
+expected = "эй слэш би"
+
+[[case]]
+id = "audit_readings/comment-slashes"
+subcategory = "slash"
+status = "locked"
+input = "// комментарий"
+expected = "слэш слэш комментарий"
+
+[[case]]
+id = "audit_readings/path-slashes"
+subcategory = "slash"
+status = "locked"
+input = "ai/rules"
+expected = "эй ай слэш рулс"
+
+[[case]]
+id = "audit_readings/extension-slashes"
+subcategory = "slash"
+status = "locked"
+input = "PDF/TXT"
+expected = "пэ дэ эф слэш тэкст"
+
+[[case]]
+id = "audit_readings/fraction-still-wins"
+subcategory = "slash"
+status = "locked"
+input = "1/2 пути"
+expected = "одна вторая пути"
+
+[[case]]
+id = "audit_readings/equals-in-prose"
+subcategory = "operator"
+status = "locked"
+input = "scrollWidth = clientWidth"
+expected = "скролл видс равно клиент видс"
+
+[[case]]
+id = "audit_readings/equals-tight"
+subcategory = "operator"
+status = "locked"
+input = "a=b"
+expected = "эй равно би"
+
+[[case]]
+id = "audit_readings/equals-before-number"
+subcategory = "operator"
+status = "locked"
+input = "x = 1"
+expected = "икс равно уан"
+
+[[case]]
+id = "audit_readings/equals-between-words"
+subcategory = "operator"
+status = "locked"
+input = "ключ=значение"
+expected = "ключ равно значение"
+
+[[case]]
+id = "audit_readings/commit-hash"
+subcategory = "hash"
+status = "locked"
+input = "50c6792"
+expected = "пять ноль си шесть семь девять два"
+
+[[case]]
+id = "audit_readings/commit-hash-second"
+subcategory = "hash"
+status = "locked"
+input = "7ec8812"
+expected = "семь и си восемь восемь один два"
+
+[[case]]
+id = "audit_readings/commit-hash-pair"
+subcategory = "hash"
+status = "locked"
+input = "50c6792 и 7ec8812"
+expected = "пять ноль си шесть семь девять два и семь и си восемь восемь один два"
+
+[[case]]
+id = "audit_readings/all-digit-token-is-a-number"
+subcategory = "hash"
+status = "locked"
+input = "506792"
+expected = "пятьсот шесть тысяч семьсот девяносто два"
+
+[[case]]
+id = "audit_readings/hex-code-token"
+subcategory = "hash"
+status = "locked"
+input = "cafe01"
+expected = "си эй эф и ноль один"
+
+[[case]]
+id = "audit_readings/letter-digit-token"
+subcategory = "hash"
+status = "locked"
+input = "p95"
+expected = "пи девяносто пять"
+
+[[case]]
+id = "audit_readings/tool-names"
+subcategory = "dictionary"
+status = "locked"
+input = "pnpm install и npm run и npx"
+expected = "пнпм инсталл и нпм ран и нпкс"
+
+[[case]]
+id = "audit_readings/tool-names-short"
+subcategory = "dictionary"
+status = "locked"
+input = "npm и npx"
+expected = "нпм и нпкс"
+
+[[case]]
+id = "audit_readings/curated-terms"
+subcategory = "dictionary"
+status = "locked"
+input = "tauri и qmetrics и changelog и md"
+expected = "таури и кью метрикс и чейнджлог и эм ди"
+
+[[case]]
+id = "audit_readings/acronyms"
+subcategory = "dictionary"
+status = "locked"
+input = "ui и ai"
+expected = "ю ай и эй ай"
+
+[[case]]
+id = "audit_readings/width-case"
+subcategory = "dictionary"
+status = "locked"
+input = "width и Width"
+expected = "видс и видс"
+
+[[case]]
+id = "audit_readings/width-in-prose"
+subcategory = "dictionary"
+status = "locked"
+input = "макс width"
+expected = "макс видс"

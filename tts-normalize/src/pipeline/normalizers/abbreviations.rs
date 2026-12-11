@@ -36,6 +36,7 @@ static AS_WORD: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(||
         // Memory
         ("ram", "рам"),
         ("rom", "ром"),
+        ("width", "видс"),
         // Network
         ("lan", "лан"),
         ("wan", "ван"),

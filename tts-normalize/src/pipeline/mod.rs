@@ -876,7 +876,12 @@ impl TTSPipeline {
     /// neutralizer blanks them inside the code-block span).
     fn read_leftover_symbols(&self, mapping: &mut CharMapping) {
         let transformed = &mapping.transformed;
-        if !transformed.contains('<') && !transformed.contains('>') && !transformed.contains('+') {
+        if !transformed.contains('<')
+            && !transformed.contains('>')
+            && !transformed.contains('+')
+            && !transformed.contains('/')
+            && !transformed.contains('=')
+        {
             return;
         }
 
@@ -895,18 +900,18 @@ impl TTSPipeline {
                 index += 1;
                 continue;
             }
-            // A run of pluses is one token, so "++" reads twice but never with a
-            // stray space between two separate visits.
-            let end = if character == '+' {
+            // A run of the same sign is one token, so "++" reads twice but
+            // never with a stray space between two separate visits.
+            let end = if matches!(character, '+' | '/' | '=') {
                 let mut end = index + 1;
-                while end < chars.len() && chars[end] == '+' {
+                while end < chars.len() && chars[end] == character {
                     end += 1;
                 }
                 end
             } else {
                 index + 1
             };
-            let readable = matches!(character, '<' | '>' | '+');
+            let readable = matches!(character, '<' | '>' | '+' | '/' | '=');
             if !readable {
                 for symbol_character in &chars[index..end] {
                     text.push(*symbol_character);
@@ -915,7 +920,14 @@ impl TTSPipeline {
                 index = end;
                 continue;
             }
-            let reading = self.symbol_reading(character, end - index);
+            // Prose slashes and equals signs are not the code readings of the
+            // shared table (`/` is "делить" there, `//` is integer division):
+            // what survived every other phase is punctuation, spoken per sign.
+            let reading = match character {
+                '/' => vec!["слэш"; end - index].join(" "),
+                '=' => vec!["равно"; end - index].join(" "),
+                _ => self.symbol_reading(character, end - index),
+            };
             // This runs after the whitespace post-processing, so the padding is
             // added only where a neighbour does not already provide one.
             let pad_before = !text.chars().next_back().is_some_and(char::is_whitespace);
@@ -1280,6 +1292,48 @@ impl TTSPipeline {
         }
     }
 
+    /// Reading of a token that looks like a commit hash (`50c6792`).
+    ///
+    /// The predicate is narrow on purpose — six or more ASCII hex characters
+    /// with at least one digit and one letter — so a version (`3d`), a short
+    /// code (`p95`) and an all-digit number keep their existing readings. A
+    /// hex-shaped token that is not a hash (`cafe01`) still reads per
+    /// character: it is a code token, not a word, and spelling it out beats
+    /// guessing a word reading.
+    /// matched token reads character by character: digits as numerals, letters
+    /// by name, joined with single spaces.
+    fn hex_hash_reading(&self, token: &str, expand_digits: bool) -> Option<String> {
+        if token.len() < 6 || !expand_digits {
+            return None;
+        }
+        let mut has_digit = false;
+        let mut has_letter = false;
+        for character in token.chars() {
+            if !character.is_ascii_hexdigit() {
+                return None;
+            }
+            has_digit |= character.is_ascii_digit();
+            has_letter |= character.is_ascii_alphabetic();
+        }
+        if !has_digit || !has_letter {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(token.len());
+        for character in token.chars() {
+            if character.is_ascii_digit() {
+                parts.push(
+                    self.number_normalizer
+                        .normalize_number(&character.to_string()),
+                );
+            } else {
+                parts.push(
+                    crate::pipeline::normalizers::english::letter_name(character)?.to_string(),
+                );
+            }
+        }
+        Some(parts.join(" "))
+    }
+
     /// Reading of a token that mixes letters and digits.
     ///
     /// A curated whole-token reading wins (`mp3` → "эм пэ три"); otherwise the
@@ -1292,6 +1346,10 @@ impl TTSPipeline {
         let lower = token.to_lowercase();
         if let Some(v) = IT_TERMS.get(lower.as_str()) {
             return v.to_string();
+        }
+
+        if let Some(reading) = self.hex_hash_reading(token, expand_digits) {
+            return reading;
         }
 
         let chars: Vec<char> = token.chars().collect();
