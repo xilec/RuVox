@@ -9,7 +9,7 @@
 //! engine uses it, but tests and the golden harness need a contract that reads
 //! everything natively.
 
-use tts_contract::{Charset, Digits, Reading, Route, Stress, TextProfile, Units};
+use tts_contract::{Charset, Digits, Reading, Route, SingleQuote, Stress, TextProfile, Units};
 
 use crate::tts::EngineKind;
 
@@ -38,6 +38,7 @@ pub static NATIVE_EN_PROFILE: TextProfile = TextProfile {
     units: Units::Native,
     stress: Stress::Manual,
     charset: Charset::Any,
+    single_quote: SingleQuote::Keep,
 };
 
 /// The profile of an engine kind.

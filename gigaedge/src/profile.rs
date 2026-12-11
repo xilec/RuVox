@@ -10,7 +10,7 @@
 //! engine reads no markup: `<` and `>` are ordinary characters.
 
 use tts_contract::{
-    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, Stress, TextProfile, Units,
+    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
 };
 
 use crate::text::MAX_PARAGRAPH_CHARS;
@@ -27,6 +27,7 @@ pub static PROFILE: TextProfile = TextProfile {
     units: Units::Expanded,
     stress: Stress::Auto,
     charset: Charset::ModelAlphabet,
+    single_quote: SingleQuote::FoldToDouble,
 };
 
 /// The acoustic input length and the paragraph/chunk pauses of the frontend.
@@ -54,6 +55,9 @@ mod tests {
         assert_eq!(CHUNK.segment_pause_sec(), 0.15);
         assert_eq!(PROFILE.stress, Stress::Auto);
         assert_eq!(PROFILE.charset, Charset::ModelAlphabet);
+        // The stage folds quotes to `"` and the alphabet has no `'`; the
+        // pipeline must hand it a character it reads.
+        assert_eq!(PROFILE.single_quote, SingleQuote::FoldToDouble);
     }
 
     #[test]

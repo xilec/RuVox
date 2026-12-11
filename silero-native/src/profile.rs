@@ -9,7 +9,7 @@
 //! matches [`crate::chunking::MAX_CHUNK_SIZE`].
 
 use tts_contract::{
-    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, Stress, TextProfile, Units,
+    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
 };
 
 /// The text contract the pipeline normalizes for.
@@ -24,6 +24,7 @@ pub static PROFILE: TextProfile = TextProfile {
     units: Units::Expanded,
     stress: Stress::Auto,
     charset: Charset::ModelAlphabet,
+    single_quote: SingleQuote::Keep,
 };
 
 /// The codepoint bound of one synthesis call and the pauses between paragraphs

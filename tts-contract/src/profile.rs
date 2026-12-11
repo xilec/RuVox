@@ -123,6 +123,22 @@ pub enum TextReadability {
     Unknown,
 }
 
+/// What happens to a straight single quote in the text.
+///
+/// The pipeline folds typographic quotes to their ASCII form either way
+/// (`’` and `‘` become `'`); this decides whether the ASCII form survives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingleQuote {
+    /// The text keeps `'`: the engine's own text stage decides what it is.
+    Keep,
+    /// The pipeline rewrites `'` to `"`.
+    ///
+    /// For an engine whose stage folds the double quote to its own symbol but
+    /// has no reading for the single one. Handing it a `'` would lose the
+    /// character silently; the double quote is the spelling the engine reads.
+    FoldToDouble,
+}
+
 /// Markup the adapter wraps around a [`Reading::Native`] span.
 ///
 /// The pipeline never emits markup: tags belong to the engine call, not to the
@@ -220,6 +236,9 @@ pub struct TextProfile {
     pub units: Units,
     pub stress: Stress,
     pub charset: Charset,
+    /// Whether a straight single quote reaches the engine or is folded to the
+    /// double quote it reads.
+    pub single_quote: SingleQuote,
 }
 
 impl TextProfile {
@@ -319,6 +338,7 @@ mod tests {
             units: Units::Native,
             stress: Stress::None,
             charset: Charset::Any,
+            single_quote: SingleQuote::Keep,
         }
     }
 

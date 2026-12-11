@@ -45,3 +45,27 @@ answers only when it is loaded, and the command layer maps a missing engine to
 - GIVEN a Piper engine
 - WHEN `text_readability` is called for any string
 - THEN the result is `Unknown`
+
+### Requirement: Single-quote folding follows the engine profile
+
+`TextProfile` SHALL carry `single_quote: SingleQuote` (`Keep` or
+`FoldToDouble`). With `FoldToDouble` the normalization pipeline SHALL rewrite a
+straight single quote — both a typed `'` and the typographic `‘`/`’` — to `"`,
+so an engine whose text stage handles the double quote but has no reading for
+the single one receives a character it reads instead of silently dropping it.
+`Keep` leaves the quote untouched. GigaEdge's profile SHALL set `FoldToDouble`
+(its model alphabet has no `'`); every other engine profile SHALL keep the
+quote.
+
+#### Scenario: GigaEdge receives the double quote
+
+- GIVEN the GigaEdge text profile
+- WHEN the pipeline normalizes `'цитата'`
+- THEN the text handed to the engine is `"цитата"`
+- AND the readability probe does not report the quotes
+
+#### Scenario: Other engines keep the quote
+
+- GIVEN the Silero or TeraTTS text profile
+- WHEN the pipeline normalizes `'цитата'`
+- THEN the text still contains `'`

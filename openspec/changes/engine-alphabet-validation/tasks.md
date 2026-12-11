@@ -52,6 +52,10 @@
 
 - [x] 5.1 `CHANGELOG.md`: a one-line `[Unreleased]` note under Added.
 - [x] 5.2 `docs/user-guide.md`: the new dialog state and the two actions.
+- [x] 5.3 A profile field for the single quote: GigaEdge receives `"` where the
+  text had `'`, so an ordinary quoted word is not reported unreadable; the
+  pipeline test pins both routes (`tts-normalize`), the profile test pins
+  GigaEdge's choice, and `CHANGELOG.md` notes the behavior.
 
 ## 6. Gates
 

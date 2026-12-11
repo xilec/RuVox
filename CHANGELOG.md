@@ -74,6 +74,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   keeps placing stress.
 
 ### Changed
+- **GigaEdge reads single quotes as double quotes** — the model alphabet has no
+  `'` and the text stage folds double quotes, so the normalization pipeline now
+  hands GigaEdge `"` in their place (the profile decides: other engines keep
+  the quote). Without it a text with `'цитата'` would be reported unreadable and
+  blocked in the preview.
 - **GigaEdge bounds its speed outlier** — the duration model's per-token
   `speed` prosody label is clamped to the slower `3..=4` range, so a long
   code-heavy line no longer runs away from its neighbours; an explicit voice

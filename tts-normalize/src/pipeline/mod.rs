@@ -512,8 +512,19 @@ impl TTSPipeline {
         tracked.replace("\u{bb}", "\""); // »
         tracked.replace("\u{201c}", "\""); // "
         tracked.replace("\u{201d}", "\""); // "
-        tracked.replace("\u{2018}", "'"); // '
-        tracked.replace("\u{2019}", "'"); // '
+        // An engine without a reading for the single quote gets the double one it
+        // knows instead of a character its stage would drop (GigaEdge folds
+        // quotes to `"` and has no alphabet entry for `'`). The typographic
+        // forms are written straight to their final character: a replacement
+        // is protected from later phases, so folding them to `'` first would
+        // leave the single quote behind.
+        let fold_single = profile.single_quote == tts_contract::SingleQuote::FoldToDouble;
+        let single = if fold_single { "\"" } else { "'" };
+        tracked.replace("\u{2018}", single); // '
+        tracked.replace("\u{2019}", single); // '
+        if fold_single {
+            tracked.replace("'", "\"");
+        }
 
         // ── Phase 4: Whitespace normalization ─────────────────────────────────
         tracked.sub(re_collapse_newlines(), |_| "\n\n".to_string());
