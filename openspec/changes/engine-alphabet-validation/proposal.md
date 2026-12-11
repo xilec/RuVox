@@ -48,10 +48,13 @@ one-click bug report.
 ### Modified Capabilities
 
 - `preview-dialog`: the normalized pane gains the unreadable-character state,
-  the synthesize button is blocked in that state, and the error card offers the
-  two report actions.
+  the synthesize button is blocked in that state (regeneration keeps its
+  confirm enabled — the stored text cannot be edited there), and the error card
+  offers the two report actions.
 - `tts-engine`: the engine contract gains the text-readability probe.
-- `ipc-commands`: `preview_normalize` gains the `unreadable` field and the new
+- `ipc-commands`: `preview_normalize` gains the `unreadable` field, drops the
+  former Piper-only 100 000-codepoint rejection (input of any length is
+  normalized for every engine), and the new
   `save_preview_source` command appears.
 
 ## Impact

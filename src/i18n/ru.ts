@@ -198,7 +198,9 @@ export const ru = {
   'preview.report.title': 'Отчёт об ошибке',
   'preview.report.copy': 'Скопировать промпт ошибки',
   'preview.report.issue': 'Сообщить об ошибке',
-  'preview.report.copied': 'Промпт скопирован, исходник сохранён в файл.',
+  'preview.report.copied': 'Промпт скопирован, исходник сохранён в {0}.',
+  'preview.report.copy_failed':
+    'Исходник сохранён в {0}, но скопировать промпт не удалось: {1}',
   'preview.report.failed': 'Не удалось подготовить отчёт: {0}',
   'preview.report.open_failed': 'Не удалось открыть форму отчёта: {0}',
   'preview.explain.line':
@@ -555,6 +557,7 @@ export const ru = {
   'errors.synthesis.failed': 'Ошибка синтеза речи',
   'errors.synthesis.in_progress': 'Запись {0} уже синтезируется',
   'errors.storage.failure': 'Ошибка хранилища',
+  'errors.report.save_failed': 'Не удалось сохранить исходник отчёта: {0}',
   'errors.pipeline.panicked': 'Внутренняя ошибка нормализации текста',
   'errors.engines.probe_panicked': 'Внутренняя ошибка проверки доступных движков',
   'errors.cache.task_panicked': 'Внутренняя ошибка очистки кэша',

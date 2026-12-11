@@ -343,6 +343,32 @@ describe('PreviewDialog regeneration mode', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onSynthesize).not.toHaveBeenCalled();
   });
+
+  it('keeps the confirm enabled when the stored text has an unreadable character', async () => {
+    // The entry text cannot be edited here: blocking the only action would
+    // make the entry unregenerable (preview-dialog spec, "Unreadable
+    // character").
+    previewNormalize.mockResolvedValue({
+      normalized: 'фит квалити',
+      unreadable: {
+        character: '|',
+        codepoint: 124,
+        char_index: 12,
+        source_line: 3,
+        source_column: 5,
+        source_snippet: 'фит|квалити',
+        engine: 'teratts',
+      },
+    });
+    renderRegen();
+
+    await vi.waitFor(() => {
+      expect(
+        document.body.querySelector('[data-testid="preview-unreadable"]'),
+      ).toBeTruthy();
+    }, DEBOUNCE_WAIT);
+    expect(confirmButton().disabled).toBe(false);
+  });
 });
 
 const UNREADABLE: UnreadableCharacter = {
@@ -380,6 +406,11 @@ describe('PreviewDialog unreadable character', () => {
     host.remove();
   });
 
+  const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
+  function screenCard(): Element | null {
+    return document.body.querySelector('[data-testid="preview-unreadable"]');
+  }
+
   async function renderDialog() {
     act(() => {
       root.render(
@@ -393,10 +424,12 @@ describe('PreviewDialog unreadable character', () => {
         </MantineProvider>,
       );
     });
-    // The dialog debounces normalization; let the real timer fire.
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 1100));
-    });
+    // Same debounce convention as the regeneration block: poll instead of
+    // sleeping a fixed 1.1 s, so raising DEBOUNCE_MS cannot silently make
+    // these tests assert on a not-yet-resolved state.
+    await vi.waitFor(() => {
+      expect(screenCard()).toBeTruthy();
+    }, DEBOUNCE_WAIT);
   }
 
   function card(): HTMLElement {
@@ -463,5 +496,66 @@ describe('PreviewDialog unreadable character', () => {
     const url = String(openUrlMock.mock.calls[0][0]);
     expect(url.startsWith('https://github.com/xilec/RuVox/issues/new?title=')).toBe(true);
     expect(url).toContain('U%2B007C');
+  });
+  it('reports a failed dump instead of claiming the prompt was copied', async () => {
+    await renderDialog();
+    savePreviewSourceMock.mockRejectedValueOnce({
+      code: 'report.save_failed',
+      params: ['disk is full'],
+    });
+
+    await act(async () => {
+      buttonWithText('Скопировать промпт ошибки').click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(writeTextMock).not.toHaveBeenCalled();
+    const shown = showMock.mock.calls[0][0] as { message: string };
+    expect(shown.message).toContain('disk is full');
+  });
+
+  it('keeps the saved path when only the clipboard fails', async () => {
+    await renderDialog();
+    writeTextMock.mockRejectedValueOnce(new Error('clipboard is locked'));
+
+    await act(async () => {
+      buttonWithText('Скопировать промпт ошибки').click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const shown = showMock.mock.calls[0][0] as { message: string };
+    expect(shown.message).toContain('/tmp/bug-reports/2026-12-11T16-00-00.txt');
+    expect(shown.message).toContain('clipboard is locked');
+  });
+
+  it('clears the card when a later probe finds the text readable', async () => {
+    await renderDialog();
+    previewNormalize.mockResolvedValue({
+      normalized: 'фит квалити',
+      unreadable: null,
+    });
+
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            engine="piper"
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+
+    // Wait for the second probe to settle: while it is in flight the pane
+    // shows the loader and the button stays disabled by `loading` alone.
+    await vi.waitFor(() => {
+      expect(confirmButton().disabled).toBe(false);
+    }, DEBOUNCE_WAIT);
+    expect(screenCard()).toBeNull();
   });
 });

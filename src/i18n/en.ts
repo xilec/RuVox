@@ -197,7 +197,9 @@ export const en: Record<MessageKey, string> = {
   'preview.report.title': 'Bug report',
   'preview.report.copy': 'Copy the bug prompt',
   'preview.report.issue': 'Report an issue',
-  'preview.report.copied': 'The prompt is on the clipboard; the source is saved to a file.',
+  'preview.report.copied': 'The prompt is on the clipboard; the source is saved to {0}.',
+  'preview.report.copy_failed':
+    'The source is saved to {0}, but the prompt could not be copied: {1}',
   'preview.report.failed': 'Could not prepare the report: {0}',
   'preview.report.open_failed': 'Could not open the report form: {0}',
   'preview.explain.line':
@@ -552,6 +554,7 @@ export const en: Record<MessageKey, string> = {
   'errors.synthesis.failed': 'Speech synthesis error',
   'errors.synthesis.in_progress': 'Entry {0} is already being synthesized',
   'errors.storage.failure': 'Storage error',
+  'errors.report.save_failed': 'Failed to save the report source: {0}',
   'errors.pipeline.panicked': 'Internal text normalization error',
   'errors.engines.probe_panicked': 'Internal error while probing available engines',
   'errors.cache.task_panicked': 'Internal error during cache cleanup',

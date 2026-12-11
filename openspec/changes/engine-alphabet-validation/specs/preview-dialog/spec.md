@@ -44,7 +44,10 @@ In the Add/import mode the dialog footer SHALL contain:
 In the regeneration mode (see "Regeneration preview") the footer SHALL omit
 the checkbox and the «Редактировать» button — they cannot apply to an
 immutable entry — and the confirm button SHALL be labeled
-«Перегенерировать»; the remaining controls stay.
+«Перегенерировать»; the remaining controls stay. Because the stored text
+cannot be edited in this mode, the unreadable-character card SHALL NOT disable
+«Перегенерировать» — it warns about the characters the engine will drop, and
+disabling the only action would leave the entry unregenerable.
 
 #### Scenario: Synchronized scrolling mirrors position
 
@@ -57,6 +60,12 @@ immutable entry — and the confirm button SHALL be labeled
 - GIVEN the right pane shows an unreadable-character error card
 - WHEN the user looks at the footer
 - THEN "Синтезировать" is disabled, and pressing it does not call `addTextEntry`
+
+#### Scenario: Unreadable text does not block regeneration
+
+- GIVEN the dialog runs in regeneration mode and the stored text contains a character the active engine lacks
+- WHEN the right pane shows the error card
+- THEN «Перегенерировать» stays enabled, and pressing it calls the regeneration handler
 
 ### Requirement: preview_normalize backend command
 
@@ -81,7 +90,7 @@ pub struct UnreadableCharacter {
 }
 ```
 
-`unreadable` SHALL be `null` when the active engine's probe answers `Readable` or `Unknown` (the model is not loaded, or the engine has no alphabet: Piper, the Python sidecar). Otherwise the command SHALL ask the active engine for the first character its text frontend would drop, map that character's byte offset through the pipeline's character mapping to the original text, and report the 1-based line and column plus the source line as the snippet.
+`unreadable` SHALL be `null` when the active engine's probe answers `Readable` or `Unknown` (the model is busy or not loaded, or the engine has no alphabet: Piper, the Python sidecar). Otherwise the command SHALL ask the active engine for the first character its text frontend would drop, map that character's character index through the pipeline's character mapping to the original text, and report the 1-based line and column plus a bounded snippet of the source line.
 
 The command MUST NOT touch storage: previewing creates no `TextEntry`, so preview drafts never appear in the queue. The character mapping SHALL NOT be returned as a field — it is used only to locate the character.
 
@@ -114,7 +123,7 @@ The unreadable-character error card SHALL offer two actions as buttons:
 | «Скопировать промпт ошибки» | Calls `commands.savePreviewSource(currentSourceText)`, composes a plain-text English bug prompt from the result, writes it to the clipboard via the clipboard-manager plugin, and shows a confirmation notification |
 | «Сообщить об ошибке» | Opens `https://github.com/xilec/RuVox/issues/new` with the issue `title` and `body` prefilled from the same facts (the file is attached by hand) |
 
-The prompt SHALL carry the engine display name and kind, the character with its
+The prompt SHALL carry the engine's English name and kind, the character with its
 code point, the 1-based source line and column, the source snippet, the absolute
 path of the dumped report file, and one line asking the reporter to attach that
 file. The prefilled issue body SHALL carry the same facts as Markdown.

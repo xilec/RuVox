@@ -388,15 +388,11 @@ impl TtsEngine for TeraTtsEngine {
     }
 
     async fn text_readability(&self, text: String) -> TextReadability {
-        let Some(engine) = self.loaded.read().await.clone() else {
-            return TextReadability::Unknown;
-        };
-        tokio::task::spawn_blocking(move || {
-            let engine = engine.lock();
-            teratts::Engine::text_readability(&engine, &text)
+        let engine = self.loaded.read().await.clone();
+        crate::tts::engine::probe_readability(engine, move |engine| {
+            teratts::Engine::text_readability(engine, &text)
         })
         .await
-        .unwrap_or(TextReadability::Unknown)
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {

@@ -860,6 +860,7 @@ export function AppShell() {
         opened={previewOpen}
         suppressed={dictModalOpened}
         text={previewText}
+        engine={config?.engine}
         initialFormat={previewFormat ?? undefined}
         onSynthesize={handlePreviewSynthesize}
         onCancel={handlePreviewCancel}
@@ -880,6 +881,7 @@ export function AppShell() {
         suppressed={dictModalOpened}
         mode="regenerate"
         text={regenEntry?.original_text ?? ''}
+        engine={config?.engine}
         onSynthesize={(_finalText, _skipShortTexts, playWhenReady) => {
           // Pass the entry this instance was opened for explicitly instead
           // of letting the helper fall back to the current selection.

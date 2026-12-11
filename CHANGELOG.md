@@ -11,7 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   text frontend would drop a character (say `|` for TeraTTSv2), the normalized
   pane shows an error card naming the character, its code point and its source
   line and column instead of the text, and synthesis is blocked until the text
-  is fixed; the card offers «Скопировать промпт ошибки» (dumps the source to
+  is fixed (regenerating a stored entry stays available: its text cannot be
+  edited there); the card offers «Скопировать промпт ошибки» (dumps the source to
   `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
   prefilled upstream issue).
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both

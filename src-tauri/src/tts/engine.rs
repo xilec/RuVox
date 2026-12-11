@@ -142,3 +142,30 @@ pub trait TtsEngine: Send + Sync {
 
 /// Convenience alias for a shared dynamic-dispatch engine handle.
 pub type SharedEngine = Arc<dyn TtsEngine>;
+
+/// Probe a loaded engine's text frontend off the async reactor.
+///
+/// The alphabet tables are big and the engines are not `Sync`, so the probe
+/// runs on a blocking thread under the engine's own mutex — the same mutex
+/// synthesis holds for a whole article. The probe therefore only *tries* to
+/// take it: a long synthesis must not freeze the preview pane, and `Unknown`
+/// (a warning the dialog does not show) is the honest answer while the engine
+/// is busy.
+pub async fn probe_readability<E, F>(
+    engine: Option<Arc<parking_lot::Mutex<E>>>,
+    probe: F,
+) -> TextReadability
+where
+    E: Send + 'static,
+    F: FnOnce(&E) -> TextReadability + Send + 'static,
+{
+    let Some(engine) = engine else {
+        return TextReadability::Unknown;
+    };
+    tokio::task::spawn_blocking(move || match engine.try_lock() {
+        Some(guard) => probe(&guard),
+        None => TextReadability::Unknown,
+    })
+    .await
+    .unwrap_or(TextReadability::Unknown)
+}

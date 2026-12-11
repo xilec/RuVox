@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatBugPrompt, formatCodepoint, issueUrl } from './previewReport';
+import {
+  engineName,
+  formatBugPrompt,
+  formatCodepoint,
+  issueUrl,
+} from './previewReport';
 import type { UnreadableCharacter } from './tauri';
 
 const FACTS: UnreadableCharacter = {
@@ -18,8 +23,16 @@ describe('previewReport', () => {
     expect(formatCodepoint(0x1f600)).toBe('U+1F600');
   });
 
+  it('names every engine in English regardless of the interface locale', () => {
+    expect(engineName('piper')).toBe('Piper');
+    expect(engineName('silero')).toBe('Silero (Python)');
+    expect(engineName('silero_native')).toBe('Silero (native)');
+    expect(engineName('teratts')).toBe('TeraTTSv2');
+    expect(engineName('gigaedge')).toBe('GigaEdge');
+  });
+
   it('builds a plain prompt with every fact and the dumped path', () => {
-    const prompt = formatBugPrompt(FACTS, 'TeraTTSv2', '/tmp/bug-reports/x.txt');
+    const prompt = formatBugPrompt(FACTS, '/tmp/bug-reports/x.txt');
 
     expect(prompt).toContain('Engine: TeraTTSv2 (teratts)');
     expect(prompt).toContain('Character: "|" (U+007C)');
@@ -30,7 +43,7 @@ describe('previewReport', () => {
   });
 
   it('encodes the issue title and body', () => {
-    const url = issueUrl(FACTS, 'TeraTTSv2');
+    const url = issueUrl(FACTS);
 
     expect(url.startsWith('https://github.com/xilec/RuVox/issues/new?title=')).toBe(
       true,

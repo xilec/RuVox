@@ -66,11 +66,13 @@ dialog to re-derive structure. `preview_normalize` therefore returns
 ## Decision 3: position from the char mapping
 
 `preview_normalization` already receives the `CharMapping` and currently
-discards it. The unreadable character's index in the normalized string gives a
-byte offset; the mapping entry covering it gives the original byte range; the
-first byte of that range is turned into a 1-based line and column by counting
-`\n` in the source, and the snippet is that source line. No new mapping logic:
-the same `CharMappingEntry` list that positions the history highlight.
+discards it. The unreadable character's index in the normalized string is a
+character index; the mapping entry covering it gives the original character
+range; the first character of that range is turned into a 1-based line and
+column by counting characters in the source, and the snippet is a bounded window
+of that source line (cut around the column, so a very long line cannot inflate
+the issue URL). No new mapping logic: the same `CharMappingEntry` list that
+positions the history highlight.
 
 ## Decision 4: whitespace is never reported
 

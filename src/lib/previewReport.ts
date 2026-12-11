@@ -2,7 +2,7 @@
 // dialog so the exact wording is unit-testable and the prompt and the
 // prefilled issue always carry the same facts.
 
-import type { UnreadableCharacter } from './tauri';
+import type { EngineKind, UnreadableCharacter } from './tauri';
 
 const ISSUE_URL = 'https://github.com/xilec/RuVox/issues/new';
 
@@ -12,18 +12,36 @@ export function formatCodepoint(codepoint: number): string {
 }
 
 /**
+ * The engine's name for an English report. Deliberately not the UI label:
+ * the prompt and the issue are English even when the interface is Russian.
+ */
+export function engineName(engine: EngineKind): string {
+  switch (engine) {
+    case 'piper':
+      return 'Piper';
+    case 'silero':
+      return 'Silero (Python)';
+    case 'silero_native':
+      return 'Silero (native)';
+    case 'teratts':
+      return 'TeraTTSv2';
+    case 'gigaedge':
+      return 'GigaEdge';
+  }
+}
+
+/**
  * The clipboard prompt: plain English, one fact per line, and the path of the
  * dumped source file the reporter attaches by hand.
  */
 export function formatBugPrompt(
   facts: UnreadableCharacter,
-  engineLabel: string,
   sourcePath: string,
 ): string {
   return [
     'RuVox normalization report',
     '',
-    `Engine: ${engineLabel} (${facts.engine})`,
+    `Engine: ${engineName(facts.engine)} (${facts.engine})`,
     `Character: "${facts.character}" (${formatCodepoint(facts.codepoint)}), ` +
       `char index ${facts.char_index} in the normalized text`,
     `Source position: line ${facts.source_line}, column ${facts.source_column}`,
@@ -36,16 +54,17 @@ export function formatBugPrompt(
 }
 
 /** The prefilled new-issue form; the file is attached by hand. */
-export function issueUrl(facts: UnreadableCharacter, engineLabel: string): string {
+export function issueUrl(facts: UnreadableCharacter): string {
+  const label = engineName(facts.engine);
   const title =
     `Normalization: "${facts.character}" (${formatCodepoint(facts.codepoint)}) ` +
-    `is not readable by ${engineLabel}`;
+    `is not readable by ${label}`;
   const body = [
     '## What happened',
     '',
     'The preview dialog reported a character the engine cannot read.',
     '',
-    `- Engine: ${engineLabel} (\`${facts.engine}\`)`,
+    `- Engine: ${label} (\`${facts.engine}\`)`,
     `- Character: \`${facts.character}\` (${formatCodepoint(facts.codepoint)})`,
     `- Source position: line ${facts.source_line}, column ${facts.source_column}`,
     `- Source line: \`${facts.source_snippet}\``,

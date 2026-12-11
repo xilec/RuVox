@@ -418,22 +418,32 @@ pub async fn preview_normalize(
 ) -> CmdResult<PreviewNormalizeResult> {
     let (normalized, char_mapping) =
         preview_normalization(Arc::clone(&state.pipeline), text, state.tts.text_profile()).await?;
-    let unreadable = match state.tts.text_readability(normalized.clone()).await {
-        TextReadability::Unreadable {
-            character,
-            char_index,
-        } => Some(unreadable_character(
-            &char_mapping,
-            state.tts.kind().as_str(),
-            character,
-            char_index,
-        )),
-        TextReadability::Readable | TextReadability::Unknown => None,
-    };
+    // Read the label before the probe: a switch in between must not mislabel
+    // the character the probing engine reported.
+    let engine = state.tts.kind().as_str();
+    let readability = state.tts.text_readability(normalized.clone()).await;
+    let unreadable = unreadable_from(&char_mapping, engine, readability);
     Ok(PreviewNormalizeResult {
         normalized,
         unreadable,
     })
+}
+
+/// Turn an engine probe answer into the dialog's report, locating the character
+/// through the pipeline's mapping. `Readable` and `Unknown` both mean "nothing
+/// to warn about" — a busy or unloaded engine must never block the preview.
+fn unreadable_from(
+    mapping: &CharMapping,
+    engine: &'static str,
+    readability: TextReadability,
+) -> Option<UnreadableCharacter> {
+    match readability {
+        TextReadability::Unreadable {
+            character,
+            char_index,
+        } => Some(unreadable_character(mapping, engine, character, char_index)),
+        TextReadability::Readable | TextReadability::Unknown => None,
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -486,12 +496,12 @@ fn unreadable_character(
             source_column += 1;
         }
     }
-    let source_snippet = mapping
+    let line = mapping
         .original
         .lines()
         .nth(source_line - 1)
-        .unwrap_or_default()
-        .to_string();
+        .unwrap_or_default();
+    let source_snippet = excerpt(line, source_column);
     UnreadableCharacter {
         character: character.to_string(),
         codepoint: character as u32,
@@ -501,6 +511,32 @@ fn unreadable_character(
         engine,
         source_snippet,
     }
+}
+
+/// Longest snippet returned to the dialog: enough context around the column
+/// for a report, short enough to survive an issue URL.
+const SNIPPET_LIMIT: usize = 200;
+
+/// A window of `line` around `column` (1-based), with ellipses marking what
+/// was cut. A short line comes back untouched.
+fn excerpt(line: &str, column: usize) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= SNIPPET_LIMIT {
+        return line.to_string();
+    }
+    let half = SNIPPET_LIMIT / 2;
+    let start = (column.saturating_sub(1))
+        .saturating_sub(half)
+        .min(chars.len() - SNIPPET_LIMIT);
+    let end = start + SNIPPET_LIMIT;
+    let mut text: String = chars[start..end].iter().collect();
+    if start > 0 {
+        text.insert(0, '…');
+    }
+    if end < chars.len() {
+        text.push('…');
+    }
+    text
 }
 
 /// Response of [`preview_pronunciation`]: the text that was actually spoken
@@ -517,12 +553,22 @@ pub struct PreviewPronunciationResult {
 /// timestamp and return the file path.
 fn write_preview_source(dir: &Path, text: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let path = dir.join(format!(
-        "{}.txt",
-        chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S")
-    ));
+    let stamp = chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S").to_string();
+    let path = unique_report_path(dir, &stamp);
     std::fs::write(&path, text.as_bytes())?;
     Ok(path)
+}
+
+/// The first free `<dir>/<stamp>[-N].txt`: a second click inside the same
+/// second must not overwrite the dump the first one reported.
+fn unique_report_path(dir: &Path, stamp: &str) -> PathBuf {
+    let mut candidate = dir.join(format!("{stamp}.txt"));
+    let mut suffix = 1usize;
+    while candidate.exists() {
+        candidate = dir.join(format!("{stamp}-{suffix}.txt"));
+        suffix += 1;
+    }
+    candidate
 }
 
 /// Dump the preview source text into `<app data>/bug-reports/` so a bug report
@@ -534,15 +580,15 @@ fn write_preview_source(dir: &Path, text: &str) -> std::io::Result<PathBuf> {
 pub async fn save_preview_source(text: String) -> CmdResult<String> {
     let dir = crate::paths::data_root()
         .ok_or_else(|| {
+            warn!("report dump: no per-user data directory");
             CommandError::storage("report.save_failed", vec![])
-                .with_message("no per-user data directory")
         })?
         .join("bug-reports");
     let path = tokio::task::spawn_blocking(move || write_preview_source(&dir, &text))
         .await
         .map_err(|err| {
+            warn!(%err, "report dump task panicked");
             CommandError::storage("report.save_failed", vec![])
-                .with_message(format!("report task panicked: {err}"))
         })?
         .map_err(|err| CommandError::storage("report.save_failed", vec![err.to_string()]))?;
     Ok(path.display().to_string())

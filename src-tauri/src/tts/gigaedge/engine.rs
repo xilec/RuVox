@@ -355,15 +355,9 @@ impl TtsEngine for GigaEdgeEngine {
     }
 
     async fn text_readability(&self, text: String) -> TextReadability {
-        let Some(engine) = self.loaded.read().await.clone() else {
-            return TextReadability::Unknown;
-        };
-        tokio::task::spawn_blocking(move || {
-            let engine = engine.lock();
-            engine.text_readability(&text)
-        })
-        .await
-        .unwrap_or(TextReadability::Unknown)
+        let engine = self.loaded.read().await.clone();
+        crate::tts::engine::probe_readability(engine, move |engine| engine.text_readability(&text))
+            .await
     }
 
     async fn warmup(&self) -> Result<(), TtsError> {
