@@ -2,7 +2,7 @@
 
 - [ ] 1.1 Remove `piper-engine` from the workspace `members` and from the `src-tauri` path dependency; regenerate `Cargo.lock`.
 - [ ] 1.2 Verify `cargo metadata` has no `piper-engine` node reachable from `src-tauri`; leave `piper-engine/` in the repository with a README note that it is unbuilt standalone source.
-- [ ] 1.3 Remove the Piper adapter and path dependency from the benchmark crate; keep the crate itself buildable for the remaining engines.
+- [ ] 1.3 Verify `piper-engine/` still builds standalone with `cargo test --manifest-path piper-engine/Cargo.toml`, even though it is no longer a workspace member.
 
 ## 2. Rust backend: engines, IPC and storage
 
@@ -21,11 +21,10 @@
 - [ ] 3.4 Replace the first-run prompt's «Остаться на Piper» action with navigation to Settings → «Модели и голоса»; wire `AppShell`/`BundlePrompt` to open the model dialog and add a test for the decline path.
 - [ ] 3.5 Keep legacy display helpers mapping the `piper` id for historical entries; add a test that the selector omits it.
 
-## 4. Benchmark and generated metrics
+## 4. Unmerged quality-metrics branch
 
-- [ ] 4.1 Remove Piper from the benchmark corpus, engine adapters and committed WAV/voice results; refresh `benchmarks/engines/results/latest.json`.
-- [ ] 4.2 Regenerate `src/lib/engineMetrics.generated.json` with only the remaining engines and update summary/generator tests.
-- [ ] 4.3 Update the model-dialog metrics tests that still expect four engine rows.
+- [ ] 4.1 Record a follow-up issue: when the quality-metrics branch lands, drop its Piper adapter/results and regenerate the model summary with only the remaining engines.
+- [ ] 4.2 Re-run the model-dialog tests on the merged branch to confirm no Piper row survives.
 
 ## 5. Tooling, packaging and documentation
 

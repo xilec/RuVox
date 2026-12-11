@@ -8,8 +8,8 @@ Piper was added as a zero-download, in-process fallback for offline installs, bu
 - Replace the first-run prompt's «Остаться на Piper» action with navigation to Settings → «Модели и голоса»; declining no longer keeps the app on a removed engine.
 - **BREAKING** Coerce a persisted `engine: "piper"` on load; the automatic fallback order becomes `teratts → gigaedge → silero_native`, with `silero` appended only in debug/dev builds where the `ttsd` sidecar exists. A fresh install now needs one bundle download — no engine works fully offline in release builds.
 - Keep existing history entries and their audio playable. The `piper` engine id may remain only as a legacy value in stored entries and their display names; it is never offered as a selectable engine.
-- Keep the `piper-engine/` crate in the repository as source, but remove it from the Cargo workspace and from the `src-tauri` and benchmark path dependencies so it is not built by default.
-- Remove Piper from the benchmark harness, committed quality/speed results and the generated UI metric summary.
+- Keep the `piper-engine/` crate in the repository as source, but remove it from the Cargo workspace and from the `src-tauri` path dependency so it is not built by default.
+- No benchmark harness exists on this branch base; record a follow-up to reconcile Piper removal when the quality-metrics branch lands.
 - Remove Piper-specific text profiles, dictionary scope, word-timestamp producer, packaging environment (`PIPER_ESPEAKNG_DATA_DIRECTORY`) and UI copy.
 - Update `docs/user-guide.md`, CI, Nix flakes and the OpenSpec capabilities that currently define Piper behavior.
 
@@ -36,7 +36,7 @@ Piper was added as a zero-download, in-process fallback for offline installs, bu
 
 - Rust: `src-tauri` TTS adapters, availability/supervisor/switcher, commands, storage config, audio paths, `Cargo.toml` workspace and dependency graph.
 - Frontend: engine selection, settings, model dialog, dictionary modal, i18n catalogs and their tests.
-- Tooling: `flake.nix`, `nix/devshell.nix`, CI workflows, `justfile`, benchmark crate and generated metrics.
+- Tooling: `flake.nix`, `nix/devshell.nix`, CI workflows and `justfile`.
 - Docs/specs: `docs/user-guide.md`, `README.md`/`README.en.md` where relevant, and the capability deltas listed above.
 
 ## Non-goals
