@@ -4,7 +4,7 @@ Notable changes in RuVox, in chronological order.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and streaming synthesis
+## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
 ### Added
 - **TeraTTSv2 engine** — an in-process engine runs the 99M TeraTTSv2
