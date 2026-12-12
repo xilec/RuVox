@@ -60,9 +60,18 @@ describe('previewReport', () => {
   });
 
   it('refuses to inline a source that would overrun the issue URL', () => {
-    expect(inlineIssueUrl(FACTS, 'я'.repeat(2000))).toBeNull();
-    // The length guard keeps a whole article from being encoded at all.
+    // 1000 Cyrillic characters encode to about 6 KB, which the URL-length
+    // check rejects while the cheap length shortcut stays out of the way.
+    expect(inlineIssueUrl(FACTS, 'я'.repeat(1000))).toBeNull();
+    // The shortcut keeps a whole article from being encoded at all.
     expect(inlineIssueUrl(FACTS, 'я'.repeat(ISSUE_URL_MAX))).toBeNull();
+  });
+
+  it('inlines a source just below the URL budget', () => {
+    const url = inlineIssueUrl(FACTS, 'я'.repeat(500));
+
+    expect(url).toBeTruthy();
+    expect(url!.length).toBeLessThanOrEqual(ISSUE_URL_MAX);
   });
 
   it('widens the fence around a source that contains backticks', () => {

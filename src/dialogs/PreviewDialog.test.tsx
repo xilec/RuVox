@@ -42,7 +42,7 @@ const writeTextMock = vi.mocked(writeText);
 
 const TEXT = 'Вызови getUserData() через API';
 /** A source whose encoded issue URL cannot fit GitHub's request line. */
-const LONG_TEXT = 'я'.repeat(2000);
+const LONG_TEXT = 'я'.repeat(1000);
 
 interface HarnessProps {
   onSynthesize?: () => void;
@@ -557,6 +557,52 @@ describe('PreviewDialog unreadable character', () => {
     });
     act(() => hintRoot.unmount());
     hintHost.remove();
+  });
+
+  it('falls back to the saved file when the inline form does not open', async () => {
+    openUrlMock.mockRejectedValueOnce(new Error('no browser'));
+    await renderDialog();
+
+    await act(async () => {
+      buttonWithText('Сообщить об ошибке').click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savePreviewSourceMock).toHaveBeenCalledTimes(1);
+    expect(openUrlMock).toHaveBeenCalledTimes(2);
+    const first = new URL(String(openUrlMock.mock.calls[0][0]));
+    expect(first.searchParams.get('body')).toContain(TEXT);
+    const second = new URL(String(openUrlMock.mock.calls[1][0]));
+    expect(second.searchParams.get('body')).toContain(
+      '/tmp/bug-reports/2026-12-11T16-00-00.txt',
+    );
+    // The failed inline open is recovered from, so nothing is reported as an
+    // error and the attach hint is the only notification.
+    expect(showMock).toHaveBeenCalledTimes(1);
+    const hint = showMock.mock.calls[0][0] as { autoClose: boolean };
+    expect(hint.autoClose).toBe(false);
+  });
+
+  it('keeps the saved path on screen when the form does not open', async () => {
+    await renderDialog(LONG_TEXT);
+    openUrlMock.mockRejectedValue(new Error('no browser'));
+
+    await act(async () => {
+      buttonWithText('Сообщить об ошибке').click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // The hint is shown before the open, so the path survives the failure and
+    // the opener error is reported on top of it.
+    expect(showMock).toHaveBeenCalledTimes(2);
+    const hint = showMock.mock.calls[0][0] as { autoClose: boolean };
+    expect(hint.autoClose).toBe(false);
+    const failure = showMock.mock.calls[1][0] as { color: string };
+    expect(failure.color).toBe('red');
   });
 
   it('reports a failed dump instead of opening a form without the source', async () => {

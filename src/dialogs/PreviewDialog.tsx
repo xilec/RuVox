@@ -408,13 +408,21 @@ export function PreviewDialog({
       const source = sourceRef.current;
       const inline = inlineIssueUrl(unreadable, source);
       if (inline) {
-        await openUrl(inline);
-        return;
+        try {
+          await openUrl(inline);
+          return;
+        } catch {
+          // The form URL did not open (no browser handler, or an OS-side URL
+          // limit). Fall through to the saved file so the reporter still
+          // gets the source and the attach hint.
+        }
       }
       const path = await dumpSource(source);
       if (!path) return;
-      await openUrl(fileIssueUrl(unreadable, path));
+      // Show the hint before opening the form: when the opener fails, the
+      // path and the reveal action are already on screen.
       showAttachHint(path);
+      await openUrl(fileIssueUrl(unreadable, path));
     } catch (err) {
       notifications.show({
         title: tt('errors.title'),
