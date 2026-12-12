@@ -292,15 +292,20 @@ code spans (`` `code` ``) SHALL be processed as code (snake_case, kebab-case,
 or camelCase normalization applied to the span content, with Greek letters
 and arrows pre-expanded), and an English word in inline code SHALL read
 exactly as the same word reads in prose — the span SHALL NOT use the
-per-letter transliteration table. When the span content is a filesystem path
-(starts with `/`, `~`, `./` or `../` and contains `/`), it SHALL instead be
-read by the path normalizer, the same one a path in prose goes through. ATX
-headings (`#` through `######`) SHALL be stripped while the heading text is
-kept; links `[text](url)` SHALL be reduced to their link text, with the URL
-removed and the text left available for later normalization phases; numbered
-list markers `N.` at line start SHALL be replaced with the Russian ordinal
-followed by a colon ("первое:", "второе:", …, "десятое:" for 1–10, and the
-cardinal number words for larger numbers).
+per-letter transliteration table. Digits inside an identifier or a code span
+SHALL be read as numbers, and a dot between two digits SHALL read as «точка» —
+no engine alphabet carries a digit, so `` `v0.7.0` `` reads «в ноль точка семь
+точка ноль» and `` `f34168f` `` reads «ф три четыре один шесть восемь ф»; other
+punctuation inside such a token SHALL carry no sound, and a table reading SHALL
+outrank the split (`mp3` keeps «эм пэ три»). When the span content is a
+filesystem path (starts with `/`, `~`, `./` or `../` and contains `/`), it SHALL
+instead be read by the path normalizer, the same one a path in prose goes
+through. ATX headings (`#` through `######`) SHALL be stripped while the
+heading text is kept; links `[text](url)` SHALL be reduced to their link text,
+with the URL removed and the text left available for later normalization
+phases; numbered list markers `N.` at line start SHALL be replaced with the
+Russian ordinal followed by a colon ("первое:", "второе:", …, "десятое:" for
+1–10, and the cardinal number words for larger numbers).
 
 Emphasis delimiters SHALL be stripped before any content phase, the same way
 headings and links are: a matched pair of `*` or `_` runs SHALL be removed, and
@@ -362,6 +367,13 @@ so the line still reads without markers.
 - WHEN the pipeline processes it
 - THEN the span reads "тильда слэш точка дш слэш кордис точка патч точка имл"
   instead of a character-by-character transliteration the engine would skip
+
+#### Scenario: Version and hash in inline code
+
+- GIVEN the inputs "`v0.7.0`" and "`f34168f`"
+- WHEN the pipeline processes them
+- THEN they read "в ноль точка семь точка ноль" and "ф три четыре один шесть
+  восемь ф", and the output contains no ASCII digit
 
 #### Scenario: Emphasis delimiters stripped
 

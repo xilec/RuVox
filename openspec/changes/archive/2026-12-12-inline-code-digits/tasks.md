@@ -15,5 +15,5 @@
 - [x] 2.1 Unit tests: `foo1;` → «фу один», `v0.7.0`, `f34168f`, `utf8`.
 - [x] 2.2 Pipeline test: `v0.7.0`, `f34168f` and `utf8` in backticks.
 - [x] 2.3 Confirm the #441 report text normalizes with no ASCII digit left.
-- [ ] 2.4 `openspec validate inline-code-digits --strict`.
-- [ ] 2.5 Archive the change and commit the synced spec.
+- [x] 2.4 `openspec validate inline-code-digits --strict`.
+- [x] 2.5 Archive the change and commit the synced spec.
