@@ -56,7 +56,10 @@ the block's line range, so an identical string in a link destination, a referenc
 definition or an indented block cannot capture the anchor. `hljs` spans nest inside a
 code anchor without affecting the text-node walk. A mermaid fence is replaced by the
 rendered diagram and indented code blocks strip their indent, so both stay anchor-free
-rather than pointing at a slice that does not match the rendered text.
+rather than pointing at a slice that does not match the rendered text. A multi-line
+fence nested in a blockquote or list keeps its blockquote marker or indentation on every
+source line, so its rendered body is not a contiguous slice and it stays anchor-free; a
+single-line nested body is still located.
 ### 3. One index per content generation
 
 `buildWordIndex(container)` walks the anchors in document order and produces sorted

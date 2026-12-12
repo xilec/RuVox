@@ -26,10 +26,14 @@ including headings, bold/italic, inline code, code blocks with syntax
 highlighting, links, lists, and tables. Inline text tokens SHALL be wrapped
 in `<span data-orig-start data-orig-end>` run anchors so playback word
 highlighting can map timestamps onto the rendered HTML; inline code spans,
-fenced code blocks and raw inline HTML SHALL carry anchors as well, and
-tokens containing HTML entities or backslash escapes SHALL be located
-through the decoded source skeleton defined by the word-highlight
-capability.
+locatable fenced code blocks and raw inline HTML SHALL carry anchors as well,
+except for mermaid diagrams, indented code blocks, and multi-line fences
+nested in a blockquote or list (the word-highlight capability defines the
+locator and its exceptions). Tokens containing HTML entities or backslash
+escapes SHALL be located through the decoded source skeleton defined by the
+word-highlight capability. Without the CSS Custom Highlight API code blocks
+render without the highlighter markup, because the fallback needs one anchor
+per word.
 
 #### Scenario: Render markdown
 

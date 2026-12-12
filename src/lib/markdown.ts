@@ -54,6 +54,8 @@ interface SkeletonEnv {
   skeleton: SourceSkeleton;
   source: string;
   lineStarts: number[];
+  /** Link destinations and reference URLs, which never render as text. */
+  skipRanges: Array<[number, number]>;
 }
 
 const ENTITY = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y;
@@ -181,6 +183,30 @@ function locateText(skeleton: SourceSkeleton, content: string): LocatedRun | nul
 }
 
 /**
+ * Source spans that never render as text: link destinations and reference
+ * definition URLs. A backtick run inside one of them can otherwise look like an
+ * inline code span because nothing advances the raw cursor past it.
+ */
+function collectSkipRanges(source: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const destination = /\]\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)/g;
+  for (let match = destination.exec(source); match; match = destination.exec(source)) {
+    ranges.push([match.index + 2, match.index + match[0].length - 1]);
+  }
+  const definition = /^ {0,3}\[[^\]\n]+\]:[ \t]*(\S+)/gm;
+  for (let match = definition.exec(source); match; match = definition.exec(source)) {
+    const url = match[1];
+    const start = match.index + match[0].length - url.length;
+    ranges.push([start, start + url.length]);
+  }
+  return ranges;
+}
+
+function inSkipRange(ranges: Array<[number, number]>, index: number): boolean {
+  return ranges.some(([start, end]) => index >= start && index < end);
+}
+
+/**
  * Locate an inline code span by its backtick run: the candidate must be
  * delimited by the token's own markup, which rejects an identical string in a
  * link destination or a reference definition. markdown-it strips one leading
@@ -192,7 +218,8 @@ function locateInlineCode(
   skeleton: SourceSkeleton,
   content: string,
   markup: string,
-): { startCp: number; endCp: number } | null {
+  skipRanges: Array<[number, number]>,
+): { startCp: number; endCp: number; startUtf16: number } | null {
   if (content.length === 0) return null;
   const markupLength = markup.length;
   let from = skeleton.rawCursor;
@@ -211,10 +238,14 @@ function locateInlineCode(
     ) {
       hit = body + 1;
     }
-    if (hit >= 0) {
+    if (hit >= 0 && !inSkipRange(skipRanges, hit)) {
       const end = hit + content.length;
       skipRegion(skeleton, end + markupLength);
-      return { startCp: cpOffset(skeleton, hit), endCp: cpOffset(skeleton, end) };
+      return {
+        startCp: cpOffset(skeleton, hit),
+        endCp: cpOffset(skeleton, end),
+        startUtf16: hit,
+      };
     }
     from = open + 1;
   }
@@ -233,17 +264,16 @@ function locateFenceBody(
   token: Token,
   lineStarts: number[],
   content: string,
-): { startCp: number; endCp: number } | null {
+): { startCp: number; endCp: number; startUtf16: number } | null {
   const lineRange = token.map;
   if (!lineRange) return null;
   const bodyStart = lineStarts[lineRange[0] + 1];
-  const bodyEnd = lineStarts[lineRange[1] - 1] ?? source.length;
+  // A closed fence ends at its closing line; an unclosed one runs to EOF, and
+  // markdown-it then reports the line count as the end line.
+  const bodyEnd = lineStarts[lineRange[1]] ?? source.length;
   if (bodyStart === undefined || bodyStart > bodyEnd) return null;
   let hit = -1;
-  if (
-    bodyStart + content.length <= bodyEnd &&
-    source.startsWith(content, bodyStart)
-  ) {
+  if (source.startsWith(content, bodyStart) && bodyStart + content.length <= bodyEnd) {
     hit = bodyStart;
   } else {
     const found = source.indexOf(content, bodyStart);
@@ -251,8 +281,12 @@ function locateFenceBody(
   }
   if (hit < 0) return null;
   const end = hit + content.length;
-  skipRegion(skeleton, source.length >= bodyEnd ? bodyEnd : source.length);
-  return { startCp: cpOffset(skeleton, hit), endCp: cpOffset(skeleton, end) };
+  skipRegion(skeleton, bodyEnd);
+  return {
+    startCp: cpOffset(skeleton, hit),
+    endCp: cpOffset(skeleton, end),
+    startUtf16: hit,
+  };
 }
 
 /**
@@ -349,16 +383,16 @@ md.renderer.rules.text = (tokens, idx, options, env, self) => {
 md.renderer.rules.code_inline = (tokens, idx, _options, env) => {
   const token = tokens[idx];
   const content = token.content;
-  const { skeleton, source } = env as SkeletonEnv;
+  const { skeleton, source, skipRanges } = env as SkeletonEnv;
   if (skeleton) {
-    const located = locateInlineCode(source, skeleton, content, token.markup);
+    const located = locateInlineCode(source, skeleton, content, token.markup, skipRanges);
     if (located) {
       if (hasHighlightApi()) {
         return `<code>${origAnchor(escapeHtml(content), located.startCp, located.endCp)}</code>`;
       }
-      return `<code>${renderCodeWords(content, located.startCp, skeleton)}</code>`;
+      return `<code>${renderCodeWords(content, located.startUtf16, skeleton)}</code>`;
     }
-  }
+    }
   return `<code>${escapeHtml(content)}</code>`;
 };
 
@@ -407,7 +441,7 @@ md.renderer.rules.fence = (tokens, idx, _options, env) => {
   // Fallback: one anchor per word. Splitting the highlighter's HTML is not
   // possible, so the class path renders the code unhighlighted — the spoken
   // word stays paintable, which is the point of the fallback.
-  return `<pre><code${langClass}>${renderCodeWords(token.content, body.startCp, skeleton)}</code></pre>\n`;
+  return `<pre><code${langClass}>${renderCodeWords(token.content, body.startUtf16, skeleton)}</code></pre>\n`;
 };
 
 // Wrap tables in a horizontal scroll box: `overflow-x` on the <table> element
@@ -436,6 +470,7 @@ export function renderMarkdown(source: string): string {
     skeleton: buildSkeleton(source),
     source,
     lineStarts: buildLineStarts(source),
+    skipRanges: collectSkipRanges(source),
   };
   return md.render(source, env);
 }

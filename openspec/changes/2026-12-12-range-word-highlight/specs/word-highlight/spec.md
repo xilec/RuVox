@@ -100,7 +100,9 @@ escapes removed, plus a skeleton-to-source codepoint table), so those words are 
 instead of silently skipped. Code spans and fenced blocks are located in the raw source
 because their text is kept verbatim. A mermaid fence is replaced by the rendered
 diagram and keeps no anchors; an indented code block whose source text cannot be
-recovered is rendered without anchors rather than with wrong ones. A timestamp whose
+recovered is rendered without anchors rather than with wrong ones; a multi-line fence
+nested in a blockquote or list is not a contiguous source slice and stays anchor-free
+(a single-line body is still located). A timestamp whose
 range covers several whitespace-separated rendered words SHALL paint all of them.
 
 #### Scenario: Inline code and code blocks are painted

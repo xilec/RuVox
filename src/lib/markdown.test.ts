@@ -94,6 +94,21 @@ describe('renderMarkdown data-orig-* offsets', () => {
     const html = renderMarkdown('```mermaid\ngraph TD\n```\n\n```\ngraph TD\n```');
     expect(html).toContain('data-orig-start="29" data-orig-end="38"');
   });
+  it('skips a backticked link destination', () => {
+    expect(renderMarkdown('[x](`foo`)`foo`')).toContain(
+      '<code><span data-orig-start="11" data-orig-end="14">foo</span></code>',
+    );
+  });
+
+  it('skips a backticked reference-definition URL', () => {
+    expect(renderMarkdown('[r]: `foo`\n\n`foo`')).toContain(
+      '<code><span data-orig-start="13" data-orig-end="16">foo</span></code>',
+    );
+  });
+
+  it('anchors an unclosed fence that runs to the end of the source', () => {
+    expect(renderMarkdown('```\ncode')).toContain('data-orig-start="4" data-orig-end="8"');
+  });
 });
 
 describe('renderMarkdown without the CSS Custom Highlight API', () => {
@@ -109,6 +124,12 @@ describe('renderMarkdown without the CSS Custom Highlight API', () => {
       const fenced = renderMarkdown('```\nдва слова\n```');
       expect(fenced).toContain('data-orig-start="4" data-orig-end="7"');
       expect(fenced).toContain('data-orig-start="8" data-orig-end="13"');
+      // The per-word offsets must stay UTF-16 based: an astral character before
+      // the code used to shift them by one codepoint.
+      expect(renderMarkdown('🌍 `code`')).toContain('data-orig-start="3" data-orig-end="7"');
+      expect(renderMarkdown('🌍\n\n```\nab\n```')).toContain(
+        'data-orig-start="7" data-orig-end="9"',
+      );
     } finally {
       (CSS as unknown as { highlights?: unknown }).highlights = registry;
       (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;
