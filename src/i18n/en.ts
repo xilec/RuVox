@@ -203,7 +203,7 @@ export const en: Record<MessageKey, string> = {
   'preview.report.failed': 'Could not prepare the report: {0}',
   'preview.report.open_failed': 'Could not open the report form: {0}',
   'preview.report.attach_hint':
-    'The source is saved to {0}. Attach the file to the issue: click "Show file" and drag it into the form.',
+    'The source is saved to {0}. Attach the file to the issue in the browser: click "Show file" and drag it into the form.',
   'preview.report.show_file': 'Show file',
   'preview.report.reveal_failed': 'Could not show the file: {0}',
   'preview.explain.line':

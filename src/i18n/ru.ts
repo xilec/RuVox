@@ -204,7 +204,7 @@ export const ru = {
   'preview.report.failed': 'Не удалось подготовить отчёт: {0}',
   'preview.report.open_failed': 'Не удалось открыть форму отчёта: {0}',
   'preview.report.attach_hint':
-    'Исходник сохранён в {0}. Приложите файл к issue: нажмите «Показать файл» и перетащите его в форму.',
+    'Исходник сохранён в {0}. Приложите файл к issue в браузере: нажмите «Показать файл» и перетащите его в форму.',
   'preview.report.show_file': 'Показать файл',
   'preview.report.reveal_failed': 'Не удалось показать файл: {0}',
   'preview.explain.line':
