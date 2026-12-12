@@ -56,6 +56,21 @@ describe('renderMarkdown data-orig-* offsets', () => {
     expect(html).toContain('<span data-orig-start="3" data-orig-end="7">*b*</span>');
     expect(html).toContain('<span data-orig-start="8" data-orig-end="9">c</span>');
   });
+
+  it('anchors inline code verbatim, including escapes', () => {
+    // Code content keeps its backslashes, so it must be located in the raw
+    // source: the decoded skeleton would miss it and drop the anchors.
+    const html = renderMarkdown('см. `a\\*b` дальше');
+    expect(html).toContain(
+      '<code><span data-orig-start="5" data-orig-end="9">a\\*b</span></code>',
+    );
+  });
+
+  it('anchors a fenced block that contains an entity and keeps later offsets aligned', () => {
+    const html = renderMarkdown('```\na &amp; b\n```\n\nмир');
+    expect(html).toContain('data-orig-start="4" data-orig-end="14"');
+    expect(html).toContain('<span data-orig-start="19" data-orig-end="22">мир</span>');
+  });
 });
 
 describe('renderMarkdown table scrolling', () => {

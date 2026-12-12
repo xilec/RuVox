@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { plainToWordHtml } from './plainTextHtml';
 
@@ -13,9 +13,6 @@ function withoutHighlightApi(): () => void {
 }
 
 describe('plainToWordHtml', () => {
-  afterEach(() => {
-    // Every case restores the registry through its remover; nothing leaks.
-  });
 
   it('returns an empty string for empty input', () => {
     expect(plainToWordHtml('')).toBe('');

@@ -14,10 +14,11 @@ them. The `data-orig-start` / `data-orig-end` attributes SHALL be expressed in U
 codepoints, matching the codepoint-based `char_map` contract of the position-mapping
 spec — an astral-plane character (occupying two UTF-16 code units) SHALL advance the
 offsets by exactly 1. The highlight SHALL be styled by a `::highlight
-(ruvox-current-word)` rule scoped to the viewer content and using the
-`--ruvox-highlight-bg` token; only the properties a highlight pseudo-element accepts
-apply, so the mark has no border radius and no color transition. Clearing SHALL delete
-the registry entry, which is a no-op when the entry is absent.
+(ruvox-current-word)` rule using the `--ruvox-highlight-bg` token; the rule is
+document-wide because the registry is document-wide and only the viewer registers
+ranges. Only the properties a highlight pseudo-element accepts apply, so the mark has
+no border radius and no color transition. Clearing SHALL delete the registry entry,
+which is a no-op when the entry is absent.
 
 #### Scenario: Highlight moves to the next word
 
@@ -55,10 +56,12 @@ is switched, when `playback_started` arrives (start and resume), and on unmount.
 Clearing SHALL be idempotent, so any sequence of those events leaves at most one
 painted range and none after stop or finish. Pausing SHALL keep the current highlight
 visible. After an entry or mode switch the viewer SHALL re-subscribe to playback events
-so highlighting resumes for the new context. Highlighting SHALL work in `plain`,
-`markdown`, and `html` modes: in `html` mode every word carries its own anchor whose
-offsets are in the extracted text (`original_text`), the same coordinate space as the
-timestamps' `original_pos`.
+so highlighting resumes for the new context. Highlighting SHALL work in `plain` and
+`markdown` modes and in `html` mode when the entry has stored markup: there every word
+carries its own anchor whose offsets are in the extracted text (`original_text`), the
+same coordinate space as the timestamps' `original_pos`. An HTML entry whose source was
+inferred from content has no stored markup, so its whitespace-collapsed anchors do not
+match `original_pos`; the viewer SHALL not paint it rather than paint the wrong word.
 
 #### Scenario: Pause keeps the highlight
 
@@ -88,13 +91,17 @@ word (codepoint start, codepoint end, text node, node offsets), and keep it sort
 start. A run anchor whose offset span equals its codepoint length SHALL be split into
 words by accumulating positions; any other anchor SHALL be treated as one word with its
 own range. A word change SHALL be resolved by binary search over the segments and MUST
-NOT run `querySelectorAll` on the position path. Anchors SHALL cover every narrated
-word: inline code, fenced code blocks and raw inline HTML SHALL carry anchors, and
+NOT run `querySelectorAll` on the position path. Anchors SHALL cover the narrated text
+of the renderers: inline code spans, fenced code blocks and raw inline HTML
+(`html: false`) carry anchors when their verbatim source text can be located, and
 markdown tokens containing HTML entities or backslash escapes SHALL be located through
 a decoded source skeleton (a per-render copy of the source with entities decoded and
 escapes removed, plus a skeleton-to-source codepoint table), so those words are painted
-instead of silently skipped. A timestamp whose range covers several whitespace-separated
-rendered words SHALL paint all of them.
+instead of silently skipped. Code spans and fenced blocks are located in the raw source
+because their text is kept verbatim. A mermaid fence is replaced by the rendered
+diagram and keeps no anchors; an indented code block whose source text cannot be
+recovered is rendered without anchors rather than with wrong ones. A timestamp whose
+range covers several whitespace-separated rendered words SHALL paint all of them.
 
 #### Scenario: Inline code and code blocks are painted
 

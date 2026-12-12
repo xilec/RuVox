@@ -119,11 +119,12 @@
 }
 
 /* Painted by wordHighlight.ts through the CSS Custom Highlight API: the
-   registry holds one range and the rendered content is never touched. A
-   highlight pseudo-element accepts only color, background-color,
-   text-decoration, text-shadow and -webkit-text-stroke*, so the mark has no
-   border radius and no transition. */
-.content::highlight(ruvox-current-word) {
+   registry holds one range and the rendered content is never touched. The
+   rule is document-wide because the registry itself is document-wide and the
+   only ranges registered belong to the viewer; a highlight pseudo-element
+   accepts only color, background-color, text-decoration, text-shadow and
+   -webkit-text-stroke*, so the mark has no border radius and no transition. */
+::highlight(ruvox-current-word) {
   background-color: var(--ruvox-highlight-bg);
 }
 

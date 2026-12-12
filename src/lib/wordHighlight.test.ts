@@ -8,6 +8,7 @@ import {
   debugAssertSortedTimestamps,
   findActiveTimestamp,
   findWordRange,
+  scrollToRange,
   HIGHLIGHT_NAME,
 } from './wordHighlight';
 
@@ -267,5 +268,57 @@ describe('createWordPainter', () => {
       (CSS as unknown as { highlights?: unknown }).highlights = registry;
       (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;
     }
+  });
+});
+
+describe('scrollToRange', () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  const originalScroll = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+    Element.prototype.scrollIntoView = originalScroll;
+  });
+
+  function wordRange(): Range {
+    const container = document.createElement('div');
+    const span = document.createElement('span');
+    span.dataset.origStart = '0';
+    span.dataset.origEnd = '5';
+    span.textContent = 'привет';
+    container.appendChild(span);
+    document.body.appendChild(container);
+    const index = buildWordIndex(container);
+    const location = findWordRange(index, 0, 5);
+    if (!location) throw new Error('location not found');
+    return location.range;
+  }
+
+  it('scrolls the containing element when the range is outside the viewport', () => {
+    const range = wordRange();
+    Range.prototype.getBoundingClientRect = () =>
+      ({ top: 5000, bottom: 5020, width: 60, height: 20 }) as DOMRect;
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+
+    scrollToRange(range);
+
+    expect(spy).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('keeps a range that is already visible from moving', () => {
+    const range = wordRange();
+    Range.prototype.getBoundingClientRect = () =>
+      ({ top: 10, bottom: 30, width: 60, height: 20 }) as DOMRect;
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+
+    scrollToRange(range);
+
+    expect(spy).not.toHaveBeenCalled();
   });
 });

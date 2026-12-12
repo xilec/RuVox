@@ -150,8 +150,7 @@ export function TextViewer({
   // Word segments of the rendered content, rebuilt per content generation.
   const indexRef = useRef<WordIndex>([]);
   // One painter per mounted viewer: the registry-backed painter writes no DOM.
-  const painterRef = useRef<WordPainter | null>(null);
-  if (painterRef.current === null) painterRef.current = createWordPainter();
+  const [painter] = useState<WordPainter>(() => createWordPainter());
 
   const displayText = entry?.original_text ?? '';
 
@@ -220,11 +219,11 @@ export function TextViewer({
   // replaces the per-event querySelectorAll of the span-based implementation,
   // and a range left over from the previous generation is dropped first.
   useEffect(() => {
-    painterRef.current?.clear();
+    painter.clear();
     activeIdxRef.current = -1;
     const container = containerRef.current;
     indexRef.current = container ? buildWordIndex(container) : [];
-  }, [contentHtml]);
+  }, [contentHtml, painter]);
 
   // Prefetch timestamps as soon as the entry has them on disk. Otherwise
   // the highlight pipeline depends on `playback_started` arriving after
@@ -374,13 +373,12 @@ export function TextViewer({
     let unlistenPosition: (() => void) | null = null;
     let unlistenStopped: (() => void) | null = null;
     let unlistenFinished: (() => void) | null = null;
-    let unlistenPaused: (() => void) | null = null;
 
     function resetHighlight() {
       activeIdxRef.current = -1;
       playingEntryIdRef.current = null;
       timestampsRef.current = [];
-      painterRef.current?.clear();
+      painter.clear();
     }
 
     void events
@@ -393,12 +391,12 @@ export function TextViewer({
           // Start and resume both re-emit playback_started: drop the painted
           // word before resetting the index, otherwise the word painted at the
           // pause stays marked and the next one is added on top of it.
-          painterRef.current?.clear();
+          painter.clear();
           activeIdxRef.current = -1;
         } catch {
           timestampsRef.current = [];
           playingEntryIdRef.current = entry_id;
-          painterRef.current?.clear();
+          painter.clear();
           activeIdxRef.current = -1;
         }
       })
@@ -431,18 +429,17 @@ export function TextViewer({
         if (newIdx === activeIdxRef.current) return;
 
         activeIdxRef.current = newIdx;
-        const painter = painterRef.current;
         if (newIdx < 0) {
-          painter?.clear();
+          painter.clear();
           return;
         }
         const [startCp, endCp] = timestamps[newIdx].original_pos;
         const location = findWordRange(indexRef.current, startCp, endCp);
         if (!location) {
-          painter?.clear();
+          painter.clear();
           return;
         }
-        painter?.paint(location);
+        painter.paint(location);
         scrollToRange(location.range);
       })
       .then((fn) => {
@@ -461,21 +458,13 @@ export function TextViewer({
         unlistenFinished = fn;
       });
 
-    void events
-      .playbackPaused(() => {
-        // Keep highlight visible while paused; do not reset.
-      })
-      .then((fn) => {
-        unlistenPaused = fn;
-      });
 
     return () => {
       unlistenStarted?.();
       unlistenPosition?.();
       unlistenStopped?.();
       unlistenFinished?.();
-      unlistenPaused?.();
-      painterRef.current?.clear();
+      painter.clear();
     };
   // entry.id and the view are intentionally included so we re-subscribe when
   // the viewer switches entry or renders the source differently.

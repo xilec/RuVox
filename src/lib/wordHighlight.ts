@@ -1,4 +1,6 @@
 import type { WordTimestamp } from './tauri';
+import { cpLen } from './wordSpans';
+import { hasHighlightApi } from './highlightSupport';
 
 const HIGHLIGHT_CLASS = 'word-highlight';
 
@@ -114,7 +116,7 @@ export function buildWordIndex(container: HTMLElement): WordIndex {
     }
     const nodes = textNodesIn(anchor);
     if (nodes.length === 0) continue;
-    const textCp = nodes.reduce((sum, node) => sum + cpLength(node.data), 0);
+    const textCp = nodes.reduce((sum, node) => sum + cpLen(node.data), 0);
     if (textCp === endCp - startCp) {
       appendRunSegments(segments, nodes, startCp, anchor);
       continue;
@@ -203,7 +205,7 @@ export interface WordPainter {
 }
 
 export function createWordPainter(): WordPainter {
-  if (typeof CSS !== 'undefined' && CSS.highlights != null && typeof Highlight === 'function') {
+  if (hasHighlightApi()) {
     return {
       paint(location) {
         CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(location.range));
@@ -248,11 +250,6 @@ export function scrollToRange(range: Range): void {
       : start.parentElement;
   element?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-
-function cpLength(value: string): number {
-  return Array.from(value).length;
-}
-
 function textNodesIn(root: Element): Text[] {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

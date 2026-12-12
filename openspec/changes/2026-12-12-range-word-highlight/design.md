@@ -50,21 +50,23 @@ differs from its source slice is emitted as per-word anchors, so entity expansio
 cannot shift the words that follow it inside the same run.
 
 Inline code, fenced code blocks and raw inline HTML get anchors from their token
-content, located inside the backticks or the fence, which is length-consistent. `hljs`
-spans nest inside a code anchor without affecting the text-node walk.
-
+content. Code keeps its text verbatim (backslashes and entities are not decoded), so it
+is located in the raw source from a raw cursor and the decoded skeleton is skipped past
+the region; `hljs` spans nest inside a code anchor without affecting the text-node walk.
+A mermaid fence is replaced by the rendered diagram and stays anchor-free.
 ### 3. One index per content generation
 
 `buildWordIndex(container)` walks the anchors in document order and produces sorted
-segments `{ cpStart, cpEnd, node, offsetStart, offsetEnd }` plus a `Map<cpStart,
-segment>`. Lookup for a timestamp range `[s, e)` binary-searches the first segment with
-`cpEnd > s` and the last with `cpStart < e`; the painted `Range` runs from the first
-segment's start to the last segment's end, so a timestamp covering `1 000` or `т. д.`
-paints both rendered words. No overlapping segment means "paint nothing".
+segments `{ cpStart, cpEnd, node, offsetStart, offsetEnd, anchor }`. Lookup for a
+timestamp range `[s, e)` binary-searches the first segment with `cpEnd > s` and the
+last with `cpStart < e`; the painted `Range` runs from the first segment's start to the
+last segment's end, so a timestamp covering `1 000` or `т. д.` paints both rendered
+words. No overlapping segment means "paint nothing".
 
-The index is rebuilt by the effect that inserts the content, with the registry cleared
-first. A word change is then one binary search plus a `Range` and a registry write —
-constant time independent of the document size.
+A separate effect keyed on the rendered HTML string rebuilds the index after every
+content generation, with the registry cleared first (a re-render with identical markup
+does not rebuild it). A word change is then one binary search plus a `Range` and a
+registry write — constant time independent of the document size.
 
 ### 4. Paint through the registry, clear by construction
 
@@ -88,28 +90,32 @@ with the range rect for the visibility test and the range's containing element f
 
 ### 6. Fallback without the CSS Custom Highlight API
 
-Feature detection at module load: when `CSS.highlights` or `Highlight` is missing, the
-renderers emit one anchor per word and the viewer paints by adding `word-highlight` to
-the active word's anchor. The fallback keeps the painted element by reference (not an
-index into a reloaded array) and clears before every reset, so it cannot reproduce the
-stale-mark bug.
+`hasHighlightApi()` checks `CSS.highlights` and `Highlight` on every call, so the
+renderers and the painter cannot disagree: when the API is missing, the renderers emit
+one anchor per word and the viewer paints by adding `word-highlight` to the active
+word's anchor. The fallback keeps the painted element by reference (not an index into a
+reloaded array) and clears before every reset, so it cannot reproduce the stale-mark
+bug.
 
 ## Risks
 
 - **WebKitGTK paint.** Verified by snapshot diff in WebKitGTK 2.54.1 for a paragraph, a
   table cell inside `overflow-x:auto` (scrolled), a word inside hljs spans in
   `<pre><code>` and a range across three text nodes; the registry update costs
-  0.0019-0.0043 ms per word change and does not scale with the document. The Linux
+  0.001-0.005 ms per word change and does not scale with the document (measurement
+  table above). The Linux
   floor the README promises (Ubuntu 24.04+, webkit2gtk 2.44+) ships the API; older
   engines take the fallback.
 - **Styling loss.** Losing the radius and the fade is visible. Accepted for the
   correctness and cost gains; the overlay alternative preserves the look but needs
   hand-written scroll/resize synchronization.
 - **Mapping drift.** A run anchor whose source slice and rendered codepoints differ
-  would shift every following word inside it. The length rule and the per-word escape
-  hatch make that unreachable silently; tests cover entity and escape cases.
-- **Index rebuild cost.** 5.09 ms at 20 000 words and 25.1 ms at 100 000 words, once per
-  content generation, against 126/581 ms to build the document itself.
+  would shift every following word inside it. The length rule, the per-word escape
+  hatch and the raw-source location of code make that unreachable silently; tests cover
+  entity, escape and code cases.
+- **Index rebuild cost.** 24 ms at 20 000 words and 79 ms at 100 000 words, once per
+  content generation, against 14/52 ms to build the document itself — the per-word span
+  layout this replaces took 126/581 ms to build.
 
 ## Alternatives considered
 
@@ -155,3 +161,9 @@ text nodes, and the document itself now costs 52 ms to build instead of the 581 
 per-word span layout took. The range-rect read (the auto-scroll visibility check) is the
 only layout-bound step left: 0.7 ms mean at 100 000 words with a 14.5 ms worst-case
 relayout, under 0.04 ms at article sizes.
+
+A second page (`tmp/bench-real/paint-real.html`) builds the DOM through the shipped
+`plainToWordHtml`, indexes and paints through the shipped painter, and the snapshot diff
+confirms the paint end-to-end in WebKitGTK 2.54.1 for a paragraph word, a table cell
+inside a scrolled `overflow-x:auto` box, a word inside a code run and a word split across
+inline elements (`пе<b>ре</b>ход`).

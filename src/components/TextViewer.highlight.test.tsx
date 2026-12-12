@@ -154,9 +154,33 @@ describe('TextViewer word highlight', () => {
 
     // Resume re-emits playback_started even though the entry did not change.
     await emitStarted();
+    // The handler itself must drop the paint: without this the painted range
+    // from the pause would survive until the next position event replaces it.
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
     await emitPosition(0.6);
 
     expect(paintedRanges().map((range) => range.toString())).toEqual(['два']);
+  });
+
+  it('paints through the class fallback and leaves no stale mark on resume', async () => {
+    const registry = (CSS as unknown as { highlights?: unknown }).highlights;
+    const HighlightCtor = (globalThis as { Highlight?: unknown }).Highlight;
+    delete (CSS as unknown as { highlights?: unknown }).highlights;
+    delete (globalThis as { Highlight?: unknown }).Highlight;
+    try {
+      await renderViewer();
+      await emitStarted();
+      await emitPosition(0.1);
+      expect(host.querySelectorAll('.word-highlight')).toHaveLength(1);
+
+      await emitStarted();
+      expect(host.querySelectorAll('.word-highlight')).toHaveLength(0);
+      await emitPosition(0.6);
+      expect(host.querySelectorAll('.word-highlight')).toHaveLength(1);
+    } finally {
+      (CSS as unknown as { highlights?: unknown }).highlights = registry;
+      (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;
+    }
   });
 
   it('drops the paint when playback stops', async () => {
