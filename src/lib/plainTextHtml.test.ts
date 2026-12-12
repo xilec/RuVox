@@ -1,35 +1,38 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
 import { plainToWordHtml } from './plainTextHtml';
 
+/** Remove the registry so the renderer emits per-word anchors (fallback path). */
+function withoutHighlightApi(): () => void {
+  const registry = (CSS as unknown as { highlights?: unknown }).highlights;
+  delete (CSS as unknown as { highlights?: unknown }).highlights;
+  return () => {
+    (CSS as unknown as { highlights?: unknown }).highlights = registry;
+  };
+}
+
 describe('plainToWordHtml', () => {
+
   it('returns an empty string for empty input', () => {
     expect(plainToWordHtml('')).toBe('');
   });
 
-  it('wraps each word in a data-orig-* span with correct offsets', () => {
+  it('wraps each line in one run anchor with its codepoint range', () => {
     expect(plainToWordHtml('привет мир')).toBe(
-      '<span data-orig-start="0" data-orig-end="6">привет</span>' +
-        ' ' +
-        '<span data-orig-start="7" data-orig-end="10">мир</span>',
+      '<span data-orig-start="0" data-orig-end="10">привет мир</span>',
     );
   });
 
   it('renders markdown-like markup verbatim (headings are not interpreted)', () => {
     expect(plainToWordHtml('# Заголовок')).toBe(
-      '<span data-orig-start="0" data-orig-end="1">#</span>' +
-        ' ' +
-        '<span data-orig-start="2" data-orig-end="11">Заголовок</span>',
+      '<span data-orig-start="0" data-orig-end="11"># Заголовок</span>',
     );
   });
 
-  it('renders bold and code markers verbatim across lines, with correct offsets', () => {
+  it('renders bold and code markers verbatim', () => {
     expect(plainToWordHtml('**жирный** и `код`')).toBe(
-      '<span data-orig-start="0" data-orig-end="10">**жирный**</span>' +
-        ' ' +
-        '<span data-orig-start="11" data-orig-end="12">и</span>' +
-        ' ' +
-        '<span data-orig-start="13" data-orig-end="18">`код`</span>',
+      '<span data-orig-start="0" data-orig-end="18">**жирный** и `код`</span>',
     );
   });
 
@@ -51,9 +54,7 @@ describe('plainToWordHtml', () => {
     expect(plainToWordHtml('раз\nдва три')).toBe(
       '<span data-orig-start="0" data-orig-end="3">раз</span>' +
         '<br>' +
-        '<span data-orig-start="4" data-orig-end="7">два</span>' +
-        ' ' +
-        '<span data-orig-start="8" data-orig-end="11">три</span>',
+        '<span data-orig-start="4" data-orig-end="11">два три</span>',
     );
   });
 
@@ -71,5 +72,18 @@ describe('plainToWordHtml', () => {
         '<br>' +
         '<span data-orig-start="2" data-orig-end="5">мир</span>',
     );
+  });
+
+  it('emits one anchor per word when the highlight API is unavailable', () => {
+    const restore = withoutHighlightApi();
+    try {
+      expect(plainToWordHtml('привет мир')).toBe(
+        '<span data-orig-start="0" data-orig-end="6">привет</span>' +
+          ' ' +
+          '<span data-orig-start="7" data-orig-end="10">мир</span>',
+      );
+    } finally {
+      restore();
+    }
   });
 });

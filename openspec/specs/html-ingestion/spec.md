@@ -6,9 +6,7 @@ Covers the frontend HTML ingestion path (`src/lib/`): detecting HTML on the
 clipboard, sanitizing it with DOMPurify, extracting TTS text with word-level
 offset spans via a single DOM walker shared with rendering, and creating the
 queue entry with `format: "html"` and a stored `html_source`.
-
 ## Requirements
-
 ### Requirement: HTML clipboard detection
 
 When the user pastes into the main window (`Ctrl+V`), the system SHALL read
@@ -76,7 +74,9 @@ walker implementation shared by ingestion and rendering. The walker SHALL:
 - collapse inline whitespace (treating NBSP as a regular space) and trim
   the result;
 - assign every word a codepoint offset range in the extracted text,
-  renderable as `<span data-orig-start data-orig-end>` elements.
+  exposed to the viewer as `data-orig-*` anchors (one anchor per word in
+  HTML mode, because whitespace collapsing makes a rendered node's text
+  length differ from its source slice).
 
 The extracted text SHALL become the entry's `original_text`, so the TTS
 pipeline, char-mapping, and word timestamps all refer to it unchanged.
@@ -108,3 +108,4 @@ blank plain text.
 - GIVEN HTML ingested from the clipboard
 - WHEN the entry is created
 - THEN it is persisted with `format: "html"`, non-empty `html_source`, extracted `original_text`, status `pending`, and background synthesis starts
+

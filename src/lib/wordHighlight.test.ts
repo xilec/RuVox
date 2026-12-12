@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WordTimestamp } from './tauri';
 import {
-  applyHighlight,
-  clearHighlight,
+  buildWordIndex,
+  createWordPainter,
   debugAssertSortedTimestamps,
   findActiveTimestamp,
+  findWordRange,
+  scrollToRange,
+  HIGHLIGHT_NAME,
 } from './wordHighlight';
 
 const HIGHLIGHT_CLASS = 'word-highlight';
@@ -147,170 +150,256 @@ describe('debugAssertSortedTimestamps', () => {
   });
 });
 
-describe('DOM helpers (applyHighlight / clearHighlight)', () => {
+describe('buildWordIndex / findWordRange', () => {
   let container: HTMLElement;
 
   beforeEach(() => {
     document.body.innerHTML = '';
     container = document.createElement('div');
     document.body.appendChild(container);
-    HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
-  function addSpan(start: number, end: number, text = 'w'): HTMLElement {
+  function addAnchor(start: number, end: number, html: string): HTMLElement {
     const span = document.createElement('span');
     span.dataset.origStart = String(start);
     span.dataset.origEnd = String(end);
-    span.textContent = text;
+    span.innerHTML = html;
     container.appendChild(span);
     return span;
   }
 
-  it('adds the highlight class to the span matching the active timestamp', () => {
-    const span0 = addSpan(0, 3, 'foo');
-    const span1 = addSpan(4, 7, 'bar');
-    const timestamps = [ts(0, 1, 0, 3), ts(1, 2, 4, 7)];
-
-    applyHighlight(container, timestamps, 1, -1);
-
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-    expect(span1.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
+  it('splits a length-consistent run anchor into words with codepoint offsets', () => {
+    addAnchor(0, 10, 'привет мир');
+    const index = buildWordIndex(container);
+    expect(index.map((segment) => [segment.cpStart, segment.cpEnd])).toEqual([
+      [0, 6],
+      [7, 10],
+    ]);
   });
 
-  it('removes the highlight from the previous span when moving to a new one', () => {
-    const span0 = addSpan(0, 3, 'foo');
-    const span1 = addSpan(4, 7, 'bar');
-    const timestamps = [ts(0, 1, 0, 3), ts(1, 2, 4, 7)];
-
-    applyHighlight(container, timestamps, 0, -1);
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
-
-    applyHighlight(container, timestamps, 1, 0);
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-    expect(span1.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
+  it('treats a length-mismatched anchor as one word with its own range', () => {
+    // Entity-expanded anchor: five source codepoints of markup, one character.
+    addAnchor(7, 12, '&amp;');
+    const index = buildWordIndex(container);
+    expect(index).toHaveLength(1);
+    expect([index[0].cpStart, index[0].cpEnd]).toEqual([7, 12]);
   });
 
-  it('only removes the previous highlight when idx is -1', () => {
-    const span0 = addSpan(0, 3, 'foo');
-    const timestamps = [ts(0, 1, 0, 3)];
-
-    applyHighlight(container, timestamps, 0, -1);
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
-
-    applyHighlight(container, timestamps, -1, 0);
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
+  it('builds one range covering several rendered words', () => {
+    addAnchor(5, 10, '1 000');
+    const index = buildWordIndex(container);
+    expect(findWordRange(index, 5, 10)?.range.toString()).toBe('1 000');
   });
 
-  it('does not throw and adds nothing when idx is out of range', () => {
-    const span0 = addSpan(0, 3, 'foo');
-    const timestamps = [ts(0, 1, 0, 3)];
-
-    expect(() => applyHighlight(container, timestamps, 5, -1)).not.toThrow();
-    expect(() => applyHighlight(container, timestamps, -2, -1)).not.toThrow();
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
+  it('returns null past the last word and for an empty range', () => {
+    addAnchor(0, 5, 'привет');
+    const index = buildWordIndex(container);
+    expect(findWordRange(index, 5, 8)).toBeNull();
+    expect(findWordRange(index, 2, 2)).toBeNull();
   });
 
-  it('does not throw when prevIdx is out of range', () => {
-    const span0 = addSpan(0, 3, 'foo');
-    const timestamps = [ts(0, 1, 0, 3)];
-
-    expect(() => applyHighlight(container, timestamps, 0, 99)).not.toThrow();
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
+  it('keeps a word split across inline elements as one segment', () => {
+    const anchor = addAnchor(0, 6, '');
+    anchor.innerHTML = 'пе<b>ре</b>ход';
+    const index = buildWordIndex(container);
+    expect(index).toHaveLength(1);
+    expect(findWordRange(index, 0, 6)?.range.toString()).toBe('переход');
   });
 
-  it('falls back to an exact match over a larger containing span', () => {
-    // Whole-line span [0, 20) plus an exact word span [5, 9).
-    addSpan(0, 20, 'whole line');
-    const exact = addSpan(5, 9, 'word');
-    const timestamps = [ts(0, 1, 5, 9)];
-
-    applyHighlight(container, timestamps, 0, -1);
-
-    expect(exact.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
-  });
-
-  it('falls back to the smallest containing span when no exact match exists', () => {
-    const big = addSpan(0, 20, 'paragraph');
-    const medium = addSpan(3, 12, 'sentence');
-    const timestamps = [ts(0, 1, 5, 9)]; // no span exactly [5, 9)
-
-    applyHighlight(container, timestamps, 0, -1);
-
-    expect(medium.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
-    expect(big.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-  });
-
-  it('breaks ties between equally-sized containing spans by DOM order (first wins)', () => {
-    const first = addSpan(0, 10, 'a');
-    const second = addSpan(0, 10, 'b');
-    const timestamps = [ts(0, 1, 2, 4)];
-
-    applyHighlight(container, timestamps, 0, -1);
-
-    expect(first.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
-    expect(second.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-  });
-
-  it('does nothing when no span matches the requested range', () => {
-    const span0 = addSpan(0, 3, 'foo');
-    const timestamps = [ts(0, 1, 50, 60)];
-
-    expect(() => applyHighlight(container, timestamps, 0, -1)).not.toThrow();
-    expect(span0.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-  });
-
-  it('scrolls the newly highlighted span into view when it is outside the viewport', () => {
-    const span = addSpan(0, 3, 'foo');
-    span.getBoundingClientRect = () =>
-      ({ top: -100, bottom: -50 }) as DOMRect;
-    const timestamps = [ts(0, 1, 0, 3)];
-
-    applyHighlight(container, timestamps, 0, -1);
-
-    expect(span.scrollIntoView).toHaveBeenCalledWith({
-      block: 'nearest',
-      behavior: 'smooth',
-    });
-  });
-
-  it('does not scroll when the newly highlighted span is already in the viewport', () => {
-    const span = addSpan(0, 3, 'foo');
-    span.getBoundingClientRect = () => ({ top: 0, bottom: 10 }) as DOMRect;
-    const timestamps = [ts(0, 1, 0, 3)];
-
-    applyHighlight(container, timestamps, 0, -1);
-
-    expect(span.scrollIntoView).not.toHaveBeenCalled();
+  it('skips anchors without a finite or ascending range', () => {
+    addAnchor(Number.NaN, 3, 'x');
+    addAnchor(5, 5, 'y');
+    expect(buildWordIndex(container)).toHaveLength(0);
   });
 });
 
-describe('clearHighlight', () => {
+describe('createWordPainter', () => {
+  function makeLocation(html: string, start: number, end: number) {
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    const index = buildWordIndex(container);
+    const location = findWordRange(index, start, end);
+    if (!location) throw new Error('location not found');
+    return location;
+  }
+
   beforeEach(() => {
     document.body.innerHTML = '';
   });
 
-  it('removes the highlight class from every highlighted span', () => {
-    const container = document.createElement('div');
-    const a = document.createElement('span');
-    a.className = HIGHLIGHT_CLASS;
-    const b = document.createElement('span');
-    b.className = HIGHLIGHT_CLASS;
-    const c = document.createElement('span');
-    container.append(a, b, c);
-
-    clearHighlight(container);
-
-    expect(a.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-    expect(b.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
-    expect(c.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
+  it('paints through the highlight registry and clears it', () => {
+    const location = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const painter = createWordPainter();
+    painter.paint(location);
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(true);
+    painter.clear();
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
   });
 
-  it('is a no-op when nothing is highlighted', () => {
+  it('moves one registered range between words instead of replacing the entry', () => {
+    const location1 = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const location2 = makeLocation(
+      '<span data-orig-start="0" data-orig-end="4">миру</span>',
+      0,
+      4,
+    );
+    const painter = createWordPainter();
+    painter.paint(location1);
+    const entry = CSS.highlights.get(HIGHLIGHT_NAME) as unknown as { ranges: Range[] };
+    expect(entry.ranges[0].toString()).toBe('привет');
+    painter.paint(location2);
+    // WebKit only repaints a highlight through the live range inside it; a
+    // fresh registry entry per word leaves the previous word painted.
+    expect(CSS.highlights.get(HIGHLIGHT_NAME)).toBe(entry);
+    expect(entry.ranges[0].toString()).toBe('миру');
+  });
+
+  it('restores the registry entry when it is removed under the painter', () => {
+    const location = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const painter = createWordPainter();
+    painter.paint(location);
+    const entry = CSS.highlights.get(HIGHLIGHT_NAME);
+    CSS.highlights.delete(HIGHLIGHT_NAME);
+    painter.paint(location);
+    expect(CSS.highlights.get(HIGHLIGHT_NAME)).toBe(entry);
+  });
+
+  it('collapses the painted range before dropping the registry entry', () => {
+    const location = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const painter = createWordPainter();
+    painter.paint(location);
+    const entry = CSS.highlights.get(HIGHLIGHT_NAME) as unknown as { ranges: Range[] };
+
+    // The order is load-bearing: delete() alone leaves the painted pixels
+    // behind (webkit #305649), so the collapse must repaint first.
+    const calls: string[] = [];
+    const registry = CSS.highlights as Map<string, Highlight>;
+    const originalDelete = registry.delete;
+    const originalCollapse = Range.prototype.collapse;
+    registry.delete = function (key: string) {
+      calls.push(`delete:${key}`);
+      return originalDelete.call(registry, key);
+    };
+    Range.prototype.collapse = function (
+      this: Range,
+      ...args: Parameters<Range['collapse']>
+    ) {
+      calls.push('collapse');
+      return originalCollapse.apply(this, args);
+    };
+    try {
+      painter.clear();
+    } finally {
+      registry.delete = originalDelete;
+      Range.prototype.collapse = originalCollapse;
+    }
+
+    expect(calls).toEqual(['collapse', `delete:${HIGHLIGHT_NAME}`]);
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
+    expect(entry.ranges[0].collapsed).toBe(true);
+  });
+
+  it('clears without a previous paint', () => {
+    const painter = createWordPainter();
+    expect(() => painter.clear()).not.toThrow();
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
+  });
+
+  it('falls back to the anchor class without the API and leaves no stale mark', () => {
+    const location1 = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const location2 = makeLocation(
+      '<span data-orig-start="0" data-orig-end="4">миру</span>',
+      0,
+      4,
+    );
+    const registry = (CSS as unknown as { highlights?: unknown }).highlights;
+    const HighlightCtor = (globalThis as { Highlight?: unknown }).Highlight;
+    delete (CSS as unknown as { highlights?: unknown }).highlights;
+    delete (globalThis as { Highlight?: unknown }).Highlight;
+    try {
+      const painter = createWordPainter();
+      painter.paint(location1);
+      expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(1);
+      painter.paint(location2);
+      expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(1);
+      painter.clear();
+      expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(0);
+    } finally {
+      (CSS as unknown as { highlights?: unknown }).highlights = registry;
+      (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;
+    }
+  });
+});
+
+describe('scrollToRange', () => {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  const originalScroll = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+    Element.prototype.scrollIntoView = originalScroll;
+  });
+
+  function wordRange(): Range {
     const container = document.createElement('div');
     const span = document.createElement('span');
+    span.dataset.origStart = '0';
+    span.dataset.origEnd = '5';
+    span.textContent = 'привет';
     container.appendChild(span);
+    document.body.appendChild(container);
+    const index = buildWordIndex(container);
+    const location = findWordRange(index, 0, 5);
+    if (!location) throw new Error('location not found');
+    return location.range;
+  }
 
-    expect(() => clearHighlight(container)).not.toThrow();
-    expect(span.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
+  it('scrolls the containing element when the range is outside the viewport', () => {
+    const range = wordRange();
+    Range.prototype.getBoundingClientRect = () =>
+      ({ top: 5000, bottom: 5020, width: 60, height: 20 }) as DOMRect;
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+
+    scrollToRange(range);
+
+    expect(spy).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('keeps a range that is already visible from moving', () => {
+    const range = wordRange();
+    Range.prototype.getBoundingClientRect = () =>
+      ({ top: 10, bottom: 30, width: 60, height: 20 }) as DOMRect;
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+
+    scrollToRange(range);
+
+    expect(spy).not.toHaveBeenCalled();
   });
 });
