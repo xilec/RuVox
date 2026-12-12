@@ -2971,16 +2971,32 @@ digit test MUST run on the source text, because the number phases have already
 spoken the digits by the time the leftover-symbol phase runs.
 
 A structural character that survived every phase SHALL be dropped as a word
-boundary — `_`, `[`, `]`, `{`, `}` and `$` behave like the unpaired `_` already
-described: a space takes its place when it sat between two non-whitespace
-neighbours, and no space is added when a boundary already exists. `%` and `\`
-MUST NOT be dropped: a native profile reads a percentage and a Windows path
-with them.
+boundary — `_`, `[`, `]`, `{`, `}`, `$` and `\` behave like the unpaired `_`
+already described: a space takes its place when it sat between two
+non-whitespace neighbours, and no space is added when a boundary already
+exists. `%` MUST NOT be dropped: a native profile reads a percentage with it. A
+backslash is a leftover only outside a drive-prefixed path: the path phase
+consumes that token whole and reads it with «бэкслэш» separators, so the two
+rules cannot fight.
+
+An HTML entity SHALL be decoded before the content phases, because it encodes
+one character and the entity itself is not speech. The decoder runs as a
+tracked replacement, and the tracker refuses to rewrite a replaced region, so
+the character a numeric entity encodes SHALL be mapped to speech inside the
+decoder: `&amp;` reads «амперсанд», `&lt;` and `&gt;` «меньше» and «больше»,
+`&nbsp;` a space, `&mdash;` the dash the dash phase would have produced, an
+ASCII letter its letter name, a digit its digit word, a quote-like entity the
+quote mark, and anything else a space. An unknown entity SHALL be dropped
+whole. A literal `&` that survived every phase SHALL read «амперсанд» from the
+shared table, so an encoded and a literal ampersand read the same. A symbol
+inside an inline-code span SHALL read from that table as well, because the
+code-word chain passes an unrecognized symbol through unchanged: `` `&` ``
+reads «амперсанд» and `` `|` `` reads «пайп».
 
 Invariant: the text handed to an alphabet-gated engine SHALL NOT contain `#`,
-`[`, `]`, `{`, `}` or `$` outside a native code-block span, so a Markdown
-construct the passes do not recognize still cannot block the preview with the
-"Символ вне алфавита движка" card.
+`[`, `]`, `{`, `}`, `$`, `&` or `\` outside a native code-block span, so a
+Markdown construct the passes do not recognize still cannot block the preview
+with the "Символ вне алфавита движка" card.
 
 #### Scenario: Issue reference reads as a number
 
@@ -3003,7 +3019,45 @@ construct the passes do not recognize still cannot block the preview with the
 
 #### Scenario: Percentage and path keep their character
 
-- GIVEN the input "рост 50% и путь C:\\tmp"
+- GIVEN the input "рост 50% и C:\\tmp\\file.txt"
 - WHEN the pipeline processes it with a native profile
-- THEN the output keeps `%` and `\`
+- THEN the output keeps `%`, and the drive-prefixed path is read whole instead
+  of leaving backslashes
+
+#### Scenario: Encoded ampersand reads like a literal one
+
+- GIVEN the inputs "A &amp; B" and "A & B"
+- WHEN the pipeline processes them with the GigaEdge profile
+- THEN both read "эй амперсанд би" and neither contains `&`
+
+#### Scenario: Numeric entity decodes to speech
+
+- GIVEN the inputs "дефис&#8212;тут", "цифра &#49;" and "&#x41;"
+- WHEN the pipeline processes them
+- THEN they read "дефис-тут", "цифра один" and "эй"
+
+#### Scenario: Unknown entity is dropped
+
+- GIVEN the input "&foo; текст"
+- WHEN the pipeline processes it with the GigaEdge profile
+- THEN the output reads "текст" and contains neither `&` nor the entity name
+
+#### Scenario: Stray backslash is a word boundary
+
+- GIVEN the input "слэш \q и конец"
+- WHEN the pipeline processes it with the GigaEdge profile
+- THEN the output reads "слэш кью и конец" and contains no backslash
+
+#### Scenario: Drive-prefixed path is read whole
+
+- GIVEN the input "путь C:\\tmp\\app.yml"
+- WHEN the pipeline processes it with the GigaEdge profile
+- THEN the output reads "путь си двоеточие бэкслэш темп бэкслэш апп точка имл"
+
+#### Scenario: Symbol inside inline code is named
+
+- GIVEN the inputs "символ `&` в коде" and "запусти `ls | grep`"
+- WHEN the pipeline processes them with the GigaEdge profile
+- THEN they read "символ амперсанд в коде" and "запусти лс пайп греп", and
+  neither contains a bare symbol
 
