@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import type Token from 'markdown-it/lib/token.mjs';
 import hljs from 'highlight.js';
 import { cpLen, escapeHtml, origAnchor } from './wordSpans';
 import { hasHighlightApi } from './highlightSupport';
@@ -34,10 +35,10 @@ const md = new MarkdownIt({
  * one trailing entry for the end offset. `astral` records the source positions
  * of astral codepoints so a UTF-16 index can be converted to a codepoint offset.
  *
- * Code spans and fenced blocks are *not* searched in the skeleton: markdown
- * keeps their text verbatim, so those are located in the raw source from
- * `rawCursor`, and the skeleton cursor is skipped past the code region so a
- * later text token cannot match inside it.
+ * Inline text and code are located differently: text through the decoded
+ * skeleton, code through the raw source (markdown keeps code verbatim) and,
+ * for fences, from the block's line range so an identical string in a link
+ * destination or an indented block cannot capture the anchor.
  */
 interface SourceSkeleton {
   text: string;
@@ -47,6 +48,12 @@ interface SourceSkeleton {
   cursor: number;
   /** Source index to continue searching code spans and fences from. */
   rawCursor: number;
+}
+
+interface SkeletonEnv {
+  skeleton: SourceSkeleton;
+  source: string;
+  lineStarts: number[];
 }
 
 const ENTITY = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y;
@@ -112,6 +119,15 @@ function buildSkeleton(source: string): SourceSkeleton {
   return { text: parts.join(''), map, astral, cursor: 0, rawCursor: 0 };
 }
 
+/** UTF-16 index of every source line start. */
+function buildLineStarts(source: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < source.length; i += 1) {
+    if (source[i] === '\n') starts.push(i + 1);
+  }
+  return starts;
+}
+
 /** Codepoint offset of a source UTF-16 index. */
 function cpOffset(skeleton: SourceSkeleton, utf16: number): number {
   let lo = 0;
@@ -122,6 +138,24 @@ function cpOffset(skeleton: SourceSkeleton, utf16: number): number {
     else hi = mid;
   }
   return utf16 - lo;
+}
+
+/** First skeleton index whose source position is at or past `rawIndex`. */
+function skeletonIndexAt(skeleton: SourceSkeleton, rawIndex: number): number {
+  let lo = 0;
+  let hi = skeleton.map.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (skeleton.map[mid] < rawIndex) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Move both cursors past a source region that produced no anchors. */
+function skipRegion(skeleton: SourceSkeleton, rawEnd: number): void {
+  skeleton.rawCursor = Math.max(skeleton.rawCursor, rawEnd);
+  skeleton.cursor = Math.max(skeleton.cursor, skeletonIndexAt(skeleton, rawEnd));
 }
 
 interface LocatedRun {
@@ -138,7 +172,7 @@ function locateText(skeleton: SourceSkeleton, content: string): LocatedRun | nul
   if (index < 0) return null;
   const contentEnd = index + content.length;
   skeleton.cursor = contentEnd;
-  skeleton.rawCursor = skeleton.map[contentEnd];
+  skeleton.rawCursor = Math.max(skeleton.rawCursor, skeleton.map[contentEnd]);
   return {
     startCp: cpOffset(skeleton, skeleton.map[index]),
     endCp: cpOffset(skeleton, skeleton.map[contentEnd]),
@@ -147,34 +181,78 @@ function locateText(skeleton: SourceSkeleton, content: string): LocatedRun | nul
 }
 
 /**
- * Locate verbatim code text in the raw source from the raw cursor. Markdown
- * keeps code content byte-for-byte, while the skeleton decodes entities and
- * removes escapes, so searching the skeleton would miss code like `a\*b` or
- * `&amp;`. Advancing the skeleton cursor past the region keeps later inline
- * text from matching inside the code block.
+ * Locate an inline code span by its backtick run: the candidate must be
+ * delimited by the token's own markup, which rejects an identical string in a
+ * link destination or a reference definition. markdown-it strips one leading
+ * and one trailing space from code content, so that padded form is accepted
+ * too.
  */
-function locateCode(
+function locateInlineCode(
   source: string,
   skeleton: SourceSkeleton,
   content: string,
+  markup: string,
 ): { startCp: number; endCp: number } | null {
   if (content.length === 0) return null;
-  const start = source.indexOf(content, skeleton.rawCursor);
-  if (start < 0) return null;
-  const end = start + content.length;
-  skeleton.rawCursor = end;
-  let lo = 0;
-  let hi = skeleton.map.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (skeleton.map[mid] < end) lo = mid + 1;
-    else hi = mid;
+  const markupLength = markup.length;
+  let from = skeleton.rawCursor;
+  while (from <= source.length) {
+    const open = source.indexOf(markup, from);
+    if (open < 0) return null;
+    const body = open + markupLength;
+    let hit = -1;
+    if (source.startsWith(content, body) && source.startsWith(markup, body + content.length)) {
+      hit = body;
+    } else if (
+      source[body] === ' ' &&
+      source.startsWith(content, body + 1) &&
+      source[body + 1 + content.length] === ' ' &&
+      source.startsWith(markup, body + 2 + content.length)
+    ) {
+      hit = body + 1;
+    }
+    if (hit >= 0) {
+      const end = hit + content.length;
+      skipRegion(skeleton, end + markupLength);
+      return { startCp: cpOffset(skeleton, hit), endCp: cpOffset(skeleton, end) };
+    }
+    from = open + 1;
   }
-  skeleton.cursor = lo;
-  return {
-    startCp: cpOffset(skeleton, start),
-    endCp: cpOffset(skeleton, end),
-  };
+  return null;
+}
+
+/**
+ * Locate a fenced block body from the block's line range: the body starts on
+ * the line after the opening fence and ends where the closing fence line
+ * starts, so an identical string elsewhere (an indented block, a mermaid body,
+ * a link destination) cannot capture the anchor.
+ */
+function locateFenceBody(
+  source: string,
+  skeleton: SourceSkeleton,
+  token: Token,
+  lineStarts: number[],
+  content: string,
+): { startCp: number; endCp: number } | null {
+  const lineRange = token.map;
+  if (!lineRange) return null;
+  const bodyStart = lineStarts[lineRange[0] + 1];
+  const bodyEnd = lineStarts[lineRange[1] - 1] ?? source.length;
+  if (bodyStart === undefined || bodyStart > bodyEnd) return null;
+  let hit = -1;
+  if (
+    bodyStart + content.length <= bodyEnd &&
+    source.startsWith(content, bodyStart)
+  ) {
+    hit = bodyStart;
+  } else {
+    const found = source.indexOf(content, bodyStart);
+    if (found >= 0 && found + content.length <= bodyEnd) hit = found;
+  }
+  if (hit < 0) return null;
+  const end = hit + content.length;
+  skipRegion(skeleton, source.length >= bodyEnd ? bodyEnd : source.length);
+  return { startCp: cpOffset(skeleton, hit), endCp: cpOffset(skeleton, end) };
 }
 
 /**
@@ -214,7 +292,36 @@ function renderAnchoredRun(
   return out;
 }
 
+/**
+ * Per-word anchors over verbatim code text, for the class fallback (the
+ * painter needs one element per word). Source codepoints map one to one, so
+ * each word's range comes straight from its offset in the code text.
+ */
+function renderCodeWords(
+  content: string,
+  startUtf16: number,
+  skeleton: SourceSkeleton,
+): string {
+  let out = '';
+  let i = 0;
+  while (i < content.length) {
+    const spaceStart = i;
+    while (i < content.length && /\s/.test(content[i])) i += 1;
+    if (i > spaceStart) out += escapeHtml(content.slice(spaceStart, i));
+    if (i >= content.length) break;
+
+    const wordStart = i;
+    while (i < content.length && !/\s/.test(content[i])) i += 1;
+    const word = content.slice(wordStart, i);
+    const startCp = cpOffset(skeleton, startUtf16 + wordStart);
+    const endCp = cpOffset(skeleton, startUtf16 + i);
+    out += origAnchor(escapeHtml(word), startCp, endCp);
+  }
+  return out;
+}
+
 const defaultTextRule = md.renderer.rules.text;
+const defaultCodeBlockRule = md.renderer.rules.code_block;
 
 // Locate every inline text token in the decoded skeleton instead of searching
 // the raw source: a token containing an entity or an escape used to miss the
@@ -238,17 +345,37 @@ md.renderer.rules.text = (tokens, idx, options, env, self) => {
 
 // Inline code is narrated (as English words) but never produced anchors, so it
 // could not be highlighted. Its content is verbatim source text, so it is
-// located in the raw source, not in the decoded skeleton.
+// located through the backticks in the raw source, not in the decoded skeleton.
 md.renderer.rules.code_inline = (tokens, idx, _options, env) => {
-  const content = tokens[idx].content;
+  const token = tokens[idx];
+  const content = token.content;
   const { skeleton, source } = env as SkeletonEnv;
   if (skeleton) {
-    const located = locateCode(source, skeleton, content);
+    const located = locateInlineCode(source, skeleton, content, token.markup);
     if (located) {
-      return `<code>${origAnchor(escapeHtml(content), located.startCp, located.endCp)}</code>`;
+      if (hasHighlightApi()) {
+        return `<code>${origAnchor(escapeHtml(content), located.startCp, located.endCp)}</code>`;
+      }
+      return `<code>${renderCodeWords(content, located.startCp, skeleton)}</code>`;
     }
   }
   return `<code>${escapeHtml(content)}</code>`;
+};
+
+// Indented code blocks are rendered verbatim without anchors (markdown strips
+// the four-space indent, so the body has no exact source slice); the rule
+// exists to move the cursors past the block so a later token cannot match
+// inside it.
+md.renderer.rules.code_block = (tokens, idx, options, env, self) => {
+  const token = tokens[idx];
+  const { skeleton, source, lineStarts } = env as SkeletonEnv;
+  if (skeleton && token.map) {
+    const rawEnd = lineStarts[token.map[1]] ?? source.length;
+    skipRegion(skeleton, rawEnd);
+  }
+  return defaultCodeBlockRule
+    ? defaultCodeBlockRule(tokens, idx, options, env, self)
+    : `<pre><code>${escapeHtml(token.content)}</code></pre>\n`;
 };
 
 // Override fence renderer to emit plain <div class="mermaid"> for mermaid blocks.
@@ -256,29 +383,31 @@ md.renderer.rules.code_inline = (tokens, idx, _options, env) => {
 md.renderer.rules.fence = (tokens, idx, _options, env) => {
   const token = tokens[idx];
   const info = token.info.trim();
+  const { skeleton, source, lineStarts } = env as SkeletonEnv;
+
+  const body = skeleton
+    ? locateFenceBody(source, skeleton, token, lineStarts, token.content)
+    : null;
+
   if (info === 'mermaid') {
+    // The diagram replaces the code text, so the body carries no anchors; the
+    // locator still advanced both cursors past it.
     return `<div class="mermaid">${escapeMermaidCode(token.content)}</div>\n`;
   }
-  // The highlight callback returns '' for unknown / missing languages,
-  // so a ?? fallback never fires (empty string is not nullish). Use a
-  // truthiness check and escape the raw content explicitly when no
-  // highlighter result is available.
+
   const highlightResult = md.options.highlight?.(token.content, info, '');
   const highlighted = highlightResult ? highlightResult : escapeHtml(token.content);
   const langClass = info ? ` class="language-${escapeHtml(info)}"` : '';
-  const { skeleton, source } = env as SkeletonEnv;
-  let body = highlighted;
-  if (skeleton) {
-    const located = locateCode(source, skeleton, token.content);
-    if (located) {
-      const anchorable =
-        located.endCp - located.startCp === cpLen(token.content);
-      if (anchorable) {
-        body = origAnchor(highlighted, located.startCp, located.endCp);
-      }
-    }
+  if (!body || !skeleton) {
+    return `<pre><code${langClass}>${highlighted}</code></pre>\n`;
   }
-  return `<pre><code${langClass}>${body}</code></pre>\n`;
+  if (hasHighlightApi()) {
+    return `<pre><code${langClass}>${origAnchor(highlighted, body.startCp, body.endCp)}</code></pre>\n`;
+  }
+  // Fallback: one anchor per word. Splitting the highlighter's HTML is not
+  // possible, so the class path renders the code unhighlighted — the spoken
+  // word stays paintable, which is the point of the fallback.
+  return `<pre><code${langClass}>${renderCodeWords(token.content, body.startCp, skeleton)}</code></pre>\n`;
 };
 
 // Wrap tables in a horizontal scroll box: `overflow-x` on the <table> element
@@ -291,23 +420,22 @@ md.renderer.rules.fence = (tokens, idx, _options, env) => {
 md.renderer.rules.table_open = () => '<div data-scroll-x tabindex="0">\n<table>\n';
 md.renderer.rules.table_close = () => '</table>\n</div>\n';
 
-interface SkeletonEnv {
-  skeleton: SourceSkeleton;
-  source: string;
-}
-
 /**
  * Render markdown source to HTML with data-orig-start/data-orig-end anchors on
  * inline text, inline code and fenced code blocks, so word highlighting can map
  * a timestamp's codepoint range onto the rendered DOM.
  *
- * Tokens are located through a decoded skeleton of the source (text) or the raw
- * source (code) and a cursor shared across the render, so repeated identical
- * fragments map to distinct, non-overlapping source positions. The skeleton
- * travels in markdown-it's `env`, which keeps the renderer rules stateless and
- * the render re-entrant.
+ * Tokens are located through a decoded skeleton (inline text) or the raw source
+ * (code) and cursors shared across the render, so repeated identical fragments
+ * map to distinct, non-overlapping source positions. The skeleton travels in
+ * markdown-it's `env`, which keeps the renderer rules stateless and the render
+ * re-entrant.
  */
 export function renderMarkdown(source: string): string {
-  const env: SkeletonEnv = { skeleton: buildSkeleton(source), source };
+  const env: SkeletonEnv = {
+    skeleton: buildSkeleton(source),
+    source,
+    lineStarts: buildLineStarts(source),
+  };
   return md.render(source, env);
 }

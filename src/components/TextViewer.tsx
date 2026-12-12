@@ -458,7 +458,6 @@ export function TextViewer({
         unlistenFinished = fn;
       });
 
-
     return () => {
       unlistenStarted?.();
       unlistenPosition?.();

@@ -71,6 +71,49 @@ describe('renderMarkdown data-orig-* offsets', () => {
     expect(html).toContain('data-orig-start="4" data-orig-end="14"');
     expect(html).toContain('<span data-orig-start="19" data-orig-end="22">мир</span>');
   });
+  it('does not anchor code inside a link destination', () => {
+    // The destination is not rendered as text, so a raw substring search would
+    // take "foo" there instead of the code span that follows it.
+    expect(renderMarkdown('[x](foo)`foo`')).toContain(
+      '<code><span data-orig-start="9" data-orig-end="12">foo</span></code>',
+    );
+  });
+
+  it('does not anchor code inside a reference definition', () => {
+    expect(renderMarkdown('[ref]: foo\n\n`foo`')).toContain(
+      '<code><span data-orig-start="13" data-orig-end="16">foo</span></code>',
+    );
+  });
+
+  it('locates a fence from its own line range, not from an earlier indented block', () => {
+    const html = renderMarkdown('    x = 1\n\n```\nx = 1\n```');
+    expect(html).toContain('data-orig-start="15" data-orig-end="21"');
+  });
+
+  it('skips a mermaid body when locating the next identical fence', () => {
+    const html = renderMarkdown('```mermaid\ngraph TD\n```\n\n```\ngraph TD\n```');
+    expect(html).toContain('data-orig-start="29" data-orig-end="38"');
+  });
+});
+
+describe('renderMarkdown without the CSS Custom Highlight API', () => {
+  it('emits one anchor per word inside code', () => {
+    const registry = (CSS as unknown as { highlights?: unknown }).highlights;
+    const HighlightCtor = (globalThis as { Highlight?: unknown }).Highlight;
+    delete (CSS as unknown as { highlights?: unknown }).highlights;
+    delete (globalThis as { Highlight?: unknown }).Highlight;
+    try {
+      expect(renderMarkdown('код `getUserData()` конец')).toContain(
+        '<code><span data-orig-start="5" data-orig-end="18">getUserData()</span></code>',
+      );
+      const fenced = renderMarkdown('```\nдва слова\n```');
+      expect(fenced).toContain('data-orig-start="4" data-orig-end="7"');
+      expect(fenced).toContain('data-orig-start="8" data-orig-end="13"');
+    } finally {
+      (CSS as unknown as { highlights?: unknown }).highlights = registry;
+      (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;
+    }
+  });
 });
 
 describe('renderMarkdown table scrolling', () => {

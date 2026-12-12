@@ -30,9 +30,11 @@ snapshot diff in that engine.
 - Keep exact codepoint offsets. `data-orig-*` stays the mapping contract but moves
   from per-word spans to anchors over the runs the renderers already locate (a plain
   line, a markdown text token, an HTML text node). A decoded source skeleton lets the
-  markdown renderer locate tokens containing entities or escapes, and inline code,
-  code blocks and raw inline HTML get anchors, so no narrated word is left without
-  one.
+  markdown renderer locate tokens containing entities or escapes, inline code and
+  fenced code blocks get anchors from the raw source (found by their own delimiters),
+  and raw inline HTML is located as text — so the narrated words in them are painted
+  instead of silently skipped. Mermaid diagram bodies and indented code blocks stay
+  anchor-free: the rendered text has no exact source slice to paint.
 - Build the word index once per content generation; a word change becomes a binary
   search over sorted segments plus a `Range`, so the position path never runs
   `querySelectorAll` and its cost does not grow with the document.

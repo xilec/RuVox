@@ -49,11 +49,14 @@ located in the skeleton and their offsets translated back. A token whose decoded
 differs from its source slice is emitted as per-word anchors, so entity expansion
 cannot shift the words that follow it inside the same run.
 
-Inline code, fenced code blocks and raw inline HTML get anchors from their token
-content. Code keeps its text verbatim (backslashes and entities are not decoded), so it
-is located in the raw source from a raw cursor and the decoded skeleton is skipped past
-the region; `hljs` spans nest inside a code anchor without affecting the text-node walk.
-A mermaid fence is replaced by the rendered diagram and stays anchor-free.
+Inline text is located through the decoded skeleton; inline code and fenced code blocks
+through the raw source, because code keeps its text verbatim (backslashes and entities
+are not decoded). An inline span is found by its own backtick run, and a fence body from
+the block's line range, so an identical string in a link destination, a reference
+definition or an indented block cannot capture the anchor. `hljs` spans nest inside a
+code anchor without affecting the text-node walk. A mermaid fence is replaced by the
+rendered diagram and indented code blocks strip their indent, so both stay anchor-free
+rather than pointing at a slice that does not match the rendered text.
 ### 3. One index per content generation
 
 `buildWordIndex(container)` walks the anchors in document order and produces sorted
@@ -95,7 +98,9 @@ renderers and the painter cannot disagree: when the API is missing, the renderer
 one anchor per word and the viewer paints by adding `word-highlight` to the active
 word's anchor. The fallback keeps the painted element by reference (not an index into a
 reloaded array) and clears before every reset, so it cannot reproduce the stale-mark
-bug.
+bug. Code blocks render without the highlighter's markup in this mode: splitting its
+HTML into word spans is not possible, and the spoken word staying paintable matters more
+than code colours on an engine that predates the API.
 
 ## Risks
 
