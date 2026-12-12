@@ -35,7 +35,9 @@ with a «Показать файл» button. The button calls the opener plugin'
 selected. The notification is persistent (`autoClose: false`), because the
 reporter leaves the app for the browser and the hint must still be there on
 return; a second click updates the same notification instead of stacking one
-per attempt.
+per attempt. The hint is shown before the form opens, and a failed inline open
+falls through to this branch, so a URL the browser or the OS refuses never
+leaves the reporter with an error and no source.
 
 **Inline code helper.** The body already embeds the source snippet and now the
 file path; both go through a small helper that picks a backtick delimiter that

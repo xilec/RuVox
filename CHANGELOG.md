@@ -11,6 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   (reading scale, theme, speed) patch the stored config under one lock, so a
   restart keeps every applied setting instead of the last writer's snapshot
   (#365).
+- **The unreadable-character report carries the source text.** «Сообщить об
+  ошибке» now inlines the previewed text into the prefilled issue body when the
+  form URL fits; a longer text is saved to `bug-reports/`, the body names the
+  path for a manual attach, and a «Показать файл» notification reveals that
+  file in the file manager.
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
@@ -42,8 +47,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   is fixed (regenerating a stored entry stays available: its text cannot be
   edited there); the card offers «Скопировать промпт ошибки» (dumps the source to
   `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
-  prefilled upstream issue carrying the source text inline, or the saved file
-  path with a «Показать файл» action when the text is too long for the URL).
+  prefilled upstream issue).
 
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
   engines through the shared contract for audio and word timings, keeping

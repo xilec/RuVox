@@ -14,7 +14,9 @@ The unreadable-character error card SHALL offer two actions as buttons:
 The prompt SHALL carry the engine's English name and kind, the character with its
 code point, the 1-based source line and column, the source snippet, the absolute
 path of the dumped report file, and one line asking the reporter to attach that
-file. The prefilled issue body SHALL carry the same facts as Markdown.
+file. The prefilled issue body SHALL carry the engine, the character, the
+position and the snippet as Markdown; the absolute path of the report file
+appears in the body only in the file branch below.
 
 «Сообщить об ошибке» SHALL build the URL with the previewed source text in a
 `## Source text` section as a fenced code block and SHALL use that URL when its
@@ -30,6 +32,10 @@ that reveals the saved file in the platform file manager with the file selected.
 The notification SHALL stay open until dismissed or until the reveal succeeds.
 The issue body SHALL NOT state that a file is already attached.
 
+If opening the inlined form fails, the action SHALL fall through to the file
+branch — save the source, open the form that names the path, and show the attach
+hint — instead of leaving the reporter with an error and no source.
+
 #### Scenario: Report upstream
 
 - GIVEN the error card is visible for a source text whose issue URL stays within the budget
@@ -41,6 +47,12 @@ The issue body SHALL NOT state that a file is already attached.
 - GIVEN the error card is visible for a source text whose inlined issue URL would exceed the budget
 - WHEN the user clicks «Сообщить об ошибке»
 - THEN the app saves the source to `bug-reports/`, opens the form with the file path and an attach instruction in the body, and shows a notification naming the path with «Показать файл»
+
+#### Scenario: A form that cannot open still saves the source
+
+- GIVEN the error card is visible for a source text whose issue URL stays within the budget
+- WHEN the browser refuses the prefilled form
+- THEN the app saves the source to `bug-reports/`, opens the form with the file path and an attach instruction, and shows the attach hint
 
 #### Scenario: Reveal action selects the file
 

@@ -54,8 +54,8 @@ short source text fits comfortably. Only a long pasted article overflows.
   code-fence helpers; the body gains a `## Source text` section.
 - `src/dialogs/PreviewDialog.tsx`: «Сообщить об ошибке» decides between the two
   variants and shows the attach notification with the reveal action.
-- `src/i18n/ru.ts`, `src/i18n/en.ts`: two strings for the attach hint and its
-  failure.
+- `src/i18n/ru.ts`, `src/i18n/en.ts`: three strings for the attach hint, the
+  reveal button and the reveal failure.
 - `src/lib/previewReport.test.ts`, `src/dialogs/PreviewDialog.test.tsx`: the
   inline branch, the file branch, the reveal action and the dump failure.
 - `docs/user-guide.md`, `CHANGELOG.md`: the new behavior.
