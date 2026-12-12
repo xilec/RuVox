@@ -21,6 +21,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   are dropped, and a surviving `*`/`_` is spoken or removed by the leftover
   phase — so a pasted article synthesizes on GigaEdge instead of tripping its
   unreadable-character gate (#441).
+- **Versions and commit hashes in inline code are spoken.** An identifier or a
+  code span that mixes letters and digits (`v0.7.0`, `f34168f`, `utf8`) reads
+  its digit runs as numbers and a dot between them as «точка», so a document
+  that mentions a version no longer trips the unreadable-character gate (#444).
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 

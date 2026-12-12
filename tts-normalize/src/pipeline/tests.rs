@@ -2259,3 +2259,19 @@ fn leftover_slash_and_equals_skip_native_code() {
         out.text
     );
 }
+
+/// Inline code and identifiers read their digits as numbers: no engine
+/// alphabet carries a digit, so a version or a commit hash in backticks used to
+/// surface the "unreadable character" card (issue #444).
+#[test]
+fn pipeline_spells_digits_in_inline_code() {
+    let cases = [
+        ("`v0.7.0`", "в ноль точка семь точка ноль"),
+        ("`f34168f`", "ф три четыре один шесть восемь ф"),
+        ("`utf8`", "ю ти эф восемь"),
+    ];
+    for (input, expected) in cases {
+        let mut p = TTSPipeline::new();
+        assert_eq!(p.process_text(input), expected, "input {input:?}");
+    }
+}
