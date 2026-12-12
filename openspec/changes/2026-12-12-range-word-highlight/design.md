@@ -134,3 +134,24 @@ stale-mark bug.
   entity text, inline code, code block, multi-word timestamp, seek past the last word.
 - A `MutationObserver` over the viewer content during a playback sequence asserts that
   painting adds no mutation.
+
+## Measurements with the shipped code
+
+`tmp/bench-real/` bundles the real `wordHighlight` and `plainTextHtml` modules with
+Vite and runs them in the same WebKitGTK 2.54.1 harness (`Xvfb :117`): the page inserts
+the `plainToWordHtml` output, builds the index once and measures one word switch
+(binary search + `CSS.highlights.set`/`delete`).
+
+| words   | render | index build | word switch | range rect |
+|---------|--------|-------------|-------------|------------|
+| 2 000   | 4 ms   | 4 ms        | 0.001 ms    | 0.010 ms   |
+| 20 000  | 14 ms  | 24 ms       | 0.002 ms    | 0.038 ms   |
+| 100 000 | 52 ms  | 79 ms       | 0.005 ms    | 0.735 ms   |
+
+The word switch is flat because it only replaces a registry entry, against
+0.19/2.09/14.87 ms for the old per-word scan. The index build is a one-time cost per
+content generation and grows linearly; at 100 000 words it is dominated by walking the
+text nodes, and the document itself now costs 52 ms to build instead of the 581 ms the
+per-word span layout took. The range-rect read (the auto-scroll visibility check) is the
+only layout-bound step left: 0.7 ms mean at 100 000 words with a 14.5 ms worst-case
+relayout, under 0.04 ms at article sizes.

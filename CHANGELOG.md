@@ -7,6 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Fixed
+- **Word highlighting no longer sticks after a pause.** The active word is
+  painted through the CSS Custom Highlight API, so resuming playback cannot
+  leave the previous word marked, chunks of inline code, fenced code blocks,
+  markdown escapes and HTML entities are highlighted again, and a word change
+  no longer scans and rewrites the rendered text (#446).
 - **Settings no longer lose each other's changes.** Concurrent config writes
   (reading scale, theme, speed) patch the stored config under one lock, so a
   restart keeps every applied setting instead of the last writer's snapshot

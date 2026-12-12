@@ -25,9 +25,13 @@ import { renderMermaidIn } from '../lib/mermaid';
 import { resolveLocalImages } from '../lib/localImages';
 import {
   findActiveTimestamp,
-  applyHighlight,
-  clearHighlight,
+  buildWordIndex,
+  createWordPainter,
+  findWordRange,
+  scrollToRange,
   debugAssertSortedTimestamps,
+  type WordIndex,
+  type WordPainter,
 } from '../lib/wordHighlight';
 import { plainToWordHtml } from '../lib/plainTextHtml';
 import { makeInert } from '../lib/inertContent';
@@ -143,14 +147,19 @@ export function TextViewer({
   // Index of the currently highlighted word, kept in a ref to avoid triggering
   // re-renders on every position event.
   const activeIdxRef = useRef<number>(-1);
+  // Word segments of the rendered content, rebuilt per content generation.
+  const indexRef = useRef<WordIndex>([]);
+  // One painter per mounted viewer: the registry-backed painter writes no DOM.
+  const painterRef = useRef<WordPainter | null>(null);
+  if (painterRef.current === null) painterRef.current = createWordPainter();
 
   const displayText = entry?.original_text ?? '';
 
   const content = useMemo(() => {
     if (!entry) return null;
     if (sourceFormat === 'plain' || displayMode === 'plain') {
-      // Verbatim view: markup stays visible. Every word is wrapped in a span
-      // with data-orig-* so word highlighting works (same as markdown).
+      // Verbatim view: markup stays visible. Lines carry data-orig-* anchors
+      // so word highlighting works (same as markdown).
       return { __html: plainToWordHtml(displayText) };
     }
     if (sourceFormat === 'html') {
@@ -161,6 +170,10 @@ export function TextViewer({
     }
     return { __html: renderMarkdown(displayText) };
   }, [entry, displayText, displayMode, sourceFormat]);
+
+  // The rendered markup string; used as the index-rebuild key so an entry
+  // update that produces identical HTML does not rebuild the index.
+  const contentHtml = content?.__html ?? '';
 
   // Read-only viewer (text-display spec): neutralize interactive elements
   // after every content render. Runs post-commit over the mounted DOM, in
@@ -202,14 +215,16 @@ export function TextViewer({
     };
   }, [content, entry?.id, entry?.asset_mode, displayMode]);
 
-  // Clear highlight state whenever the displayed entry or view changes so
-  // stale highlights do not bleed across navigation.
+  // Rebuild the word index for every rendered content generation (entry, view
+  // or source-format change). The renderers emit the anchors, so one walk here
+  // replaces the per-event querySelectorAll of the span-based implementation,
+  // and a range left over from the previous generation is dropped first.
   useEffect(() => {
+    painterRef.current?.clear();
     activeIdxRef.current = -1;
-    if (containerRef.current) {
-      clearHighlight(containerRef.current);
-    }
-  }, [entry?.id, displayMode, sourceFormat]);
+    const container = containerRef.current;
+    indexRef.current = container ? buildWordIndex(container) : [];
+  }, [contentHtml]);
 
   // Prefetch timestamps as soon as the entry has them on disk. Otherwise
   // the highlight pipeline depends on `playback_started` arriving after
@@ -365,9 +380,7 @@ export function TextViewer({
       activeIdxRef.current = -1;
       playingEntryIdRef.current = null;
       timestampsRef.current = [];
-      if (containerRef.current) {
-        clearHighlight(containerRef.current);
-      }
+      painterRef.current?.clear();
     }
 
     void events
@@ -377,10 +390,15 @@ export function TextViewer({
           debugAssertSortedTimestamps(ts);
           timestampsRef.current = ts;
           playingEntryIdRef.current = entry_id;
+          // Start and resume both re-emit playback_started: drop the painted
+          // word before resetting the index, otherwise the word painted at the
+          // pause stays marked and the next one is added on top of it.
+          painterRef.current?.clear();
           activeIdxRef.current = -1;
         } catch {
           timestampsRef.current = [];
           playingEntryIdRef.current = entry_id;
+          painterRef.current?.clear();
           activeIdxRef.current = -1;
         }
       })
@@ -390,19 +408,16 @@ export function TextViewer({
 
     void events
       .playbackPosition(({ position_sec, entry_id }) => {
-        const container = containerRef.current;
-        if (!container) return;
-
         if (!entry || entry.id !== entry_id) return;
         if (playingEntryIdRef.current !== entry_id) return;
 
         const timestamps = timestampsRef.current;
         if (timestamps.length === 0) return;
 
-        // Every rendered mode emits data-orig-* word spans (HTML mode gets
-        // them from annotateHtmlWords over the sanitized source).
+        // Every rendered mode emits data-orig-* anchors (HTML mode gets one
+        // per word from annotateHtmlWords over the sanitized source).
         // Exception: an entry whose html source was inferred from content has
-        // no stored markup, so its whitespace-collapsed fallback spans do not
+        // no stored markup, so its whitespace-collapsed fallback anchors do not
         // match WordTimestamp.original_pos — highlighting would be misleading.
         if (
           displayMode === 'rendered' &&
@@ -413,12 +428,22 @@ export function TextViewer({
         }
 
         const newIdx = findActiveTimestamp(timestamps, position_sec);
-        const prevIdx = activeIdxRef.current;
-
-        if (newIdx === prevIdx) return;
+        if (newIdx === activeIdxRef.current) return;
 
         activeIdxRef.current = newIdx;
-        applyHighlight(container, timestamps, newIdx, prevIdx);
+        const painter = painterRef.current;
+        if (newIdx < 0) {
+          painter?.clear();
+          return;
+        }
+        const [startCp, endCp] = timestamps[newIdx].original_pos;
+        const location = findWordRange(indexRef.current, startCp, endCp);
+        if (!location) {
+          painter?.clear();
+          return;
+        }
+        painter?.paint(location);
+        scrollToRange(location.range);
       })
       .then((fn) => {
         unlistenPosition = fn;
@@ -450,6 +475,7 @@ export function TextViewer({
       unlistenStopped?.();
       unlistenFinished?.();
       unlistenPaused?.();
+      painterRef.current?.clear();
     };
   // entry.id and the view are intentionally included so we re-subscribe when
   // the viewer switches entry or renders the source differently.

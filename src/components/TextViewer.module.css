@@ -118,7 +118,17 @@
   color: var(--mantine-color-dimmed);
 }
 
-/* Applied by wordHighlight.ts to the span matching the current playback position */
+/* Painted by wordHighlight.ts through the CSS Custom Highlight API: the
+   registry holds one range and the rendered content is never touched. A
+   highlight pseudo-element accepts only color, background-color,
+   text-decoration, text-shadow and -webkit-text-stroke*, so the mark has no
+   border radius and no transition. */
+.content::highlight(ruvox-current-word) {
+  background-color: var(--ruvox-highlight-bg);
+}
+
+/* Fallback paint for engines without the CSS Custom Highlight API: one anchor
+   per word, class applied by the same module. */
 :global(.word-highlight) {
   background-color: var(--ruvox-highlight-bg);
   border-radius: 2px;

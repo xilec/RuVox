@@ -1,31 +1,60 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
 import { renderMarkdown } from './markdown';
 
 describe('renderMarkdown data-orig-* offsets', () => {
   it('tracks codepoint offsets with astral characters before a word', () => {
-    // '🌍' is one codepoint (two UTF-16 units): "мир" must start at
-    // codepoint 2, matching the Rust char_map contract.
+    // '🌍' is one codepoint (two UTF-16 units): the run anchor carries the
+    // codepoint range, matching the Rust char_map contract.
     expect(renderMarkdown('🌍 мир')).toContain(
-      '<span data-orig-start="2" data-orig-end="5">мир</span>',
+      '<span data-orig-start="0" data-orig-end="5">🌍 мир</span>',
     );
   });
 
   it('keeps distinct codepoint positions for repeated fragments after an astral char', () => {
     // Codepoints: 🌍(0) space(1) мир(2-5) \n(5) \n(6) мир(7-10).
     const html = renderMarkdown('🌍 мир\n\nмир');
-    expect(html).toContain('<span data-orig-start="2" data-orig-end="5">мир</span>');
+    expect(html).toContain('<span data-orig-start="0" data-orig-end="5">🌍 мир</span>');
     expect(html).toContain('<span data-orig-start="7" data-orig-end="10">мир</span>');
   });
 
-  it('counts astral characters in the skipped region between text tokens', () => {
-    // The emoji sits inside the fenced code block, i.e. in the region
-    // skipped between text tokens (source.slice(searchFrom, pos)) — a
-    // different accounting line than token content. Codepoints before
-    // "мир": ```(3) \n(1) 🌍(1) \n(1) ```(3) \n\n(2) = 11, so "мир"
-    // starts at 11 (a UTF-16 count would give 12).
+  it('counts astral characters in the skipped region between tokens', () => {
+    // Codepoints before "мир": ```(3) \n(1) 🌍(1) \n(1) ```(3) \n\n(2) = 11,
+    // so "мир" starts at 11 (a UTF-16 count would give 12).
     const html = renderMarkdown('```\n🌍\n```\n\nмир');
     expect(html).toContain('<span data-orig-start="11" data-orig-end="14">мир</span>');
+  });
+
+  it('anchors inline code, which is narrated but used to be unhighlightable', () => {
+    const html = renderMarkdown('Вызови `getUserData()` через');
+    expect(html).toContain(
+      '<code><span data-orig-start="8" data-orig-end="21">getUserData()</span></code>',
+    );
+  });
+
+  it('anchors a fenced code block body', () => {
+    const html = renderMarkdown('```\nconst x = 1;\n```');
+    expect(html).toContain('data-orig-start="4" data-orig-end="17"');
+  });
+
+  it('locates text through a decoded entity and keeps the following words aligned', () => {
+    // Source: Привет(0-5) space(6) &amp;(7-11) space(12) мир(13-15).
+    // The rendered token decodes the entity, so per-word anchors carry source
+    // ranges and "мир" keeps its real position instead of drifting by 4.
+    const html = renderMarkdown('Привет &amp; мир');
+    expect(html).toContain('<span data-orig-start="0" data-orig-end="6">Привет</span>');
+    expect(html).toContain('<span data-orig-start="7" data-orig-end="12">&amp;</span>');
+    expect(html).toContain('<span data-orig-start="13" data-orig-end="16">мир</span>');
+  });
+
+  it('locates text through backslash escapes and keeps positions aligned', () => {
+    // Source: a(0) space(1) \(2) *(3) b(4) \(5) *(6) space(7) c(8).
+    // markdown-it merges the escaped run into one text token, so the skeleton
+    // map is what keeps the anchors on the real source positions.
+    const html = renderMarkdown('a \\*b\\* c');
+    expect(html).toContain('<span data-orig-start="3" data-orig-end="7">*b*</span>');
+    expect(html).toContain('<span data-orig-start="8" data-orig-end="9">c</span>');
   });
 });
 
@@ -42,8 +71,8 @@ describe('renderMarkdown table scrolling', () => {
       '| Заголовок | Второй |\n| --- | --- |\n| ячейка | 1 |\n\n' +
         '| Ещё | Таблица |\n| --- | --- |\n| вторая | 2 |',
     );
-    // Highlighting wraps every word in a span, so compare the structure with
-    // the data-orig spans stripped out.
+    // Highlighting wraps runs in anchors, so compare the structure with the
+    // data-orig spans stripped out.
     const plain = html.replace(/<span[^>]*>/g, '').replace(/<\/span>/g, '');
     expect(plain.match(/<div data-scroll-x tabindex="0">/g)).toHaveLength(2);
     expect(plain.match(/<table>/g)).toHaveLength(2);

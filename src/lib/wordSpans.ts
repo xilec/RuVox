@@ -1,7 +1,17 @@
 /**
- * Split a text fragment into per-word spans with data-orig-start/data-orig-end
- * attributes so that U5 word-highlighting can target individual words rather
- * than whole tokens/paragraphs.
+ * Split a text fragment into anchors carrying data-orig-start/data-orig-end
+ * codepoint offsets, so word highlighting can map a timestamp's
+ * `original_pos` onto the rendered DOM.
+ *
+ * Two layouts exist and both are understood by the word index:
+ *
+ * - a *run anchor* wraps a text run whose codepoint length equals its offset
+ *   span (a plain-mode line, a markdown text token); the index derives the
+ *   words inside it by scanning the text, which keeps the node count low;
+ * - a *word anchor* wraps exactly one word whose offsets cannot be derived
+ *   from the text length (whitespace-collapsed HTML words, entity-expanded
+ *   markdown tokens, and every word in the class fallback, where the painter
+ *   needs an element per word).
  *
  * `startOffset` is the position of `text[0]` within the original source
  * document (so the caller can still use a cursor when identical fragments
@@ -18,7 +28,6 @@ export function wrapWordsWithOrigPos(text: string, startOffset: number): string 
   let i = 0;
   let cp = 0; // codepoint cursor mirroring the UTF-16 index i
   const len = text.length;
-  const cpLen = (s: string): number => Array.from(s).length;
 
   while (i < len) {
     // Run through whitespace as-is (still escaped) — highlighting skips it.
@@ -38,10 +47,20 @@ export function wrapWordsWithOrigPos(text: string, startOffset: number): string 
     const origStart = startOffset + cp;
     cp += cpLen(word);
     const origEnd = startOffset + cp;
-    out += `<span data-orig-start="${origStart}" data-orig-end="${origEnd}">${escapeHtml(word)}</span>`;
+    out += origAnchor(escapeHtml(word), origStart, origEnd);
   }
 
   return out;
+}
+
+/** Codepoint length (astral characters count as one, not two). */
+export function cpLen(text: string): number {
+  return Array.from(text).length;
+}
+
+/** Wrap already-escaped HTML in a `data-orig-*` anchor. */
+export function origAnchor(html: string, start: number, end: number): string {
+  return `<span data-orig-start="${start}" data-orig-end="${end}">${html}</span>`;
 }
 
 export function escapeHtml(s: string): string {

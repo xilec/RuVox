@@ -39,4 +39,29 @@ if (typeof window !== 'undefined') {
   // jsdom has no scrollIntoView; Mantine's combobox calls it when a dropdown
   // opens or the active option moves.
   Element.prototype.scrollIntoView = () => {};
+
+  // jsdom has no CSS Custom Highlight API; the viewer paints the active word
+  // through the registry. The stubs mirror the surface the painter uses, so the
+  // unit tests exercise the registry path; the class fallback is tested by
+  // deleting the stubs.
+  // jsdom does not expose a `CSS` global at all; the engine detection reads it.
+  const cssGlobal = ((globalThis as { CSS?: { highlights?: unknown } }).CSS ??= {});
+  if (cssGlobal.highlights == null) {
+    Object.defineProperty(cssGlobal, 'highlights', {
+      configurable: true,
+      value: new Map(),
+    });
+  }
+  if (typeof (globalThis as { Highlight?: unknown }).Highlight !== 'function') {
+    class HighlightStub {
+      readonly ranges: AbstractRange[];
+      constructor(...ranges: AbstractRange[]) {
+        this.ranges = ranges;
+      }
+      add(): void {}
+      delete(): void {}
+      clear(): void {}
+    }
+    (globalThis as { Highlight?: unknown }).Highlight = HighlightStub;
+  }
 }
