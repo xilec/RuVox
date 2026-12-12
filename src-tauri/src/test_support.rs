@@ -425,6 +425,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         teratts_bundle_dir: bundle_dir.path().to_path_buf(),
         gigaedge_bundle_dir: bundle_dir.path().to_path_buf(),
         bundle_download_lock: tokio::sync::Mutex::new(()),
+        engine_switch_lock: tokio::sync::Mutex::new(()),
         emitter,
         player: player.clone(),
         pipeline: Arc::new(ParkingMutex::new(TTSPipeline::new())),

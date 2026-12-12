@@ -22,9 +22,11 @@ the review of PR #364 and deferred there as pre-existing and config-wide.
 - `StorageService::save_config` takes the same lock, so a full-config save can
   never interleave with a read-modify-write cycle.
 - Route `update_config` through it. The engine switch still runs *before*
-  persistence (a failed switch must leave the stored config untouched); the
-  tray-failure rollback reverts only `hide_to_tray_on_close` through the same
-  operation instead of re-saving a whole stale snapshot.
+  persistence (a failed switch must leave the stored config untouched), is
+  performed only for a patch that names an engine, and is serialized with its
+  persist by a new `AppState::engine_switch_lock`; the tray-failure rollback
+  reverts only `hide_to_tray_on_close` through the same operation instead of
+  re-saving a whole stale snapshot.
 - Route `set_speed` through it.
 - Add a lost-update unit test: a writer stalled inside its mutation blocks a
   second update, the second update sees the first one's change, and both fields
@@ -39,8 +41,12 @@ the review of PR #364 and deferred there as pre-existing and config-wide.
   best-effort `set_speed` persistence stay as they are.
 - No cross-process lock: a second RuVox instance writing the same `config.json`
   stays out of scope (single-instance assumption).
-- Not closing the window where two concurrent callers switch engines: the
-  switcher remains last-write-wins by design.
+- No serialization of engine rebuilds triggered outside `update_config`
+  (`reload_teratts` after a RUAccent change, bundle installs, the startup build):
+  they keep the switcher's existing last-write-wins behavior.
+- No reconciliation of a saved engine the build cannot activate: a patch that
+  does not name an engine leaves the stored value alone instead of re-applying
+  it.
 
 ## Capabilities
 
@@ -60,4 +66,6 @@ the review of PR #364 and deferred there as pre-existing and config-wide.
   `update_config_with`, private `write_config`; `save_config` takes the lock.
 - `src-tauri/src/commands/mod.rs`: `update_config` and `set_speed` rework their
   persistence step; signatures and the `UIConfigPatch` contract are unchanged.
+- `src-tauri/src/state.rs` and its two construction sites: new
+  `engine_switch_lock` serializing an engine switch with its persist.
 - No new dependencies, no schema, IPC, or frontend change.

@@ -49,6 +49,12 @@ pub struct AppState {
     /// events and can race the shared `.partial` files. A second command
     /// returns `bundle.download_in_progress` instead of starting.
     pub bundle_download_lock: tokio::sync::Mutex<()>,
+    /// Serializes an engine switch with the config write that records it: two
+    /// concurrent engine changes must not leave `config.json` naming an engine
+    /// the switcher is not running (issue #365). Patches that do not name an
+    /// engine never switch and do not take it.
+    pub engine_switch_lock: tokio::sync::Mutex<()>,
+
     /// Frontend emitter shared with the engine layer. Held here so the
     /// download path can reuse it without rebuilding the closure.
     pub emitter: Emitter,

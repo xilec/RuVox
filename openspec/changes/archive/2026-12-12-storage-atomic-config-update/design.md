@@ -26,13 +26,20 @@ Serialise the read-modify-write cycle inside `StorageService`:
 - `update_config_with` calls the private `write_config`, not `save_config`, so
   it does not re-enter the non-reentrant mutex.
 
-`update_config` keeps its ordering: compute the target engine (the patch's
-engine or the stored one), await `engine_switcher.apply_config`, then persist
-the patch through `update_config_with`. The switch is the only fallible step
-and stays ahead of the write, so a failed switch leaves the stored config
-untouched. The tray rollback becomes a second `update_config_with` that reverts
-just `hide_to_tray_on_close`, so a concurrent patch to another field is not
-rolled back with the flag.
+`update_config` persists the patch through `update_config_with`, so the engine
+field it writes is read under the same lock as the mutation. The engine switch is
+the one side effect a later config write cannot undo, so the switch and the
+persist that records it are serialized by a new `AppState::engine_switch_lock`:
+the guard is taken only by a patch that names a selectable engine, wraps
+`apply_config` and the persist, and is released once the engine is on disk. Two
+concurrent engine changes therefore cannot leave `config.json` naming an engine
+the switcher is not running. Patches that do not name an engine no longer call
+the switcher at all: re-applying the stored engine from a snapshot read before a
+concurrent switch let an unrelated save undo that switch, and made a settings
+save fail whenever the stored engine could not be activated (the startup build
+already resolves the stored engine). The tray rollback becomes a second
+`update_config_with` that reverts just `hide_to_tray_on_close`, so a concurrent
+patch to another field is not rolled back with the flag.
 
 `load_config` does not take the lock: writes are atomic at the file level, so a
 reader sees either the previous or the next complete file.
@@ -45,11 +52,12 @@ reader sees either the previous or the next complete file.
   would reject it; and an engine build can take seconds, during which every
   config read/write would block on something that is not part of the
   invariant.
-- **A `tokio::sync::Mutex` in `AppState` around the whole command.** Rejected:
-  it would serialise the engine switch as well (long, fallible, unrelated to
-  the lost-update invariant), and it would leave `set_speed` — a sync path with
-  no access to the async lock — unprotected unless a second, storage-level lock
-  is added anyway. Two locks for one invariant.
+- **A `tokio::sync::Mutex` in `AppState` around the whole command.** Rejected
+  for the config write: it would serialise reading-scale clicks behind engine
+  builds, and `set_speed` — a sync path with no access to the async lock —
+  would stay unprotected unless a second, storage-level lock is added anyway. A
+  narrower `AppState` lock covering only the engine switch and its persist was
+  adopted instead (see *Decision*).
 - **Keep the config cached in memory under a lock and flush on write.**
   Rejected as a larger change: every reader (`get_config`, startup, tray
   gate) would have to go through the cache, and the on-disk file would cease to
@@ -61,6 +69,10 @@ reader sees either the previous or the next complete file.
 - **A file lock for cross-process safety.** Rejected as out of scope: RuVox
   runs one instance (see the single-instance assumption in `lib.rs`).
 
+- **Serialize the switch and its persist for every `update_config` call.**
+  Rejected: a reading-scale stepper click would queue behind a multi-second
+  engine build, and only a patch that names an engine can change it.
+
 ## Risks
 
 - A caller that saves a whole config it built from an earlier `load_config`
@@ -70,3 +82,8 @@ reader sees either the previous or the next complete file.
 - Holding a mutex while writing a small JSON file adds a few hundred
   microseconds of contention; the writers are user-driven, so this is
   negligible.
+
+- A patch without an engine no longer re-asserts the stored engine. If the
+  startup build fell back to another engine (the saved one's bundle is gone),
+  `config.json` keeps the saved value until the user picks an engine again —
+  previously an unrelated settings save tried to switch back and failed.

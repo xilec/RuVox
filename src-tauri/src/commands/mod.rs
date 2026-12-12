@@ -1895,39 +1895,47 @@ pub async fn update_config<R: Runtime>(
     patch: UIConfigPatch,
 ) -> CmdResult<()> {
     let previous_engine = state.engine_switcher.kind();
-    // Pre-patch snapshot, read only to resolve the engine the patch leaves
-    // alone and the value the tray flag falls back to. The authoritative
-    // read-modify-write happens below, under the storage lock.
-    let before = state.storage.load_config().unwrap_or_default();
-    let hide_to_tray_before = before.hide_to_tray_on_close;
-    let target_engine = patch
-        .engine
-        .clone()
-        .unwrap_or_else(|| before.engine.clone());
+    // Pre-patch snapshot, read only to roll the tray flag back when the icon
+    // cannot be created. Everything that is persisted is read again under the
+    // storage lock below.
+    let hide_to_tray_before = state
+        .storage
+        .load_config()
+        .unwrap_or_default()
+        .hide_to_tray_on_close;
 
-    // A legacy `piper` value is kept on disk for old configs but is not a
-    // selectable engine. Other settings must still save; skip the switch so
-    // `parse_kind` does not reject the whole patch. The switch runs ahead of the
-    // persist (a switch we cannot perform must leave the previous config on
-    // disk) and outside the storage lock, since an engine build takes seconds
-    // and is not part of the config invariant.
-    if target_engine != "piper" {
-        state
-            .engine_switcher
-            .apply_config(&target_engine)
-            .await
-            .map_err(|e| match e {
-                // ttsd-side failures carry a dotted site id already (e.g.
-                // "native.bundle_missing") — pass it through so the frontend can
-                // show *why* the switch failed instead of the generic sentence;
-                // unknown codes fall back to the message on the frontend.
-                TtsError::Ttsd { code, message } => {
-                    CommandError::config(&code, vec![]).with_message(message)
-                }
-                other => CommandError::config("config.engine_switch_failed", vec![])
-                    .with_message(other.to_string()),
-            })?;
-    }
+    // Only a patch that names an engine asks for a switch. Re-applying the
+    // stored engine here would let an unrelated settings save race a
+    // concurrent engine change with the engine it read before that change, and
+    // would fail the save whenever the stored engine cannot be activated. The
+    // guard keeps the switch and the persist that records it in one critical
+    // section, so `config.json` cannot end up naming an engine the switcher is
+    // not running.
+    let switch_guard = match patch.engine.as_deref() {
+        // A legacy `piper` value is kept on disk for old configs but is not a
+        // selectable engine. Other settings must still save; skip the switch so
+        // `parse_kind` does not reject the whole patch.
+        None | Some("piper") => None,
+        Some(engine) => {
+            let guard = state.engine_switch_lock.lock().await;
+            state
+                .engine_switcher
+                .apply_config(engine)
+                .await
+                .map_err(|e| match e {
+                    // ttsd-side failures carry a dotted site id already (e.g.
+                    // "native.bundle_missing") — pass it through so the frontend can
+                    // show *why* the switch failed instead of the generic sentence;
+                    // unknown codes fall back to the message on the frontend.
+                    TtsError::Ttsd { code, message } => {
+                        CommandError::config(&code, vec![]).with_message(message)
+                    }
+                    other => CommandError::config("config.engine_switch_failed", vec![])
+                        .with_message(other.to_string()),
+                })?;
+            Some(guard)
+        }
+    };
 
     // Load-apply-persist under one lock: a concurrent writer patching another
     // field applies its patch to the same stored config instead of being
@@ -1936,6 +1944,9 @@ pub async fn update_config<R: Runtime>(
         .storage
         .update_config_with(|config| apply_config_patch(config, patch))
         .map_err(CommandError::from)?;
+    // The switch and the config write that records it are one step: release
+    // the engine lock only once the engine is persisted.
+    drop(switch_guard);
 
     // The merged user dictionary is engine-scoped: only a real engine switch
     // needs a rebuild, and the pipeline lock keeps it atomic with the
