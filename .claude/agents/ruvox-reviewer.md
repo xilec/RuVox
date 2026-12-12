@@ -56,6 +56,30 @@ SCHEMA: the report format below — Priority in {Critical, High, Medium, Low},
 ROLE: <one line: the subsystem's responsibility, per the project layout in AGENTS.md>
 ```
 
+### Content & facts shard (user-facing claims)
+
+Use this shard whenever the diff adds or changes a sentence that promises behavior — `README.md`, `docs/`, `CHANGELOG` highlights, landing-page text. It verifies, it does not edit: the caller supplies the claims and the sources, the shard returns rows.
+
+```
+SHARD: content & facts
+BASE: <merge-base sha on origin/main>
+CLAIMS: <added/changed sentences that promise behavior, with file:line>
+SOURCES: <openspec/specs/<capability>/spec.md, the settings selector and other
+        user-facing lists, CHANGELOG [Unreleased] entries>
+BUDGET: <max tool calls, default 10>
+SCHEMA: claim | source (file:line or "none") | verdict in {ok, no source, stale, evaluation, unknown} | suggested action
+```
+
+Verdicts and what the author does next:
+
+- `ok` — nothing.
+- `stale` — the claim contradicts the implementation; fix the text.
+- `no source` — nothing backs it; either make the sentence verifiable or add the source (spec/`[Unreleased]`) if the feature is real but undocumented.
+- `evaluation` — an assessment without measurement ("заметно", "в разы"); drop the intensifier or attach the measurement.
+- `unknown` — the shard cannot decide; the caller raises it to the user instead of guessing.
+
+Anchor a claim to the source that describes the **user's choice**, not to an internal enumeration: `EngineKind` has five variants (retired Piper, optional Python Silero), while the product has three built-in engines — compare with the settings selector, not the enum. Never audit behavior outside the diff.
+
 ### Shard report header
 
 Open the report with these three lines, then the verdict, the table and the "Consciously NOT flagging" block exactly as specified in *Report format* — the schema is shared, so the caller merges shards by concatenation:
