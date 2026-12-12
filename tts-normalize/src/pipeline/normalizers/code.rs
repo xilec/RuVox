@@ -471,6 +471,12 @@ impl CodeIdentifierNormalizer {
         if identifier.is_empty() {
             return identifier.to_string();
         }
+        // A whole-token entry is the reading the user configured for exactly
+        // this token, so it wins over the split — the same precedence phase 15.5
+        // gives a hyphenated key before the identifier split.
+        if let Some(reading) = user_dict.resolve(&identifier.to_lowercase(), mark_stress) {
+            return reading;
+        }
         let parts = self.split_camel_case(identifier);
         self.transliterate_parts(&parts, user_dict, mark_stress)
     }
@@ -532,9 +538,17 @@ impl CodeIdentifierNormalizer {
             let ch = bytes[i] as char;
 
             if ch.is_ascii_digit() {
-                // Consume digit run
+                // Consume a version-like run as one part: a dot between two
+                // digit runs is a separator, and `read_mixed_part` reads it as
+                // «точка», so `Qwen2.5` keeps its decimal reading.
                 while i < len && (bytes[i] as char).is_ascii_digit() {
                     i += 1;
+                }
+                while i + 1 < len && bytes[i] == b'.' && (bytes[i + 1] as char).is_ascii_digit() {
+                    i += 1;
+                    while i < len && (bytes[i] as char).is_ascii_digit() {
+                        i += 1;
+                    }
                 }
                 parts.push(&identifier[start..i]);
             } else if ch.is_ascii_uppercase() {

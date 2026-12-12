@@ -2033,6 +2033,16 @@ owner: a single letter by its letter name, a curated code word by its
 order, and a digit run as Russian numerals. The readings SHALL be joined with
 single spaces, and the output SHALL contain no ASCII Latin letters.
 
+A token whose letter run mixes letter cases and ends with a digit run (`Qwen4`,
+`Web3`, `getUserData2`, `ChatGPT4`), and an all-caps run followed by a digit run
+and a lower-case tail (`GPT4o`), SHALL be owned by the identifier phase instead
+of the letter-digit split: the token SHALL read as its identifier parts joined
+with single spaces plus the digit run as Russian numerals (`Qwen4` → «квен
+четыре», `getUserData2` → «гет юзер дата два»). A dot between two digit runs of
+the suffix SHALL read as «точка» (`Qwen2.5` → «квен два точка пять»). The
+letter-digit split SHALL NOT own a token that matches either shape, and the
+output for it SHALL contain no ASCII Latin letters.
+
 A token made only of ASCII hex characters (`0-9a-f`, either case) with at
 least six characters, at least one digit and at least one letter is a commit
 hash, not a number with a unit. Such a token SHALL be read character by
@@ -2046,10 +2056,9 @@ SHALL NOT match this rule and keeps the split reading.
 
 When the active profile routes Latin prose `Native`, the token SHALL survive
 unchanged and SHALL be annotated as a code-identifier span carrying the
-profile's native language; the number phase SHALL NOT split it.
-
-A mixed-case token (`getUserData2`) SHALL remain owned by the identifier phase
-and SHALL NOT be split by this rule.
+profile's native language; the number phase SHALL NOT split it. A mixed-case
+token with a digit suffix (`Qwen4`, `getUserData2`) and an all-caps run with a
+lower-case tail (`GPT4o`) SHALL be annotated the same way.
 
 #### Scenario: Lowercase token is narrated
 
@@ -2094,8 +2103,34 @@ and SHALL NOT be split by this rule.
 
 - GIVEN the input `getUserData2` and the Silero profile
 - WHEN the pipeline processes it
-- THEN the new letter-digit rule does not split it; the identifier phase keeps
-  ownership
+- THEN the identifier phase reads it as `гет юзер дата два` and the
+  letter-digit split does not own it
+
+#### Scenario: A capitalised name with a version digit is narrated
+
+- GIVEN the input `Qwen4` and the Silero profile
+- WHEN the pipeline processes it
+- THEN the output is `квен четыре` and contains no Latin letters or digits
+
+#### Scenario: An all-caps run with a lower-case tail is narrated
+
+- GIVEN the input `GPT4o` and the Silero profile
+- WHEN the pipeline processes it
+- THEN the output is `джи пи ти четыре о`
+
+#### Scenario: A version dot inside the suffix is spoken
+
+- GIVEN the input `Qwen2.5` and the Silero profile
+- WHEN the pipeline processes it
+- THEN the output is `квен два точка пять`
+
+#### Scenario: The native route keeps and annotates a mixed-case token
+
+- GIVEN the input `Qwen4 и getUserData2` and a profile that routes Latin prose
+  `Native`
+- WHEN the pipeline processes it
+- THEN the text is unchanged and both tokens carry code-identifier spans with
+  the profile's native language
 
 ### Requirement: English reading setting
 
