@@ -35,9 +35,10 @@
   `playback_started` (resume) — the regression this change exists for.
 - [x] 3.3 Paint by range on word changes; scroll via the range rect and the
   containing element; keep the "outside the viewport only" rule.
-- [x] 3.4 `src/components/TextViewer.module.css`: scoped
-  `::highlight(ruvox-current-word)` rule with `--ruvox-highlight-bg`; keep the
-  `.word-highlight` rule for the fallback path.
+- [x] 3.4 `src/components/TextViewer.module.css`: document-wide
+  `::highlight(ruvox-current-word)` rule with `--ruvox-highlight-bg` (the registry is
+  document-wide and only the viewer registers ranges; verified by snapshot diff in
+  WebKitGTK); keep the `.word-highlight` rule for the fallback path.
 
 ## 4. Tests
 
