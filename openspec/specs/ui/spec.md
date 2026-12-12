@@ -142,7 +142,7 @@ Hotkeys via `useHotkeys` SHALL be: `Space` (play/pause), `ArrowLeft` (seek −5 
 
 ### Requirement: Text viewer rendering
 
-The system SHALL display the selected entry's `original_text` read-only in `src/components/TextViewer.tsx` with three switchable modes via `SegmentedControl`: Plain, Markdown (default), HTML.
+The system SHALL display the selected entry's `original_text` read-only in `src/components/TextViewer.tsx`, offering the views defined by the `text-display` capability's «Display mode switching» requirement: the rendered view of the entry's source format (Markdown or HTML) and the verbatim «Исходный» view, with no switch rendered for a plain source.
 
 Markdown mode SHALL render via `markdown-it` with a custom rule wrapping inline tokens in `<span data-orig-start data-orig-end>` for word highlighting, and SHALL render mermaid code blocks with `mermaid.run()`; clicking a rendered mermaid diagram SHALL open it zoomed in a modal. HTML mode SHALL sanitize with `DOMPurify.sanitize()` and apply highlight.js code highlighting.
 
