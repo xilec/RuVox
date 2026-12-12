@@ -25,6 +25,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   code span that mixes letters and digits (`v0.7.0`, `f34168f`, `utf8`) reads
   its digit runs as numbers and a dot between them as «точка», so a document
   that mentions a version no longer trips the unreadable-character gate (#444).
+- **The rest of the Markdown syntax stays out of the engine.** An issue
+  reference (`#360`) reads «номер 360» and every other hash reads «решётка»;
+  escapes, images, reference links, task lists, footnotes, `~~~` fences, setext
+  underlines, strikethrough, autolinks, template markers and math delimiters
+  are structure, so a pasted document no longer trips an engine's
+  unreadable-character gate (#447).
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 

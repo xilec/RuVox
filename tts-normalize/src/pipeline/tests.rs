@@ -2275,3 +2275,124 @@ fn pipeline_spells_digits_in_inline_code() {
         assert_eq!(p.process_text(input), expected, "input {input:?}");
     }
 }
+
+/// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest
+/// one the app ships: lower-case Cyrillic and a handful of separators, with no
+/// digit, no Latin and no bracket. A character outside it is exactly what turns
+/// into the "Символ вне алфавита движка" card, so a Markdown construct may not
+/// leave one behind.
+const GIGAEDGE_ALPHABET: &str = "_ ~*.,;:?!-()\"абвгдеёжзийклмнопрстуфхцчшщъыьэюя^";
+
+fn assert_only_engine_alphabet(text: &str, case: &str) {
+    for character in text.chars() {
+        if character.is_whitespace() {
+            continue;
+        }
+        let folded = character.to_lowercase().next().unwrap_or(character);
+        assert!(
+            GIGAEDGE_ALPHABET.contains(folded),
+            "case {case}: {character:?} survives in {text:?}"
+        );
+    }
+}
+
+#[test]
+fn pipeline_reads_every_markdown_construct() {
+    let cases: [(&str, &str); 24] = [
+        ("atx", "## Установка\n\n### Ещё заголовок"),
+        (
+            "setext",
+            "Заголовок\n=========\n\nПодзаголовок\n-----------",
+        ),
+        ("emphasis", "**жирный** *курсив* ***оба*** ~~зачёркнутый~~"),
+        (
+            "inline-code",
+            "Вызови `get_user`, версия `v0.7.0`, хеш `f34168f`",
+        ),
+        ("fenced", "```python\ndef hello():\n    print('hi')\n```"),
+        ("fenced-tilde", "~~~rust\nfn main() {}\n~~~"),
+        ("indented", "    код в четыре пробела\n    ещё строка"),
+        (
+            "links",
+            "См. [документацию](https://example.com/docs) и <https://example.com>",
+        ),
+        ("image", "![схема](https://example.com/a.png) подпись"),
+        ("ref-link", "Текст [ссылка][1]\n\n[1]: https://example.com"),
+        ("blockquote", "> Цитата с **выделением**\n> вторая строка"),
+        ("nested-quote", "> > Вложенная цитата"),
+        ("bullets", "* пункт\n+ второй\n- третий"),
+        ("ordered", "1. Первый\n2. Второй\n10. Десятый"),
+        ("task-list", "- [ ] задача\n- [x] сделано"),
+        (
+            "table",
+            "| Движок | Статус |\n|---|---|\n| GigaEdge | готов |",
+        ),
+        ("hr", "Текст\n\n---\n\n***\n\n___"),
+        ("html", "<div>текст</div>\n\n<!-- комментарий -->"),
+        ("escape", r"Звёздочка \* не курсив"),
+        ("footnote", "Текст[^1]\n\n[^1]: сноска"),
+        ("hash-ref", "Смотри #360 и #441, C# и цвет #fff"),
+        ("template", "Шаблон {{ name }} и {% if %}"),
+        (
+            "url-frag",
+            "https://example.com/page#section и mail@example.com",
+        ),
+        ("math", "Формула $x^2 + y^2$ и блок $$a=b$$"),
+    ];
+    for (case, input) in cases {
+        let mut pipeline = TTSPipeline::new();
+        let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_only_engine_alphabet(&out.text, case);
+    }
+}
+
+#[test]
+fn pipeline_reads_the_remaining_markdown_constructs() {
+    let cases: [(&str, &str, &str); 12] = [
+        (
+            "setext",
+            "Заголовок\n=========\n\nПодзаголовок\n-----------",
+            "Заголовок\n\nПодзаголовок",
+        ),
+        (
+            "fenced-tilde",
+            "~~~rust\nfn main() {}\n~~~",
+            "далее следует пример кода на раст",
+        ),
+        ("strike", "~~зачёркнутый~~ текст", "зачёркнутый текст"),
+        (
+            "ref-link",
+            "Текст [ссылка][1]\n\n[1]: https://example.com",
+            "Текст ссылка",
+        ),
+        ("image", "![схема](https://example.com/a.png)", "схема"),
+        (
+            "task-list",
+            "- [ ] задача\n- [x] сделано",
+            "задача\nсделано",
+        ),
+        ("footnote", "Текст[^1]\n\n[^1]: сноска", "Текст\n\nсноска"),
+        ("escape", r"Звёздочка \* не курсив", "Звёздочка не курсив"),
+        (
+            "hash-ref",
+            "Смотри #360 и #441",
+            "Смотри номер триста шестьдесят и номер четыреста сорок один",
+        ),
+        (
+            "autolink",
+            "См. <https://example.com>",
+            "См. эйч ти ти пи эс двоеточие слэш слэш экзампл точка ком",
+        ),
+        (
+            "math",
+            "Формула $x^2 + y^2$",
+            "Формула икс^два плюс вай^два",
+        ),
+        ("template", "Шаблон {{ name }}", "Шаблон нейм"),
+    ];
+    for (case, input, expected) in cases {
+        let mut pipeline = TTSPipeline::new();
+        let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "case {case}");
+    }
+}

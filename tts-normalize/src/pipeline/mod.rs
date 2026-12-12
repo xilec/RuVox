@@ -125,6 +125,97 @@ fn re_md_link_full() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\[([^\]]+)\]\([^)]+\)").expect("valid regex"))
 }
 
+/// A backslash escape in Markdown: `\*` is a literal star, not markup.
+fn re_md_escape() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\\([\\`*_{}\[\]()#+\-.!>~|])").expect("valid regex"))
+}
+
+/// A task-list checkbox after a bullet: `- [ ] text` / `- [x] text`.
+fn re_md_task_marker() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+").expect("valid regex"))
+}
+
+/// A footnote definition marker: the label is structure, its text is speech.
+fn re_md_footnote_definition() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*\[\^[^\]]+\]:[ \t]*").expect("valid regex"))
+}
+
+/// A link reference definition line: `[label]: url "title"`.
+fn re_md_reference_definition() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*\[[^\]]+\]:[^\n]*(?:\n|$)").expect("valid regex"))
+}
+
+/// A footnote reference in running text: `[^1]`.
+fn re_md_footnote_reference() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\[\^[^\]]+\]").expect("valid regex"))
+}
+
+/// A reference-style link: `[text][label]` or `[text][]`.
+fn re_md_reference_link() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\[([^\]]+)\]\[[^\]]*\]").expect("valid regex"))
+}
+
+/// An image: `![alt](url)` keeps its alt text and loses the address.
+fn re_md_image() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"!\[([^\]]*)\]\([^)]+\)").expect("valid regex"))
+}
+
+/// Block math: `$$ ... $$`. The delimiters are structure, the formula is read.
+fn re_md_math_block() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\$\$([^\n]+?)\$\$").expect("valid regex"))
+}
+
+/// Inline math: `$ ... $`. A span is math only when it carries a marker no
+/// price would (`5 долларов` in a price tag, `^` or `=` in a formula).
+fn re_md_math_inline() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\$([^$\n]+?)\$").expect("valid regex"))
+}
+
+/// Template markers: `{{ name }}` and `{% if %}` are render syntax, not
+/// speech. The marker carries the padding next to it, so removing it leaves one
+/// space instead of two; a marker at the edge of the line loses its space to the
+/// final trim.
+fn re_md_template() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"[ \t]*\{\{[ \t]*|[ \t]*\{%[ \t]*|[ \t]*\}\}|[ \t]*%\}").expect("valid regex")
+    })
+}
+
+/// A setext heading underline: a line of `=` or `-` under its text. The text
+/// is the heading; the underline itself is structure. A thematic break matches
+/// the same shape and is structure too, so dropping the line is safe for both.
+fn re_md_setext_underline() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:={3,}|-{3,})[ \t]*$\n?").expect("valid regex"))
+}
+
+/// An autolink: `<https://example.com>` or `<user@example.com>`. The brackets
+/// are structure; the address inside goes through the URL phase.
+fn re_md_autolink() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"<((?:[a-zA-Z][a-zA-Z0-9+.-]*://[^>\s]+)|(?:[^<>\s]+@[^<>\s]+\.[a-zA-Z]{2,}))>")
+            .expect("valid regex")
+    })
+}
+
+/// A struck-out run: `~~text~~` reads as its text. A lone tilde (an
+/// approximation sign) has no closing pair and is left alone.
+fn re_md_strikethrough() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"~~([^~\n]+)~~").expect("valid regex"))
+}
+
 fn re_md_list_number() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?m)^(\d+)\.\s+").expect("valid regex"))
@@ -904,15 +995,23 @@ impl TTSPipeline {
             && !transformed.contains('=')
             && !transformed.contains('*')
             && !transformed.contains('_')
+            && !transformed.contains('[')
+            && !transformed.contains(']')
+            && !transformed.contains('#')
+            && !transformed.contains('{')
+            && !transformed.contains('}')
         {
             return;
         }
 
         let chars: Vec<char> = transformed.chars().collect();
         // The arithmetic reading of a surviving `*` is decided on the source
-        // text: the digit phases have already turned `2*3` into "два*три", so
-        // the neighbours in the working text no longer carry the digits.
-        let original: Vec<char> = if transformed.contains('*') {
+        // The arithmetic reading of a surviving `*` and the reference reading
+        // of a surviving `#` are decided on the source text: the digit phases
+        // have already turned `2*3` into "два*три" and `#360` into
+        // "#триста шестьдесят", so the neighbours in the working text no longer
+        // carry the digits.
+        let original: Vec<char> = if transformed.contains('*') || transformed.contains('#') {
             mapping.original.chars().collect()
         } else {
             Vec::new()
@@ -951,10 +1050,13 @@ impl TTSPipeline {
             // words it stood between would glue together.
             let glued = text.chars().next_back().is_some_and(|c| !c.is_whitespace())
                 && chars.get(end).is_some_and(|c| !c.is_whitespace());
-            // An underscore that survived every phase (a dunder the emphasis
-            // pass did not pair, a key, an aligned snippet) is a separator, not
-            // a spoken character: no engine alphabet carries it.
-            if character == '_' {
+            // A bracket, a backslash, a brace, a percent or a dollar sign that
+            // survived every phase (an unpaired marker, a template fragment, a
+            // delimiter of a construct not recognized as math) is structure, not
+            // speech: no engine alphabet carries it, so it reads as a separator.
+            // A price keeps its currency word from the numeric phase, which
+            // consumed the sign before this point.
+            if matches!(character, '_' | '[' | ']' | '{' | '}' | '$') {
                 if glued {
                     text.push(' ');
                     char_map.push((range.0, mapping.char_map[end - 1].1));
@@ -989,7 +1091,7 @@ impl TTSPipeline {
                     continue;
                 }
             }
-            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*');
+            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#');
             if !readable {
                 for symbol_character in &chars[index..end] {
                     text.push(*symbol_character);
@@ -1004,6 +1106,14 @@ impl TTSPipeline {
             let reading = match character {
                 '/' => vec!["слэш"; end - index].join(" "),
                 '=' => vec!["равно"; end - index].join(" "),
+                // An issue or pull-request reference: the source had a digit
+                // right after the hash, so the hash names a number.
+                '#' if original
+                    .get(range.1)
+                    .is_some_and(|next| next.is_ascii_digit()) =>
+                {
+                    "номер".to_string()
+                }
                 _ => self.symbol_reading(character, end - index),
             };
             // This runs after the whitespace post-processing, so the padding is
@@ -1154,18 +1264,104 @@ impl TTSPipeline {
             .join(" ")
     }
 
+    /// Strip the markers around a Markdown construct while keeping its text
+    /// editable by the later phases.
+    ///
+    /// Replacing the whole construct at once would map every text character to
+    /// the full match, and `TrackedText` skips already-replaced regions, so a
+    /// link text or an image alt text would never reach the identifier or the
+    /// English phase. The marker ranges are removed separately instead; a
+    /// prefix glued to a preceding word gains a space, or the two would merge.
+    fn strip_markdown_markers(
+        &self,
+        tracked: &mut TrackedText,
+        pattern: &Regex,
+        text_group: usize,
+    ) {
+        let snapshot = tracked.text().to_string();
+        let mut ranges: Vec<(usize, usize, bool)> = Vec::with_capacity(8);
+        for caps in pattern.captures_iter(&snapshot) {
+            let whole = caps.get(0).expect("whole match");
+            let text = caps.get(text_group).expect("text capture");
+            let prefix_glued = !snapshot[..whole.start()]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+            ranges.push((whole.start(), text.start(), prefix_glued));
+            ranges.push((text.end(), whole.end(), false));
+        }
+        ranges.sort_unstable_by_key(|range| std::cmp::Reverse(range.0));
+        for (start, end, glued) in ranges {
+            let replacement = if glued { " " } else { "" };
+            tracked.replace_byte_range(start, end, replacement);
+        }
+    }
+
     fn process_markdown_tracked(&self, tracked: &mut TrackedText, expand_digits: bool) {
+        // A backslash escapes the next Markdown punctuation and carries no
+        // sound of its own: `\*` is a literal star, `\_` a literal underscore.
+        // The unescape runs before the emphasis scan, so an escaped delimiter
+        // is never paired as markup.
+        tracked.sub(re_md_escape(), |caps| {
+            caps.get(1).expect("capture group").as_str().to_string()
+        });
         // Emphasis delimiters are formatting, not speech (issue #441). Runs
         // before the numbered-list pass, so a bolded `**1.` still starts its
         // line with the marker and reads as "первое:".
         normalizers::emphasis::strip(tracked);
+        // Strikethrough is formatting like emphasis: `~~текст~~` is its text,
+        // while a lone `~` (an approximation sign) has no pair and stays.
+        self.strip_markdown_markers(tracked, re_md_strikethrough(), 1);
         tracked.sub(re_heading(), |_| String::new());
+        // A setext heading underline (`===` / `---` on its own line) is
+        // structure: the heading text above it already carries the content, and
+        // the operator phase would otherwise read the line as `строго равно`.
+        tracked.sub(re_md_setext_underline(), |_| String::new());
         // Blockquote markers are structure, not speech; leaving them in the
         // text also trips the TeraTTS tag validation on a leading `>`.
         tracked.sub(re_blockquote(), |_| String::new());
         // Bullet markers are structure as well: a `*` bullet would otherwise
         // read as "умножить", a `+` bullet as "плюс".
         tracked.sub(re_md_bullet(), |_| String::new());
+
+        // Task-list checkboxes, footnote and link reference definitions are
+        // structure too. A footnote keeps its text; a link definition goes
+        // whole, because the URL it carries is not speech.
+        tracked.sub(re_md_task_marker(), |_| String::new());
+        tracked.sub(re_md_footnote_definition(), |_| String::new());
+        tracked.sub(re_md_reference_definition(), |_| String::new());
+        tracked.sub(re_md_footnote_reference(), |_| String::new());
+        self.strip_markdown_markers(tracked, re_md_reference_link(), 1);
+        self.strip_markdown_markers(tracked, re_md_image(), 1);
+
+        // Math delimiters are structure and the formula between them is read.
+        // Only the delimiters are removed: replacing the whole span with its
+        // content would mark the formula as already replaced and the English
+        // and identifier phases would skip it. An inline `$...$` counts as
+        // math only when it carries a marker a price would not (`^`, `=`, `_`,
+        // a brace): `$5` stays a price.
+        self.strip_markdown_markers(tracked, re_md_math_block(), 1);
+        {
+            let snapshot = tracked.text().to_string();
+            let mut ranges: Vec<(usize, usize)> = Vec::new();
+            for caps in re_md_math_inline().captures_iter(&snapshot) {
+                let whole = caps.get(0).expect("whole match");
+                let content = caps.get(1).expect("capture group");
+                if content.as_str().contains(['^', '=', '_', '{', '}']) {
+                    ranges.push((whole.start(), content.start()));
+                    ranges.push((content.end(), whole.end()));
+                }
+            }
+            ranges.sort_unstable_by_key(|range| std::cmp::Reverse(range.0));
+            for (start, end) in ranges {
+                tracked.replace_byte_range(start, end, "");
+            }
+        }
+        // A template's markers are render syntax: `{{ name }}` reads its name.
+        tracked.sub(re_md_template(), |_| " ".to_string());
+        // An autolink keeps its address and loses the angle brackets; the URL
+        // phase then reads the address the same way it reads a bare one.
+        self.strip_markdown_markers(tracked, re_md_autolink(), 1);
 
         // Markdown links: [text](url) → text (link text preserved for further normalization).
         //
