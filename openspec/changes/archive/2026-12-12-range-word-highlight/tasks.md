@@ -72,6 +72,6 @@
 - [x] 6.4 Re-run the WebKitGTK harness against the shipped modules
   (`tmp/bench-real/`): 2 000/20 000/100 000 words, index build 4/24/79 ms, word
   switch 0.001/0.002/0.005 ms, range rect 0.010/0.038/0.735 ms.
-- [ ] 6.5 Manual pass in the dev app: pause/resume on a markdown article with code
+- [x] 6.5 Manual pass in the dev app: pause/resume on a markdown article with code
   and a table, seek both directions, entry switch, finish.
-- [ ] 6.6 Archive the change after the manual pass.
+- [x] 6.6 Archive the change after the manual pass.
