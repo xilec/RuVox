@@ -532,9 +532,17 @@ impl CodeIdentifierNormalizer {
             let ch = bytes[i] as char;
 
             if ch.is_ascii_digit() {
-                // Consume digit run
+                // Consume a version-like run as one part: a dot between two
+                // digit runs is a separator, and `read_mixed_part` reads it as
+                // «точка», so `Qwen2.5` keeps its decimal reading.
                 while i < len && (bytes[i] as char).is_ascii_digit() {
                     i += 1;
+                }
+                while i + 1 < len && bytes[i] == b'.' && (bytes[i + 1] as char).is_ascii_digit() {
+                    i += 1;
+                    while i < len && (bytes[i] as char).is_ascii_digit() {
+                        i += 1;
+                    }
                 }
                 parts.push(&identifier[start..i]);
             } else if ch.is_ascii_uppercase() {

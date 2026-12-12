@@ -1129,6 +1129,49 @@ fn letter_digit_tokens_are_narrated_with_the_profile_route() {
 }
 
 #[test]
+fn mixed_case_letter_digit_tokens_are_narrated_as_identifiers() {
+    // A digit glued to the word leaves no word boundary, so the English scan
+    // could not see the token and the one-case letter-digit rule skipped it too;
+    // the identifier phase owns the whole token instead (#450).
+    let mut p = TTSPipeline::new();
+    let cases = [
+        ("Qwen4", "квен четыре"),
+        ("Web3", "веб три"),
+        ("Kimi2", "кими два"),
+        ("Claude4", "клод четыре"),
+        ("iPhone14", "ай фоун четырнадцать"),
+        ("getUserData2", "гет юзер дата два"),
+        ("DeepSeek3", "дип сик три"),
+        ("ChatGPT4", "чат джи пи ти четыре"),
+        ("GPT4o", "джи пи ти четыре о"),
+        ("Qwen2.5", "квен два точка пять"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_alphanumeric()),
+            "Latin or digits left for a narrating profile: {input:?} -> {:?}",
+            out.text
+        );
+    }
+}
+
+#[test]
+fn mixed_case_letter_digit_tokens_stay_native_and_are_annotated() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("Qwen4 и getUserData2", native_profile());
+    assert_eq!(out.text, "Qwen4 и getUserData2");
+    let kinds: Vec<_> = out.spans.iter().map(|s| s.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![SpanKind::CodeIdentifier, SpanKind::CodeIdentifier]
+    );
+    assert_eq!(span_text(&out.text, &out.spans[0]), "Qwen4");
+    assert_eq!(span_text(&out.text, &out.spans[1]), "getUserData2");
+}
+
+#[test]
 fn letter_digit_token_respects_the_digits_route() {
     let mut p = TTSPipeline::new();
     let profile = TextProfile {

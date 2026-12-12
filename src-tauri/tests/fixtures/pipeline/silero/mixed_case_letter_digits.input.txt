@@ -1,0 +1,1 @@
+Сравнил Qwen4, Web3 и getUserData2 с DeepSeek3, GPT4o и Qwen2.5.

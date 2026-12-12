@@ -299,6 +299,36 @@ fn re_pascal() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\b([A-Z][a-z]+(?:[A-Z][a-z]+)+)\b").expect("valid regex"))
 }
 
+/// A Latin token whose letter run mixes cases and ends with a digit run
+/// (`Qwen4`, `Web3`, `getUserData2`, `ChatGPT4`).
+///
+/// Neither scan in the English phase can claim it: `re_english_words` needs a
+/// word boundary, and a digit is a word character, so no boundary falls between
+/// the letters and the digits; `re_mixed_alnum` requires the whole letter run to
+/// be one case. A mixed-case run is an identifier, so its digit suffix belongs
+/// to the identifier phase too.
+fn re_mixed_case_alnum() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        // Either an upper-case letter before a lower-case one, or the reverse:
+        // together they cover every letter run that carries both cases.
+        Regex::new(
+            r"\b(?:[A-Za-z]*[A-Z][A-Za-z]*[a-z][A-Za-z]*|[A-Za-z]*[a-z][A-Za-z]*[A-Z][A-Za-z]*)\d+(?:\.\d+)*\b",
+        )
+        .expect("valid regex")
+    })
+}
+
+/// An all-caps run with a digit and a lowercase tail (`GPT4o`).
+///
+/// `re_alnum_abbrev` owns the same run without the tail, and
+/// [`re_mixed_case_alnum`] needs both cases in the letter run before the
+/// digits, so this shape escaped both.
+fn re_alnum_tail() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\b([A-Z]{2,}\d+[a-z]+)\b").expect("valid regex"))
+}
+
 fn re_snake() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -320,11 +350,18 @@ fn re_kebab() -> &'static Regex {
 /// the profile leaves identifiers to the engine while the user asked for
 /// Russian prose.
 fn find_identifier_ranges(text: &str) -> Vec<(usize, usize)> {
-    let mut ranges: Vec<(usize, usize)> = [re_camel_lower(), re_pascal(), re_snake(), re_kebab()]
-        .into_iter()
-        .flat_map(|pattern| pattern.find_iter(text))
-        .map(|m| (m.start(), m.end()))
-        .collect();
+    let mut ranges: Vec<(usize, usize)> = [
+        re_camel_lower(),
+        re_pascal(),
+        re_mixed_case_alnum(),
+        re_alnum_tail(),
+        re_snake(),
+        re_kebab(),
+    ]
+    .into_iter()
+    .flat_map(|pattern| pattern.find_iter(text))
+    .map(|m| (m.start(), m.end()))
+    .collect();
     ranges.sort_unstable();
     // The kebab pattern claims a whole token while the camel or Pascal pattern
     // claims an identifier nested in it (`my-app-getUserData-flag`: both
@@ -894,6 +931,12 @@ impl TTSPipeline {
                 code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
             });
             tracked.sub(re_pascal(), |caps| {
+                code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            });
+            tracked.sub(re_mixed_case_alnum(), |caps| {
+                code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            });
+            tracked.sub(re_alnum_tail(), |caps| {
                 code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
             });
             tracked.sub(re_snake(), |caps| {

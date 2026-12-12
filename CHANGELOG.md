@@ -7,6 +7,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Fixed
+- **Model names with a version no longer leak Latin.** A word glued to digits
+  (`Qwen4`, `Web3`, `getUserData2`, `ChatGPT4`) or an abbreviation with a
+  lower-case tail (`GPT4o`) reads in Russian, and a version dot inside the
+  suffix stays «точка» (`Qwen2.5`), so the preview no longer blocks a whole
+  article on the first Latin character (#450).
+
 - **Word highlighting no longer sticks after a pause.** The active word is
   painted through the CSS Custom Highlight API, so resuming playback cannot
   leave the previous word marked; words in inline code, fenced code blocks
