@@ -55,5 +55,5 @@
 - [x] 4.4 Probe the reported text and the case matrix through the GigaEdge
       profile: no `*`/`_` reaches the engine, `2*3` still reads «умножить».
 - [x] 4.5 `openspec validate markdown-emphasis --strict` passes.
-- [ ] 4.6 Archive the change and commit the synced spec (autonomous per the
+- [x] 4.6 Archive the change and commit the synced spec (autonomous per the
       branch workflow).

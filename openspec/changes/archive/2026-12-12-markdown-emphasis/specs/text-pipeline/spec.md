@@ -347,9 +347,9 @@ alphabet-gated model reports it unreadable and blocks the preview (issue #441).
 Invariant: the text handed to an engine SHALL NOT contain a stray `<`, `>`,
 `+`, `/`, `=` or `*`, nor any `_`, outside a native code-block span (those
 spans are restored after every narrating phase, and the TeraTTS adapter
-delimiters before wrapping), and SHALL NOT contain a `+` other than a
-dictionary stress mark. TeraTTS reads a `+` as the stress marker its frontend
-writes before a stressed vowel, and it strips every `+` from the source words
+neutralises their tag delimiters before wrapping), and SHALL NOT contain a `+`
+other than a dictionary stress mark. TeraTTS reads a `+` as the stress marker
+its frontend writes before a stressed vowel, and it strips every `+` from the source words
 when it aligns timestamps, so a stray one both misleads the model and breaks
 the word-count alignment. A stray `/` is worse than a lost character: the
 Russian engines drop it without a pause and glue the two neighbours into one
