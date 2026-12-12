@@ -27,7 +27,10 @@ decoder: `&amp;` reads «амперсанд», `&lt;` and `&gt;` «меньше�
 ASCII letter its letter name, a digit its digit word, a quote-like entity the
 quote mark, and anything else a space. An unknown entity SHALL be dropped
 whole. A literal `&` that survived every phase SHALL read «амперсанд» from the
-shared table, so an encoded and a literal ampersand read the same.
+shared table, so an encoded and a literal ampersand read the same. A symbol
+inside an inline-code span SHALL read from that table as well, because the
+code-word chain passes an unrecognized symbol through unchanged: `` `&` ``
+reads «амперсанд» and `` `|` `` reads «пайп».
 
 Invariant: the text handed to an alphabet-gated engine SHALL NOT contain `#`,
 `[`, `]`, `{`, `}`, `$`, `&` or `\` outside a native code-block span, so a
@@ -89,3 +92,10 @@ with the "Символ вне алфавита движка" card.
 - GIVEN the input "путь C:\\tmp\\app.yml"
 - WHEN the pipeline processes it with the GigaEdge profile
 - THEN the output reads "путь си двоеточие бэкслэш темп бэкслэш апп точка имл"
+
+#### Scenario: Symbol inside inline code is named
+
+- GIVEN the inputs "символ `&` в коде" and "запусти `ls | grep`"
+- WHEN the pipeline processes them with the GigaEdge profile
+- THEN they read "символ амперсанд в коде" and "запусти лс пайп греп", and
+  neither contains a bare symbol

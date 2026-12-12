@@ -23,7 +23,9 @@ unread behavior with a note calling it a pre-existing gap.
   «больше», `&nbsp;` a space, `&mdash;` a dash, a numeric entity the letter name,
   digit word or punctuation mark it encodes, an unknown entity dropped.
 - A literal `&` that survives the phases reads «амперсанд» from the shared
-  symbol table, so an encoded and a literal ampersand read the same.
+  symbol table, so an encoded and a literal ampersand read the same. A symbol
+  inside an inline-code span names the same way, so `` `&` `` does not keep the
+  character the code-word chain passed through.
 - The path regex recognizes a drive-prefixed Windows path, and the path phase
   reads it through the same `normalize_filepath` a rooted POSIX path uses.
 - A backslash that survived the escape, path and math passes is dropped as a

@@ -42,6 +42,9 @@ the same predicate, so a Windows path in backticks reads the same way.
    ignores the extra space.
 2. **Named entities use the symbol table's wording.** `&amp;` produces
    «амперсанд», the same word a literal `&` gets, so the two paths cannot drift.
+   The inline-code route consults the same table for a span that is a bare
+   symbol: the code-word chain passes an unrecognized character through, and the
+   span is a replaced region no later phase can rewrite.
 3. **`%` and `\` are treated differently.** A percentage keeps `%` because a
    native profile reads it; a backslash outside a path is not meaningful to any
    engine, so the leftover phase drops it as a boundary. Inside a path the path

@@ -1309,6 +1309,14 @@ impl TTSPipeline {
     fn normalize_code_words(&self, code: &str) -> String {
         code.split_whitespace()
             .map(|word| {
+                // A lone symbol (`&`, `|`, `$`) is not a code word: the code
+                // chain passes it through, and an engine whose alphabet lacks
+                // it drops the segment. The shared table names it instead, so
+                // `` `&` `` reads the same as a literal ampersand in prose.
+                let reading = self.symbol_normalizer.normalize(word);
+                if reading != word {
+                    return reading.to_string();
+                }
                 let lower = word.to_lowercase();
                 // Underscores win over dashes, mirroring the phase's own
                 // branch order, so `--dry_run` splits like `dry_run`.

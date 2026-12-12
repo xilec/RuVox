@@ -5,6 +5,9 @@
       the character encodes, an unknown entity dropped.
 - [x] 1.2 Speak a surviving `&` as «амперсанд» from the shared symbol table, so
       an encoded and a literal ampersand read the same.
+- [x] 1.3 Read a symbol inside an inline-code span from the same table, so
+      `` `&` `` and `` `|` `` name their characters instead of passing them
+      through.
 
 ## 2. Backslashes and paths
 

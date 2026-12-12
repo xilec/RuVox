@@ -2405,7 +2405,7 @@ fn squeezed(text: &str) -> String {
 
 #[test]
 fn pipeline_reads_html_entities_and_windows_paths() {
-    let cases: [(&str, &str, &str); 6] = [
+    let cases: [(&str, &str, &str); 8] = [
         (
             "entities",
             "A &amp; B, &#171;цитата&#187; и дефис&#8212;тут",
@@ -2424,6 +2424,16 @@ fn pipeline_reads_html_entities_and_windows_paths() {
             "путь си двоеточие бэкслэш темп бэкслэш апп точка имл",
         ),
         ("stray-backslash", r"слэш \q и конец", "слэш кью и конец"),
+        (
+            "inline-code-amp",
+            "символ `&` в коде",
+            "символ амперсанд в коде",
+        ),
+        (
+            "inline-code-pipe",
+            "запусти `ls | grep`",
+            "запусти лс пайп греп",
+        ),
     ];
     for (case, input, expected) in cases {
         let mut pipeline = TTSPipeline::new();

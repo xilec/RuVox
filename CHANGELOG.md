@@ -35,8 +35,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   `&amp;`, `&nbsp;`, `&mdash;` and numeric entities read as the character they
   encode, a `C:\` path is read whole instead of leaving backslashes, and a
   backslash that survived every Markdown pass becomes a word boundary — so a
-  pasted document no longer trips an engine's unreadable-character gate on
-  them.
+  a pasted document no longer trips an engine's unreadable-character gate on
+  them; a bare symbol in inline code (`&`, `|`) is named from the same table
+  instead of reaching the engine.
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
