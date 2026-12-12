@@ -1744,6 +1744,12 @@ fn pipeline_never_emits_markup_characters_for_prose() {
         "если a >= b",
         "если a <= b",
         "стрелка -> туда",
+        "**жирный** текст",
+        "_курсив_ и __жирный__",
+        "2*3=6",
+        "**kwargs и args",
+        "файл `*.rs`",
+        "__init__.py",
     ];
     for profile in [
         &profiles::SILERO_PROFILE,
@@ -1755,10 +1761,37 @@ fn pipeline_never_emits_markup_characters_for_prose() {
             let mut p = TTSPipeline::new();
             let text = p.process_for_engine(input, profile).text;
             assert!(
-                !text.contains('<') && !text.contains('>'),
+                !text.contains('<')
+                    && !text.contains('>')
+                    && !text.contains('*')
+                    && !text.contains('_'),
                 "profile left markup in {text:?} for input {input:?}"
             );
         }
+    }
+}
+
+/// Markdown emphasis is structure, not speech: the markers carry no sound and
+/// a model alphabet without `*` (GigaEdge, Silero) made the preview refuse the
+/// whole text (issue #441). The bolded numbered item also pins the phase
+/// order — emphasis is stripped before the list marker is rewritten.
+#[test]
+fn pipeline_strips_markdown_emphasis() {
+    let cases = [
+        ("**жирный** текст", "жирный текст"),
+        ("_курсив_ и __жирный__", "курсив и жирный"),
+        ("***оба***", "оба"),
+        ("**1. Пункт**", "первое:Пункт"),
+        ("* пункт", "пункт"),
+        ("+ пункт", "пункт"),
+        ("2*3", "два умножить три"),
+        ("2**3", "два степень три"),
+        ("get_user_data", "гет юзер дата"),
+        ("слово**склейка**слово", "слово склейка слово"),
+    ];
+    for (input, expected) in cases {
+        let mut p = TTSPipeline::new();
+        assert_eq!(p.process_text(input), expected, "input {input:?}");
     }
 }
 

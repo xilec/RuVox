@@ -16,6 +16,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   form URL fits; a longer text is saved to `bug-reports/`, the body names the
   path for a manual attach, and a «Показать файл» notification reveals that
   file in the file manager.
+- **Markdown emphasis no longer reaches the engine.** Bold and italic markers
+  (`**жирный**`, `_курсив_`) are stripped as structure, `*`/`+` list bullets
+  are dropped, and a surviving `*`/`_` is spoken or removed by the leftover
+  phase — so a pasted article synthesizes on GigaEdge instead of tripping its
+  unreadable-character gate (#441).
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 

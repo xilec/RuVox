@@ -654,5 +654,5 @@
     ]
   ],
   "original": "grep -r mdrfckr /root/.ssh /home/*/.ssh 2>/dev/null crontab -l; ls -la /etc/cron.d lastb | head -50",
-  "transformed": "grep -r mdrfckr слэш рут слэш точка сш слэш хоум слэш*слэш точка сш два больше слэш дев слэш налл crontab -l; ls -la слэш етс слэш крон точка д lastb | head -fifty"
+  "transformed": "grep -r mdrfckr слэш рут слэш точка сш слэш хоум слэш слэш точка сш два больше слэш дев слэш налл crontab -l; ls -la слэш етс слэш крон точка д lastb | head -fifty"
 }

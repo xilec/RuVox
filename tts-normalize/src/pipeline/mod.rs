@@ -109,6 +109,16 @@ fn re_blockquote() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?m)^(?:[ \t]*>[ \t]?)+").expect("valid regex"))
 }
 
+/// A `*` or `+` list bullet at the start of a line is structure, not speech.
+///
+/// `-` is deliberately absent: a leading dash is also the dialogue dash, the
+/// dash phase already gives it a pause, and an engine reads it as punctuation
+/// — stripping it would change plain-text reading for no gain.
+fn re_md_bullet() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*[*+][ \t]+").expect("valid regex"))
+}
+
 fn re_md_link_full() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Match full [text](url).
@@ -892,11 +902,21 @@ impl TTSPipeline {
             && !transformed.contains('+')
             && !transformed.contains('/')
             && !transformed.contains('=')
+            && !transformed.contains('*')
+            && !transformed.contains('_')
         {
             return;
         }
 
         let chars: Vec<char> = transformed.chars().collect();
+        // The arithmetic reading of a surviving `*` is decided on the source
+        // text: the digit phases have already turned `2*3` into "два*три", so
+        // the neighbours in the working text no longer carry the digits.
+        let original: Vec<char> = if transformed.contains('*') {
+            mapping.original.chars().collect()
+        } else {
+            Vec::new()
+        };
         let mut text = String::with_capacity(transformed.len() + 32);
         let mut char_map = Vec::with_capacity(mapping.char_map.len() + 32);
         let mut index = 0;
@@ -913,7 +933,7 @@ impl TTSPipeline {
             }
             // A run of the same sign is one token, so "++" reads twice but
             // never with a stray space between two separate visits.
-            let end = if matches!(character, '+' | '/' | '=') {
+            let end = if matches!(character, '+' | '/' | '=' | '*') {
                 let mut end = index + 1;
                 while end < chars.len() && chars[end] == character {
                     end += 1;
@@ -922,7 +942,47 @@ impl TTSPipeline {
             } else {
                 index + 1
             };
-            let readable = matches!(character, '<' | '>' | '+' | '/' | '=');
+            // A separator dropped from between two words needs a space, or the
+            // words it stood between would glue together.
+            let glued = text.chars().next_back().is_some_and(|c| !c.is_whitespace())
+                && chars.get(end).is_some_and(|c| !c.is_whitespace());
+            // An underscore that survived every phase (a dunder the emphasis
+            // pass did not pair, a key, an aligned snippet) is a separator, not
+            // a spoken character: no engine alphabet carries it.
+            if character == '_' {
+                if glued {
+                    text.push(' ');
+                    char_map.push((range.0, mapping.char_map[end - 1].1));
+                }
+                index = end;
+                continue;
+            }
+            // A star that survived emphasis pairing is a wildcard or a
+            // fragment of broken markup, not arithmetic: `/home/*/.ssh` reads
+            // as words, while `2*3` keeps its multiplication reading.
+            if character == '*' {
+                // The whole run, not just its first character: `2**3` is one
+                // two-sign operator whose neighbours are the digits.
+                let after_run = mapping.char_map[end - 1].1;
+                let before = range.0.checked_sub(1).and_then(|at| original.get(at));
+                let arithmetic = match (before, original.get(after_run)) {
+                    (Some(before), Some(after)) => {
+                        before.is_alphanumeric()
+                            && after.is_alphanumeric()
+                            && (before.is_ascii_digit() || after.is_ascii_digit())
+                    }
+                    _ => false,
+                };
+                if !arithmetic {
+                    if glued {
+                        text.push(' ');
+                        char_map.push((range.0, mapping.char_map[end - 1].1));
+                    }
+                    index = end;
+                    continue;
+                }
+            }
+            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*');
             if !readable {
                 for symbol_character in &chars[index..end] {
                     text.push(*symbol_character);
@@ -1088,10 +1148,17 @@ impl TTSPipeline {
     }
 
     fn process_markdown_tracked(&self, tracked: &mut TrackedText, expand_digits: bool) {
+        // Emphasis delimiters are formatting, not speech (issue #441). Runs
+        // before the numbered-list pass, so a bolded `**1.` still starts its
+        // line with the marker and reads as "первое:".
+        normalizers::emphasis::strip(tracked);
         tracked.sub(re_heading(), |_| String::new());
         // Blockquote markers are structure, not speech; leaving them in the
         // text also trips the TeraTTS tag validation on a leading `>`.
         tracked.sub(re_blockquote(), |_| String::new());
+        // Bullet markers are structure as well: a `*` bullet would otherwise
+        // read as "умножить", a `+` bullet as "плюс".
+        tracked.sub(re_md_bullet(), |_| String::new());
 
         // Markdown links: [text](url) → text (link text preserved for further normalization).
         //
