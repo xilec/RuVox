@@ -17,11 +17,11 @@ use crate::pipeline::constants::{ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS};
 use crate::pipeline::normalizers::abbreviations::AbbreviationNormalizer;
 use crate::pipeline::normalizers::code::CodeIdentifierNormalizer;
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
-use crate::pipeline::normalizers::english::EnglishNormalizer;
+use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
 use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
 use crate::pipeline::normalizers::urls::{URLPathNormalizer, is_known_tld};
-use crate::pipeline::numeric::{NumberRoute, NumericRouting, NumericSpanNormalizer};
+use crate::pipeline::numeric::{NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word};
 use crate::pipeline::spans::{
     RecordedSpan, byte_to_char_offsets, debug_assert_spans, record_byte_ranges, record_native,
     record_native_excluding, resolve_spans,
@@ -72,10 +72,15 @@ fn re_ip() -> &'static Regex {
 
 fn re_path() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    // Lookbehind is not supported; the closure filters out false positives.
+    // Lookbehind is not supported; the closure filters out false positives. A
+    // drive-prefixed Windows path (`C:\\users\\app.yml`) is a path on the same
+    // footing as a rooted POSIX one, so the prose reads it instead of leaving
+    // backslashes and Latin fragments to the engine.
     RE.get_or_init(|| {
-        Regex::new(r"([~/][a-zA-Z0-9_./ \-]+\.[a-zA-Z0-9]+|[~/][a-zA-Z0-9_./\-]+)")
-            .expect("valid regex")
+        Regex::new(
+            r#"([A-Za-z]:\\[^\s<>"']+|[~/][a-zA-Z0-9_./ \-]+\.[a-zA-Z0-9]+|[~/][a-zA-Z0-9_./\-]+)"#,
+        )
+        .expect("valid regex")
     })
 }
 
@@ -84,17 +89,22 @@ fn re_inline_code() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"`([^`\n]+)`").expect("valid regex"))
 }
 
-/// Whether a token is a filesystem path: it starts at the root, at the home
-/// directory or with an explicit relative prefix, and carries at least one
-/// separator. Both the prose path phase and the inline-code phase decide
-/// path-likeness here; the prose regex can only produce the rooted forms, so
-/// the relative prefixes are what inline code adds.
+/// Whether a token is a filesystem path: it is rooted (`/`), home-relative (`~`),
+/// explicitly relative (`./`, `../`) or drive-prefixed (`C:\\users`), and it
+/// carries at least one separator. Both the prose path phase and the inline-code
+/// phase decide path-likeness here; the prose regex can only produce the rooted
+/// forms, so the relative prefixes and the drive form are what inline code adds.
 fn is_filesystem_path(token: &str) -> bool {
-    (token.starts_with('/')
-        || token.starts_with('~')
-        || token.starts_with("./")
-        || token.starts_with("../"))
-        && token.contains('/')
+    let drive_prefixed = token.len() > 2
+        && token.as_bytes()[0].is_ascii_alphabetic()
+        && token.as_bytes()[1] == b':'
+        && token.as_bytes()[2] == b'\\';
+    drive_prefixed
+        || ((token.starts_with('/')
+            || token.starts_with('~')
+            || token.starts_with("./")
+            || token.starts_with("../"))
+            && token.contains('/'))
 }
 
 fn re_heading() -> &'static Regex {
@@ -214,6 +224,64 @@ fn re_md_autolink() -> &'static Regex {
 fn re_md_strikethrough() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"~~([^~\n]+)~~").expect("valid regex"))
+}
+
+/// An HTML entity: `&amp;`, `&nbsp;`, `&#8212;`, `&#x2014;`. A pasted document
+/// carries them where a character was escaped; the entity itself is not speech.
+fn re_html_entity() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});")
+            .expect("valid regex")
+    })
+}
+
+/// The character an entity decoded to, ready for speech. The decoder runs as a
+/// tracked replacement, and the tracker refuses to rewrite a replaced region:
+/// no later phase can reach this output, so a digit, a Latin letter or a
+/// non-alphabet punctuation mark is mapped here instead of being left alone.
+fn entity_char_reading(character: char) -> String {
+    match character {
+        '0'..='9' => digit_word(character).to_string(),
+        '\u{2014}' | '\u{2013}' | '\u{2212}' => "-".to_string(),
+        '\u{00AB}' | '\u{00BB}' | '\u{201C}' | '\u{201D}' | '\u{201E}' => "\"".to_string(),
+        '\u{2026}' => "...".to_string(),
+        '\u{00A0}' | '\u{2009}' | '\u{200A}' | '\u{202F}' => " ".to_string(),
+        c if c.is_ascii_alphabetic() => letter_name(c).unwrap_or(" ").to_string(),
+        c if c.is_ascii_punctuation() && ".,;:?!-()\"".contains(c) => c.to_string(),
+        c if c.is_alphabetic() || c == ' ' => c.to_string(),
+        _ => " ".to_string(),
+    }
+}
+
+/// The reading of an HTML entity. Named entities map to the wording the symbol
+/// table gives the character they encode, so `&amp;` and a literal `&` read the
+/// same; an unknown entity is dropped, because its name is not speech.
+fn speak_entity(entity: &str) -> String {
+    // `&` and `;` are one byte each, so slicing is safe.
+    let body = &entity[1..entity.len() - 1];
+    if let Some(rest) = body.strip_prefix('#') {
+        let (radix, digits) = match rest.chars().next() {
+            Some('x') | Some('X') => (16, &rest[1..]),
+            _ => (10, rest),
+        };
+        return u32::from_str_radix(digits, radix)
+            .ok()
+            .and_then(char::from_u32)
+            .map(entity_char_reading)
+            .unwrap_or_else(|| " ".to_string());
+    }
+    match body.to_ascii_lowercase().as_str() {
+        "amp" => " амперсанд ".to_string(),
+        "lt" => " меньше ".to_string(),
+        "gt" => " больше ".to_string(),
+        "quot" | "apos" => "\"".to_string(),
+        "nbsp" | "ensp" | "emsp" | "thinsp" => " ".to_string(),
+        "mdash" | "ndash" | "minus" => " - ".to_string(),
+        "hellip" => "...".to_string(),
+        "laquo" | "raquo" | "ldquo" | "rdquo" | "bdquo" => "\"".to_string(),
+        _ => " ".to_string(),
+    }
 }
 
 fn re_md_list_number() -> &'static Regex {
@@ -799,7 +867,10 @@ impl TTSPipeline {
         // The reading comes from the shared symbol table, the same one the
         // inline-code and identifier normalizers use, so a wording change there
         // reaches prose too.
-        for bracket in ["<", ">"] {
+        // A decoded entity can produce an ampersand, and a literal `&` in prose
+        // is the same symbol. The shared table names it, so it is spoken instead
+        // of reaching an alphabet-gated engine.
+        for bracket in ["<", ">", "&"] {
             let reading = self.symbol_normalizer.normalize(bracket);
             tracked.replace(bracket, &format!(" {reading} "));
         }
@@ -997,6 +1068,7 @@ impl TTSPipeline {
             && !transformed.contains('_')
             && !transformed.contains('[')
             && !transformed.contains(']')
+            && !transformed.contains('\\')
             && !transformed.contains('#')
             && !transformed.contains('{')
             && !transformed.contains('}')
@@ -1055,8 +1127,11 @@ impl TTSPipeline {
             // delimiter of a construct not recognized as math) is structure, not
             // speech: no engine alphabet carries it, so it reads as a separator.
             // A price keeps its currency word from the numeric phase, which
-            // consumed the sign before this point.
-            if matches!(character, '_' | '[' | ']' | '{' | '}' | '$') {
+            // consumed the sign before this point. A backslash that survived the
+            // escape, path and math passes is a literal backslash (an escape of
+            // a non-punctuation character, a LaTeX command, a UNC prefix): no
+            // engine reads it, so it reads as a separator too.
+            if matches!(character, '_' | '[' | ']' | '\\' | '{' | '}' | '$') {
                 if glued {
                     text.push(' ');
                     char_map.push((range.0, mapping.char_map[end - 1].1));
@@ -1298,6 +1373,18 @@ impl TTSPipeline {
     }
 
     fn process_markdown_tracked(&self, tracked: &mut TrackedText, expand_digits: bool) {
+        // An HTML entity encodes one character, not a word: `&amp;` is an
+        // ampersand, `&nbsp;` a space, `&#8212;` an em dash. Decoding runs before
+        // every content phase, so the character it produces goes through the
+        // usual rules (a decoded `<` reads «меньше», a decoded `&` «амперсанд»,
+        // a decoded `—` becomes the dash pause). An unknown entity is dropped:
+        // its name is not speech, and the ampersand left behind is not in any
+        // engine alphabet either.
+        tracked.sub(re_html_entity(), |caps| {
+            let whole = caps.get(0).expect("whole match").as_str();
+            // `&` and `;` are one byte each, so the slice is safe.
+            speak_entity(whole)
+        });
         // A backslash escapes the next Markdown punctuation and carries no
         // sound of its own: `\*` is a literal star, `\_` a literal underscore.
         // The unescape runs before the emphasis scan, so an escaped delimiter

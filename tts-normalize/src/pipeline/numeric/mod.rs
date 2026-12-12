@@ -32,6 +32,7 @@ mod read;
 
 pub(crate) use self::context::is_sentence_end;
 use self::english::constructs;
+pub(crate) use self::morphology::digit_word;
 use crate::dictionary::UserDictionary;
 use crate::pipeline::spans::{RecordedSpan, SpanKind, byte_to_char_offsets, record_byte_ranges};
 use crate::pipeline::tracked_text::TrackedText;

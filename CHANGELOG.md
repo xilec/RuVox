@@ -31,6 +31,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   underlines, strikethrough, autolinks, template markers and math delimiters
   are structure, so a pasted document no longer trips an engine's
   unreadable-character gate (#447).
+- **HTML entities and the last stray characters stay out of the engine.**
+  `&amp;`, `&nbsp;`, `&mdash;` and numeric entities read as the character they
+  encode, a `C:\` path is read whole instead of leaving backslashes, and a
+  backslash that survived every Markdown pass becomes a word boundary — so a
+  pasted document no longer trips an engine's unreadable-character gate on
+  them.
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 

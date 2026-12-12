@@ -517,11 +517,11 @@ fn pipeline_schemeless_skips_path_internal_segment() {
         "Файл слэш хоум слэш сайт точка дев слэш мэйн точка пи лежит тут"
     );
     // Same guard for Windows-style separators: "app.dev" after a
-    // backslash must not be read as a domain. (Backslash paths are not
-    // matched by re_path today at all — pre-existing gap, out of scope.)
+    // backslash must not be read as a domain, and the path itself is read like
+    // a rooted POSIX one — a drive-prefixed token is a path, not prose.
     assert_eq!(
         p.process_text(r"путь C:\projects\app.dev\main.py тут"),
-        "путь си:\\проджектс\\апп.дев\\мэйн.пи тут"
+        "путь си двоеточие бэкслэш проджектс бэкслэш апп точка дев бэкслэш мэйн точка пи тут"
     );
 }
 
@@ -2395,4 +2395,52 @@ fn pipeline_reads_the_remaining_markdown_constructs() {
         let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
         assert_eq!(out.text, expected, "case {case}");
     }
+}
+
+/// Collapse the whitespace runs the entity decoder leaves as word boundaries:
+/// an engine ignores extra spacing, so the reading is what these tests pin.
+fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn pipeline_reads_html_entities_and_windows_paths() {
+    let cases: [(&str, &str, &str); 6] = [
+        (
+            "entities",
+            "A &amp; B, &#171;цитата&#187; и дефис&#8212;тут",
+            "эй амперсанд би, \"цитата\" и дефис-тут",
+        ),
+        (
+            "entities-tag",
+            "&lt;div&gt;текст&lt;/div&gt;",
+            "меньше див больше текст меньше слэш див больше",
+        ),
+        ("nbsp", "до&nbsp;и&nbsp;после", "до и после"),
+        ("unknown", "&foo; текст", "текст"),
+        (
+            "windows-path",
+            r"путь C:\tmp\app.yml",
+            "путь си двоеточие бэкслэш темп бэкслэш апп точка имл",
+        ),
+        ("stray-backslash", r"слэш \q и конец", "слэш кью и конец"),
+    ];
+    for (case, input, expected) in cases {
+        let mut pipeline = TTSPipeline::new();
+        let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_only_engine_alphabet(&out.text, case);
+        assert_eq!(squeezed(&out.text), expected, "case {case}");
+    }
+}
+
+#[test]
+fn pipeline_reads_an_entity_like_the_character_it_encodes() {
+    let mut pipeline = TTSPipeline::new();
+    assert_eq!(
+        pipeline.process_text("A &amp; B"),
+        pipeline.process_text("A & B"),
+        "an encoded ampersand reads like a literal one"
+    );
+    assert_eq!(pipeline.process_text("дефис&#8212;тут"), "дефис-тут");
+    assert_eq!(pipeline.process_text("цифра &#49;"), "цифра один");
 }
