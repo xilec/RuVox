@@ -876,6 +876,37 @@ async fn update_config_silero_native_without_bundle_preserves_previous_config() 
     assert_eq!(t.state().tts.kind(), EngineKind::TeraTts);
 }
 
+/// A settings patch must not re-apply the stored engine. With the saved engine
+/// pinned to an un-downloadable bundle the old path failed the save — and could
+/// undo a concurrent engine switch with the engine value it read before that
+/// switch. The patch now persists and leaves the active engine alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_config_does_not_reapply_the_stored_engine() {
+    let t = build_test_app();
+    let mut config = t.state().storage.load_config().unwrap();
+    config.engine = "silero_native".to_string();
+    t.state()
+        .storage
+        .save_config(&config)
+        .expect("engine pinned to an unavailable bundle");
+
+    let patch = UIConfigPatch {
+        theme: Some("dark".to_string()),
+        ..Default::default()
+    };
+    update_config(t.app.handle().clone(), t.state(), patch)
+        .await
+        .expect("a settings patch must not depend on the stored engine activating");
+
+    let saved = t.state().storage.load_config().unwrap();
+    assert_eq!(saved.theme, "dark");
+    assert_eq!(
+        saved.engine, "silero_native",
+        "an unrelated patch keeps the stored engine"
+    );
+    assert_eq!(t.state().tts.kind(), EngineKind::TeraTts);
+}
+
 /// `get_available_engines` reports `silero_native` as unavailable with a
 /// coded reason when no bundle is installed (the test app's bundle dir is
 /// an empty TempDir).

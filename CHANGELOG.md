@@ -4,6 +4,14 @@ Notable changes in RuVox, in chronological order.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Settings no longer lose each other's changes.** Concurrent config writes
+  (reading scale, theme, speed) patch the stored config under one lock, so a
+  restart keeps every applied setting instead of the last writer's snapshot
+  (#365).
+
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
 ### Added

@@ -950,6 +950,7 @@ pub fn run() {
                 teratts_bundle_dir,
                 gigaedge_bundle_dir,
                 bundle_download_lock: tokio::sync::Mutex::new(()),
+                engine_switch_lock: tokio::sync::Mutex::new(()),
                 emitter,
                 player,
                 pipeline,
