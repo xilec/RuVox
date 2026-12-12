@@ -471,6 +471,12 @@ impl CodeIdentifierNormalizer {
         if identifier.is_empty() {
             return identifier.to_string();
         }
+        // A whole-token entry is the reading the user configured for exactly
+        // this token, so it wins over the split — the same precedence phase 15.5
+        // gives a hyphenated key before the identifier split.
+        if let Some(reading) = user_dict.resolve(&identifier.to_lowercase(), mark_stress) {
+            return reading;
+        }
         let parts = self.split_camel_case(identifier);
         self.transliterate_parts(&parts, user_dict, mark_stress)
     }

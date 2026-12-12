@@ -1158,17 +1158,37 @@ fn mixed_case_letter_digit_tokens_are_narrated_as_identifiers() {
 }
 
 #[test]
+fn a_whole_token_dictionary_entry_still_owns_a_mixed_case_letter_digit_token() {
+    // A user who hit #450 could add the exact token to the dictionary; the
+    // identifier phase claims it now, so the whole-token entry must outrank the
+    // split the same way it does in the hyphenated-key pass.
+    let mut p = TTSPipeline::new();
+    let mut dict = UserDictionary::default();
+    dict.insert(DictionaryEntry::new("qwen4", "кьюэн четыре"));
+    p.set_user_dictionary(dict);
+    let out = p.process_for_engine("Qwen4", &profiles::SILERO_PROFILE);
+    assert_eq!(out.text, "кьюэн четыре");
+}
+
+#[test]
 fn mixed_case_letter_digit_tokens_stay_native_and_are_annotated() {
     let mut p = TTSPipeline::new();
-    let out = p.process_for_engine("Qwen4 и getUserData2", native_profile());
-    assert_eq!(out.text, "Qwen4 и getUserData2");
+    let out = p.process_for_engine("Qwen4 и getUserData2 и GPT4o и Qwen2.5", native_profile());
+    assert_eq!(out.text, "Qwen4 и getUserData2 и GPT4o и Qwen2.5");
     let kinds: Vec<_> = out.spans.iter().map(|s| s.kind).collect();
     assert_eq!(
         kinds,
-        vec![SpanKind::CodeIdentifier, SpanKind::CodeIdentifier]
+        vec![
+            SpanKind::CodeIdentifier,
+            SpanKind::CodeIdentifier,
+            SpanKind::CodeIdentifier,
+            SpanKind::CodeIdentifier
+        ]
     );
     assert_eq!(span_text(&out.text, &out.spans[0]), "Qwen4");
     assert_eq!(span_text(&out.text, &out.spans[1]), "getUserData2");
+    assert_eq!(span_text(&out.text, &out.spans[2]), "GPT4o");
+    assert_eq!(span_text(&out.text, &out.spans[3]), "Qwen2.5");
 }
 
 #[test]
