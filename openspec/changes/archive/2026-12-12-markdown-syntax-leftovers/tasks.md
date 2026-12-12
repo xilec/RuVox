@@ -24,5 +24,5 @@
       template.
 - [x] 3.3 Confirm the report from #446 normalizes with no unreadable
       character and reads «номер триста шестьдесят».
-- [ ] 3.4 `openspec validate markdown-syntax-leftovers --strict`.
-- [ ] 3.5 Archive the change and commit the synced spec.
+- [x] 3.4 `openspec validate markdown-syntax-leftovers --strict`.
+- [x] 3.5 Archive the change and commit the synced spec.

@@ -329,17 +329,62 @@ line reads with a double gap. A merged closer that CommonMark would split
 opener is left to the leftover-symbol phase, which drops it as broken markup,
 so the line still reads without markers.
 
+The same structural pass SHALL read the rest of the syntax a pasted document
+carries, each as structure rather than speech, and SHALL keep the inner text
+editable by the later phases (a construct is unwrapped in separate passes, not
+replaced as a whole, because `TrackedText` skips an already-replaced region and
+a link text or an image alt text would never reach the identifier or the
+English phase):
+
+- A backslash escape (`\*`, `\_`) SHALL lose the backslash and keep the
+  character; the unescape runs before the emphasis scan, so an escaped
+  delimiter is never paired as markup.
+- An image `![alt](url)` SHALL keep its alt text and lose the address.
+- A reference link `[text][label]` and a collapsed link `[text][]` SHALL keep
+  their text; a link reference definition line (`[label]: url`) SHALL be
+  dropped whole.
+- A task-list checkbox (`- [ ]`, `- [x]`) SHALL be removed together with its
+  bullet.
+- A footnote reference (`[^1]`) SHALL be dropped; a footnote definition SHALL
+  keep its text and lose its label.
+- A `~~~` fence SHALL read as a code block exactly like a ``` fence.
+- A setext heading underline (a line of `=` or `-` under its text) and a
+  thematic-break line SHALL be dropped; the heading text above the underline
+  stays.
+- An autolink (`<https://…>`, `<user@example.com>`) SHALL keep its address and
+  lose the angle brackets, so the URL phase reads the address.
+- A struck-out run `~~text~~` SHALL read as its text; a lone `~` (an
+  approximation sign) has no closing pair and is left alone.
+- Template markers (`{{ … }}`, `{% … %}`) SHALL be removed and the content
+  between them read as prose.
+- Math delimiters SHALL be removed: `$$…$$` always, and `$…$` only when the
+  span carries a math marker (`^`, `=`, `_`, a brace), so a price keeps the
+  currency reading the numeric phase gives it.
+
 #### Scenario: Heading stripped
 
 - GIVEN the input "## Установка"
 - WHEN the pipeline processes it
 - THEN the output is "Установка" with no hash characters
 
+#### Scenario: Setext heading stripped
+
+- GIVEN the input "Заголовок\n========="
+- WHEN the pipeline processes it
+- THEN the output is "Заголовок" and contains neither `=` nor a repeated
+  «строго равно»
+
 #### Scenario: Link reduced to text
 
 - GIVEN the input "См. [документацию](https://example.com/docs)"
 - WHEN the pipeline processes it
 - THEN the output contains "документацию" and does not contain the URL
+
+#### Scenario: Reference link keeps its text
+
+- GIVEN the input "Текст [ссылка][1]\n\n[1]: https://example.com"
+- WHEN the pipeline processes it
+- THEN the output contains "ссылка", neither `[` nor `]`, and no URL
 
 #### Scenario: Numbered list marker
 
@@ -381,6 +426,12 @@ so the line still reads without markers.
 - WHEN the pipeline processes it
 - THEN the output is "жирный текст и курсив" and contains neither `*` nor `_`
 
+#### Scenario: Strikethrough stripped
+
+- GIVEN the input "~~зачёркнутый~~ текст"
+- WHEN the pipeline processes it
+- THEN the output is "зачёркнутый текст" with no tilde
+
 #### Scenario: Emphasis around a numbered item
 
 - GIVEN the input "**1. Первый пункт**"
@@ -399,6 +450,42 @@ so the line still reads without markers.
 - GIVEN the input "* пункт списка"
 - WHEN the pipeline processes it
 - THEN the bullet is structure and the line reads "пункт списка"
+
+#### Scenario: Task-list checkbox dropped
+
+- GIVEN the input "- [ ] задача\n- [x] сделано"
+- WHEN the pipeline processes it
+- THEN the output reads "задача\nсделано" and contains no bracket
+
+#### Scenario: Footnote keeps its text
+
+- GIVEN the input "Текст[^1]\n\n[^1]: сноска"
+- WHEN the pipeline processes it
+- THEN the output reads "Текст\n\nсноска" and contains no bracket
+
+#### Scenario: Escaped star is a literal
+
+- GIVEN the input r"Звёздочка \* не курсив"
+- WHEN the pipeline processes it
+- THEN the backslash is gone and the star is not read as emphasis
+
+#### Scenario: Tilde fence is a code block
+
+- GIVEN the input "~~~rust\nfn main() {}\n~~~"
+- WHEN the pipeline processes it with the GigaEdge profile
+- THEN the block takes the code path and no brace reaches the engine
+
+#### Scenario: Autolink keeps its address
+
+- GIVEN the input "См. <https://example.com>"
+- WHEN the pipeline processes it
+- THEN the output reads the address and contains neither `<` nor `>`
+
+#### Scenario: Template markers dropped
+
+- GIVEN the input "Шаблон {{ name }} и {% if %}"
+- WHEN the pipeline processes it
+- THEN the output reads "Шаблон нейм и иф" with no brace
 
 ### Requirement: URLs, emails, IP addresses, and file paths
 
@@ -2873,4 +2960,50 @@ not followed by a delimiter row SHALL be left unchanged.
 - GIVEN the Markdown input "| Метрика: | 5 |\n|---|---|"
 - WHEN the pipeline processes it with a profile that expands digits
 - THEN the output is "Метрика. пять." with no colon before the stop
+
+### Requirement: Prose references and structural leftovers
+
+A surviving `#` in prose SHALL be read before it reaches an engine: a hash
+immediately followed by an ASCII digit in the source is an issue or pull-request
+reference and SHALL read «номер» before the number (`#360` → «номер 360»),
+while any other hash SHALL read «решётка» from the shared `SYMBOLS` table. The
+digit test MUST run on the source text, because the number phases have already
+spoken the digits by the time the leftover-symbol phase runs.
+
+A structural character that survived every phase SHALL be dropped as a word
+boundary — `_`, `[`, `]`, `{`, `}` and `$` behave like the unpaired `_` already
+described: a space takes its place when it sat between two non-whitespace
+neighbours, and no space is added when a boundary already exists. `%` and `\`
+MUST NOT be dropped: a native profile reads a percentage and a Windows path
+with them.
+
+Invariant: the text handed to an alphabet-gated engine SHALL NOT contain `#`,
+`[`, `]`, `{`, `}` or `$` outside a native code-block span, so a Markdown
+construct the passes do not recognize still cannot block the preview with the
+"Символ вне алфавита движка" card.
+
+#### Scenario: Issue reference reads as a number
+
+- GIVEN the input "Смотри #360 и #441"
+- WHEN the pipeline processes it
+- THEN the output reads "Смотри номер триста шестьдесят и номер четыреста
+  сорок один" and contains no hash
+
+#### Scenario: Other hash reads as a symbol
+
+- GIVEN the input "цвет #fff и C#"
+- WHEN the pipeline processes it
+- THEN each hash reads «решётка» and no `#` reaches the engine
+
+#### Scenario: Unpaired bracket is a word boundary
+
+- GIVEN the input "массив [1, 2] и конец"
+- WHEN the pipeline processes it
+- THEN the output contains no bracket and the words stay apart
+
+#### Scenario: Percentage and path keep their character
+
+- GIVEN the input "рост 50% и путь C:\\tmp"
+- WHEN the pipeline processes it with a native profile
+- THEN the output keeps `%` and `\`
 
