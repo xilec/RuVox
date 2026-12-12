@@ -292,15 +292,74 @@ code spans (`` `code` ``) SHALL be processed as code (snake_case, kebab-case,
 or camelCase normalization applied to the span content, with Greek letters
 and arrows pre-expanded), and an English word in inline code SHALL read
 exactly as the same word reads in prose — the span SHALL NOT use the
-per-letter transliteration table. When the span content is a filesystem path
-(starts with `/`, `~`, `./` or `../` and contains `/`), it SHALL instead be
-read by the path normalizer, the same one a path in prose goes through. ATX
-headings (`#` through `######`) SHALL be stripped while the heading text is
-kept; links `[text](url)` SHALL be reduced to their link text, with the URL
-removed and the text left available for later normalization phases; numbered
-list markers `N.` at line start SHALL be replaced with the Russian ordinal
-followed by a colon ("первое:", "второе:", …, "десятое:" for 1–10, and the
-cardinal number words for larger numbers).
+per-letter transliteration table. Digits inside an identifier or a code span
+SHALL be read as numbers, and a dot between two digits SHALL read as «точка» —
+no engine alphabet carries a digit, so `` `v0.7.0` `` reads «в ноль точка семь
+точка ноль» and `` `f34168f` `` reads «ф три четыре один шесть восемь ф»; other
+punctuation inside such a token SHALL carry no sound, and a table reading SHALL
+outrank the split (`mp3` keeps «эм пэ три»). When the span content is a
+filesystem path (starts with `/`, `~`, `./` or `../` and contains `/`), it SHALL
+instead be read by the path normalizer, the same one a path in prose goes
+through. ATX headings (`#` through `######`) SHALL be stripped while the
+heading text is kept; links `[text](url)` SHALL be reduced to their link text,
+with the URL removed and the text left available for later normalization
+phases; numbered list markers `N.` at line start SHALL be replaced with the
+Russian ordinal followed by a colon ("первое:", "второе:", …, "десятое:" for
+1–10, and the cardinal number words for larger numbers).
+
+Emphasis delimiters SHALL be stripped before any content phase, the same way
+headings and links are: a matched pair of `*` or `_` runs SHALL be removed, and
+a space SHALL take the place of a removed run when the character next to it in
+the source is a word character — `слово**склейка**слово` reads as three words,
+while `**жирный**` at a word boundary loses its markers alone. Pairing follows
+CommonMark's delimiter flanking, so an intraword underscore never opens
+emphasis and `get_user_data` stays one identifier; nested pairs
+(`**a *b* c**`) are stripped innermost first; a pair MUST NOT span a blank
+line, and MAY cross a line break only when neither run could also play the
+other role, so a stray `**kwargs` opener on one line cannot capture the opener
+of a real pair on the next. A run that pairs with nothing SHALL be left for the
+leftover-symbol phase. A `*` or `+` bullet marker at line start SHALL be
+stripped as structure as well; a leading `-` SHALL NOT be, because it is also
+the dialogue dash and the dash phase owns its reading.
+
+A separator dropped between two spaces SHALL leave a single space — removing a
+marker from `a ** b` otherwise leaves the two source spaces adjacent and the
+line reads with a double gap. A merged closer that CommonMark would split
+(`**жирный *курсив***`) is not split: it closes the inner pair and the outer
+opener is left to the leftover-symbol phase, which drops it as broken markup,
+so the line still reads without markers.
+
+The same structural pass SHALL read the rest of the syntax a pasted document
+carries, each as structure rather than speech, and SHALL keep the inner text
+editable by the later phases (a construct is unwrapped in separate passes, not
+replaced as a whole, because `TrackedText` skips an already-replaced region and
+a link text or an image alt text would never reach the identifier or the
+English phase):
+
+- A backslash escape (`\*`, `\_`) SHALL lose the backslash and keep the
+  character; the unescape runs before the emphasis scan, so an escaped
+  delimiter is never paired as markup.
+- An image `![alt](url)` SHALL keep its alt text and lose the address.
+- A reference link `[text][label]` and a collapsed link `[text][]` SHALL keep
+  their text; a link reference definition line (`[label]: url`) SHALL be
+  dropped whole.
+- A task-list checkbox (`- [ ]`, `- [x]`) SHALL be removed together with its
+  bullet.
+- A footnote reference (`[^1]`) SHALL be dropped; a footnote definition SHALL
+  keep its text and lose its label.
+- A `~~~` fence SHALL read as a code block exactly like a ``` fence.
+- A setext heading underline (a line of `=` or `-` under its text) and a
+  thematic-break line SHALL be dropped; the heading text above the underline
+  stays.
+- An autolink (`<https://…>`, `<user@example.com>`) SHALL keep its address and
+  lose the angle brackets, so the URL phase reads the address.
+- A struck-out run `~~text~~` SHALL read as its text; a lone `~` (an
+  approximation sign) has no closing pair and is left alone.
+- Template markers (`{{ … }}`, `{% … %}`) SHALL be removed and the content
+  between them read as prose.
+- Math delimiters SHALL be removed: `$$…$$` always, and `$…$` only when the
+  span carries a math marker (`^`, `=`, `_`, a brace), so a price keeps the
+  currency reading the numeric phase gives it.
 
 #### Scenario: Heading stripped
 
@@ -308,11 +367,24 @@ cardinal number words for larger numbers).
 - WHEN the pipeline processes it
 - THEN the output is "Установка" with no hash characters
 
+#### Scenario: Setext heading stripped
+
+- GIVEN the input "Заголовок\n========="
+- WHEN the pipeline processes it
+- THEN the output is "Заголовок" and contains neither `=` nor a repeated
+  «строго равно»
+
 #### Scenario: Link reduced to text
 
 - GIVEN the input "См. [документацию](https://example.com/docs)"
 - WHEN the pipeline processes it
 - THEN the output contains "документацию" and does not contain the URL
+
+#### Scenario: Reference link keeps its text
+
+- GIVEN the input "Текст [ссылка][1]\n\n[1]: https://example.com"
+- WHEN the pipeline processes it
+- THEN the output contains "ссылка", neither `[` nor `]`, and no URL
 
 #### Scenario: Numbered list marker
 
@@ -340,6 +412,80 @@ cardinal number words for larger numbers).
 - WHEN the pipeline processes it
 - THEN the span reads "тильда слэш точка дш слэш кордис точка патч точка имл"
   instead of a character-by-character transliteration the engine would skip
+
+#### Scenario: Version and hash in inline code
+
+- GIVEN the inputs "`v0.7.0`" and "`f34168f`"
+- WHEN the pipeline processes them
+- THEN they read "в ноль точка семь точка ноль" and "ф три четыре один шесть
+  восемь ф", and the output contains no ASCII digit
+
+#### Scenario: Emphasis delimiters stripped
+
+- GIVEN the input "**жирный** текст и _курсив_"
+- WHEN the pipeline processes it
+- THEN the output is "жирный текст и курсив" and contains neither `*` nor `_`
+
+#### Scenario: Strikethrough stripped
+
+- GIVEN the input "~~зачёркнутый~~ текст"
+- WHEN the pipeline processes it
+- THEN the output is "зачёркнутый текст" with no tilde
+
+#### Scenario: Emphasis around a numbered item
+
+- GIVEN the input "**1. Первый пункт**"
+- WHEN the pipeline processes it with the reference profile
+- THEN the emphasis is stripped first and the line reads "первое:Первый пункт"
+
+#### Scenario: Intraword underscore stays an identifier
+
+- GIVEN the input "get_user_data"
+- WHEN the pipeline processes it with the reference profile
+- THEN the underscores are not emphasis and the identifier reads "гет юзер
+  дата"
+
+#### Scenario: Bullet marker stripped
+
+- GIVEN the input "* пункт списка"
+- WHEN the pipeline processes it
+- THEN the bullet is structure and the line reads "пункт списка"
+
+#### Scenario: Task-list checkbox dropped
+
+- GIVEN the input "- [ ] задача\n- [x] сделано"
+- WHEN the pipeline processes it
+- THEN the output reads "задача\nсделано" and contains no bracket
+
+#### Scenario: Footnote keeps its text
+
+- GIVEN the input "Текст[^1]\n\n[^1]: сноска"
+- WHEN the pipeline processes it
+- THEN the output reads "Текст\n\nсноска" and contains no bracket
+
+#### Scenario: Escaped star is a literal
+
+- GIVEN the input r"Звёздочка \* не курсив"
+- WHEN the pipeline processes it
+- THEN the backslash is gone and the star is not read as emphasis
+
+#### Scenario: Tilde fence is a code block
+
+- GIVEN the input "~~~rust\nfn main() {}\n~~~"
+- WHEN the pipeline processes it with the GigaEdge profile
+- THEN the block takes the code path and no brace reaches the engine
+
+#### Scenario: Autolink keeps its address
+
+- GIVEN the input "См. <https://example.com>"
+- WHEN the pipeline processes it
+- THEN the output reads the address and contains neither `<` nor `>`
+
+#### Scenario: Template markers dropped
+
+- GIVEN the input "Шаблон {{ name }} и {% if %}"
+- WHEN the pipeline processes it
+- THEN the output reads "Шаблон нейм и иф" with no brace
 
 ### Requirement: URLs, emails, IP addresses, and file paths
 
@@ -2043,13 +2189,19 @@ the leading "одна" and keep "тысяча" ("1900" → "тысяча дев�
 "тысяча девятьсот девяносто девятый"); "2000" SHALL read as one word
 ("двухтысячный").
 
-Punctuation or Markdown markup glued to the year word SHALL NOT change the
+Punctuation glued to the year word SHALL NOT change the
 reading: the word SHALL be recognized as if that punctuation were absent, and the
 punctuation SHALL stay in the output ("2026 год," → "две тысячи двадцать шестой
 год,"). The same rule SHALL hold for a written date's year word ("15 января 2026
 года." → "пятнадцатое января две тысячи двадцать шестого года") and for the
 year-range word ("2020–2024 годы." → "с две тысячи двадцатого по две тысячи
 двадцать четвёртый год.").
+
+Markdown emphasis around the year word SHALL be stripped by the Markdown phase
+before the year is recognized, so a bolded year reads without its markers
+("**2024 год**" → "две тысячи двадцать четвёртый год"). The rule that markup
+next to the word is read as if it were absent still holds; what changed is that
+the delimiters no longer survive into the output.
 
 An ordinal suffix — a hyphen plus a case ending from "-й", "-я", "-е", "-ю",
 "-го", "-му", "-м", "-ми", "-х", "-ых", "-ые", "-ым", "-ом", "-ем", "-им",
@@ -2170,8 +2322,9 @@ SHALL agree the same way ("в 20-м веке" → "в двадцатом век�
 
 - GIVEN the inputs "(2024 год)" and "**2024 год**"
 - WHEN the pipeline processes them with the reference profile
-- THEN the year reads as an ordinal and the markup survives: "(две тысячи
-  двадцать четвёртый год)" and "**две тысячи двадцать четвёртый год**"
+- THEN the year reads as an ordinal: "(две тысячи двадцать четвёртый год)" and
+  "две тысячи двадцать четвёртый год" — the bracket stays, the emphasis
+  delimiters are structure and are stripped
 
 #### Scenario: Year word after a written date is read once
 
@@ -2406,12 +2559,24 @@ The same phase SHALL read a bare `=` that survived every earlier phase as
 `<=`, `!=`, `+=` and the rest are consumed by the longest-first operator pass
 and never reach this phase.
 
+The same phase SHALL narrate a `*` that survived emphasis pairing. A run that
+stands unspaced between two word characters with a digit on one side keeps its
+multiplication reading from the shared `SYMBOLS` table (`2*3` → "умножить",
+`x**2` → "степень"); any other surviving star is a wildcard or a fragment of
+broken markup and SHALL be dropped as a word boundary, with a space when it sat
+between two non-whitespace characters. An `_` that survived every phase (a
+dunder the emphasis pass did not pair, a key, an aligned snippet) SHALL be
+dropped the same way: no engine alphabet carries it, and dropping it without a
+space would glue its neighbours. Leaving either character to the engine is not
+an option — the Russian models drop it silently and glue the neighbours, and an
+alphabet-gated model reports it unreadable and blocks the preview (issue #441).
+
 Invariant: the text handed to an engine SHALL NOT contain a stray `<`, `>`,
-`+`, `/` or `=` outside a native code-block span (those spans are restored
-after every narrating phase, and the TeraTTS adapter neutralises their tag
-delimiters before wrapping), and SHALL NOT contain a `+` other than a
-dictionary stress mark. TeraTTS reads a `+` as the stress marker its frontend
-writes before a stressed vowel, and it strips every `+` from the source words
+`+`, `/`, `=` or `*`, nor any `_`, outside a native code-block span (those
+spans are restored after every narrating phase, and the TeraTTS adapter
+neutralises their tag delimiters before wrapping), and SHALL NOT contain a `+`
+other than a dictionary stress mark. TeraTTS reads a `+` as the stress marker
+its frontend writes before a stressed vowel, and it strips every `+` from the source words
 when it aligns timestamps, so a stray one both misleads the model and breaks
 the word-count alignment. A stray `/` is worse than a lost character: the
 Russian engines drop it without a pause and glue the two neighbours into one
@@ -2526,6 +2691,26 @@ word (`фит/квалити` → «фитквалити»).
 - WHEN the pipeline processes it
 - THEN the pair reads "больше или равно" exactly once; the leftover-symbol
   phase finds no `=` left to speak
+
+#### Scenario: A star in a formula keeps its multiplication reading
+
+- GIVEN the input "2*3"
+- WHEN the pipeline processes it with the reference profile
+- THEN the sign reads "умножить": «два умножить три»
+
+#### Scenario: An unpaired star is not read as a symbol
+
+- GIVEN the input "**kwargs"
+- WHEN the pipeline processes it with the reference profile
+- THEN the unpaired markers are dropped and the identifier reads "кваргс"
+  without a "степень" in front of it
+
+#### Scenario: A surviving underscore separates words
+
+- GIVEN the input "имя_файла"
+- WHEN the pipeline processes it
+- THEN the underscore reads as a word boundary, never as a character: «имя
+  файла»
 
 ### Requirement: Input length limit (Piper retired)
 The pipeline SHALL NOT impose a length-based rejection: input of any length
@@ -2775,4 +2960,50 @@ not followed by a delimiter row SHALL be left unchanged.
 - GIVEN the Markdown input "| Метрика: | 5 |\n|---|---|"
 - WHEN the pipeline processes it with a profile that expands digits
 - THEN the output is "Метрика. пять." with no colon before the stop
+
+### Requirement: Prose references and structural leftovers
+
+A surviving `#` in prose SHALL be read before it reaches an engine: a hash
+immediately followed by an ASCII digit in the source is an issue or pull-request
+reference and SHALL read «номер» before the number (`#360` → «номер 360»),
+while any other hash SHALL read «решётка» from the shared `SYMBOLS` table. The
+digit test MUST run on the source text, because the number phases have already
+spoken the digits by the time the leftover-symbol phase runs.
+
+A structural character that survived every phase SHALL be dropped as a word
+boundary — `_`, `[`, `]`, `{`, `}` and `$` behave like the unpaired `_` already
+described: a space takes its place when it sat between two non-whitespace
+neighbours, and no space is added when a boundary already exists. `%` and `\`
+MUST NOT be dropped: a native profile reads a percentage and a Windows path
+with them.
+
+Invariant: the text handed to an alphabet-gated engine SHALL NOT contain `#`,
+`[`, `]`, `{`, `}` or `$` outside a native code-block span, so a Markdown
+construct the passes do not recognize still cannot block the preview with the
+"Символ вне алфавита движка" card.
+
+#### Scenario: Issue reference reads as a number
+
+- GIVEN the input "Смотри #360 и #441"
+- WHEN the pipeline processes it
+- THEN the output reads "Смотри номер триста шестьдесят и номер четыреста
+  сорок один" and contains no hash
+
+#### Scenario: Other hash reads as a symbol
+
+- GIVEN the input "цвет #fff и C#"
+- WHEN the pipeline processes it
+- THEN each hash reads «решётка» and no `#` reaches the engine
+
+#### Scenario: Unpaired bracket is a word boundary
+
+- GIVEN the input "массив [1, 2] и конец"
+- WHEN the pipeline processes it
+- THEN the output contains no bracket and the words stay apart
+
+#### Scenario: Percentage and path keep their character
+
+- GIVEN the input "рост 50% и путь C:\\tmp"
+- WHEN the pipeline processes it with a native profile
+- THEN the output keeps `%` and `\`
 

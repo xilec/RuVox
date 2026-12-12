@@ -170,15 +170,16 @@ id = "dates/year-markdown-emphasis"
 subcategory = "sentence"
 status = "locked"
 input = "**2024 год**"
-expected = "**две тысячи двадцать четвёртый год**"
+expected = "две тысячи двадцать четвёртый год"
+note = "the emphasis phase strips the markers before the year word is read"
 
 [[case]]
 id = "dates/year-abbreviation-markdown"
 subcategory = "sentence"
 status = "locked"
 input = "**2024 г.**"
-expected = "**две тысячи двадцать четвёртого года**"
-note = "the abbreviation's own period is part of it; the markup must not turn it into grams"
+expected = "две тысячи двадцать четвёртого года"
+note = "the emphasis phase strips the markers; the abbreviation's own period is part of it and must not turn into grams"
 
 [[case]]
 id = "dates/year-suffix-sentence-final"

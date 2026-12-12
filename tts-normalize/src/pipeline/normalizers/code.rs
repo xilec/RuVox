@@ -601,48 +601,144 @@ impl CodeIdentifierNormalizer {
     ) -> String {
         let result: Vec<String> = parts
             .iter()
-            .map(|part| {
-                // Trailing or leading punctuation in a code token (`forge*`,
-                // `worktrees:`, and a flag's `--` before its word) carries no
-                // sound: read the alphabetic core.
-                let core = part.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-                let part = if !core.is_empty() && core.chars().all(|c| c.is_ascii_alphabetic()) {
-                    core
-                } else {
-                    part
-                };
-                let part_lower = part.to_lowercase();
-                if part.chars().all(|c| c.is_ascii_digit()) {
-                    // Numeric part
-                    let n: u64 = part.parse().unwrap_or(0);
-                    number_to_russian(n)
-                } else if let Some(translation) =
-                    user_dict.resolve(part_lower.as_str(), mark_stress)
-                {
-                    // User dictionary wins over every built-in table
-                    // (change `user-dictionary`).
-                    translation
-                } else if let Some(&translation) = self.code_words.get(part_lower.as_str()) {
-                    translation.to_string()
-                } else if let Some(translation) = super::english::curated_reading(&part_lower) {
-                    // A curated English word wins over letter-by-letter spelling:
-                    // `HEAD` sounds «хээд», not «эйч и эй ди».
-                    translation.to_string()
-                } else if part.len() >= 2 && part.chars().all(|c| c.is_ascii_uppercase()) {
-                    // All-caps abbreviation not in any dictionary: spell letter by letter
-                    Self::spell_abbreviation(part)
-                } else if part.chars().all(|c| c.is_ascii_alphabetic()) {
-                    // Identifiers and inline code read English words through the
-                    // same spelling rules as prose, whatever the original case:
-                    // `view` sounds the same in backticks and outside them, and
-                    // `Width` reads like `width` instead of letter-by-letter.
-                    super::english::transliterate_simple(&part_lower)
-                } else {
-                    self.basic_transliterate(&part_lower)
-                }
-            })
+            .map(|part| self.read_part(part, user_dict, mark_stress))
             .collect();
 
+        result.join(" ")
+    }
+
+    /// Read one part: a word, a number, or a run that mixes both.
+    ///
+    /// Trailing or leading punctuation in a code token (`forge*`,
+    /// `worktrees:`, and a flag's `--` before its word) carries no sound, so
+    /// the alphabetic core is read instead.
+    fn read_part(&self, part: &str, user_dict: &UserDictionary, mark_stress: bool) -> String {
+        let core = part.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let part = if !core.is_empty() && core.chars().all(|c| c.is_ascii_alphabetic()) {
+            core
+        } else {
+            part
+        };
+        let part_lower = part.to_lowercase();
+        if part.chars().all(|c| c.is_ascii_digit()) {
+            // Numeric part
+            let n: u64 = part.parse().unwrap_or(0);
+            return number_to_russian(n);
+        }
+        if let Some(translation) = user_dict.resolve(part_lower.as_str(), mark_stress) {
+            // User dictionary wins over every built-in table
+            // (change `user-dictionary`).
+            return translation;
+        }
+        // A curated reading outranks the split: `mp3` is «эм пэ три» in the
+        // built-in table, not «мп три».
+        if let Some(&translation) = self.code_words.get(part_lower.as_str()) {
+            return translation.to_string();
+        }
+        if let Some(translation) = super::english::curated_reading(&part_lower) {
+            return translation.to_string();
+        }
+        if part.chars().any(|c| c.is_ascii_digit()) {
+            // `v0.7.0`, `f34168f`, `v8`: letters and digits glued into one
+            // token are a version, a hash or a file name, and no engine
+            // alphabet carries a digit (issue #444).
+            return self.read_mixed_part(part, user_dict, mark_stress);
+        }
+        self.read_word(part, &part_lower, user_dict, mark_stress)
+    }
+
+    /// Read a part through the word tables: a built-in code word, a curated
+    /// English term, an all-caps abbreviation, or plain transliteration.
+    fn read_word(
+        &self,
+        part: &str,
+        part_lower: &str,
+        user_dict: &UserDictionary,
+        mark_stress: bool,
+    ) -> String {
+        if let Some(translation) = user_dict.resolve(part_lower, mark_stress) {
+            return translation;
+        }
+        if let Some(&translation) = self.code_words.get(part_lower) {
+            translation.to_string()
+        } else if let Some(translation) = super::english::curated_reading(part_lower) {
+            // A curated English word wins over letter-by-letter spelling:
+            // `HEAD` sounds «хээд», not «эйч и эй ди».
+            translation.to_string()
+        } else if part.len() >= 2 && part.chars().all(|c| c.is_ascii_uppercase()) {
+            // All-caps abbreviation not in any dictionary: spell letter by letter
+            Self::spell_abbreviation(part)
+        } else if part.chars().all(|c| c.is_ascii_alphabetic()) {
+            // Identifiers and inline code read English words through the
+            // same spelling rules as prose, whatever the original case:
+            // `view` sounds the same in backticks and outside them, and
+            // `Width` reads like `width` instead of letter-by-letter.
+            super::english::transliterate_simple(part_lower)
+        } else {
+            self.basic_transliterate(part_lower)
+        }
+    }
+
+    /// Read a part that mixes letters and digits (`v0.7.0`, `f34168f`, `v8`).
+    ///
+    /// Each run is read on its own: a letter run through the word chain, a
+    /// digit run as a number. A dot between two digits separates version
+    /// components and reads as «точка»; any other punctuation carries no
+    /// sound (`foo1;` → «фоо один»). Without the split the digits would reach
+    /// the engine, which has none in its alphabet (issue #444).
+    fn read_mixed_part(&self, part: &str, user_dict: &UserDictionary, mark_stress: bool) -> String {
+        let chars: Vec<char> = part.chars().collect();
+        let mut result: Vec<String> = Vec::new();
+        let mut index = 0;
+        while index < chars.len() {
+            let character = chars[index];
+            if character.is_ascii_digit() {
+                let start = index;
+                while index < chars.len() && chars[index].is_ascii_digit() {
+                    index += 1;
+                }
+                let run: String = chars[start..index].iter().collect();
+                let reading = match run.parse::<u64>() {
+                    Ok(value) => number_to_russian(value),
+                    Err(_) => run
+                        .chars()
+                        .map(|digit| number_to_russian(digit.to_digit(10).unwrap_or(0).into()))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                };
+                result.push(reading);
+            } else if character.is_ascii_alphabetic() {
+                let start = index;
+                while index < chars.len() && chars[index].is_ascii_alphabetic() {
+                    index += 1;
+                }
+                let run: String = chars[start..index].iter().collect();
+                let run_lower = run.to_lowercase();
+                result.push(self.read_word(&run, &run_lower, user_dict, mark_stress));
+            } else if character == '.'
+                && index > 0
+                && chars[index - 1].is_ascii_digit()
+                && chars
+                    .get(index + 1)
+                    .is_some_and(|next| next.is_ascii_digit())
+            {
+                result.push("точка".to_string());
+                index += 1;
+            } else if character.is_alphabetic() {
+                // Another script inside a code span: nothing to transliterate.
+                let start = index;
+                while index < chars.len()
+                    && chars[index].is_alphabetic()
+                    && !chars[index].is_ascii()
+                {
+                    index += 1;
+                }
+                let run: String = chars[start..index].iter().collect();
+                result.push(self.basic_transliterate(&run.to_lowercase()));
+            } else {
+                index += 1;
+            }
+        }
         result.join(" ")
     }
 
@@ -855,11 +951,14 @@ mod tests {
         normalizer().normalize_snake_case(input, &UserDictionary::default(), false)
     }
 
-    // Punctuation glued to a word part is dropped, but only when the core is
-    // purely alphabetic: `forge*` is the word, `foo1;` keeps its characters.
+    // Punctuation glued to a word part carries no sound: `forge*` is the
+    // word, `foo1;` is the word and a number.
     #[test_case("forge*" => "фордж"; "trailing star")]
     #[test_case("worktrees:" => "ворктрис"; "trailing colon")]
-    #[test_case("foo1;" => "фоо1;"; "digit keeps the punctuation")]
+    #[test_case("foo1;" => "фу один"; "trailing digit run and punctuation")]
+    #[test_case("v0.7.0" => "в ноль точка семь точка ноль"; "version")]
+    #[test_case("f34168f" => "ф три четыре один шесть восемь ф"; "commit hash")]
+    #[test_case("utf8" => "ю ти эф восемь"; "letters glued to a digit")]
     fn punctuation_around_a_word_part(input: &str) -> String {
         normalizer().normalize_snake_case(input, &UserDictionary::default(), false)
     }

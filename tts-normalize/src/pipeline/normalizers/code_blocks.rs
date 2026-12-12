@@ -96,9 +96,9 @@ pub static SPECIAL_SYMBOLS: Lazy<HashMap<&'static str, &'static str>> = Lazy::ne
 
 // ── Regexes ────────────────────────────────────────────────────────────────
 
-/// Fenced code block: ```lang\n...\n```  (DOTALL)
+/// Fenced code block: ```lang\n...\n``` or ~~~lang\n...\n~~~ (DOTALL).
 static RE_FENCED_BLOCK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?s)```(\w*)\n(.*?)```").expect("valid regex"));
+    Lazy::new(|| Regex::new(r"(?s)(?:```|~~~)(\w*)\n(.*?)(?:```|~~~)").expect("valid regex"));
 
 // ── NativeBlock ────────────────────────────────────────────────────────────
 
