@@ -71,8 +71,9 @@ words. No overlapping segment means "paint nothing".
 
 A separate effect keyed on the rendered HTML string rebuilds the index after every
 content generation, with the registry cleared first (a re-render with identical markup
-does not rebuild it). A word change is then one binary search plus a `Range` and a
-registry write — constant time independent of the document size.
+does not rebuild it). A word change is then one binary search plus two boundary moves
+on the live range; the registry is written once per clear→paint cycle — constant time
+independent of the document size.
 
 ### 4. Paint through the registry, clear by construction
 
@@ -167,7 +168,8 @@ than code colours on an engine that predates the API.
 `tmp/bench-real/` bundles the real `wordHighlight` and `plainTextHtml` modules with
 Vite and runs them in the same WebKitGTK 2.54.1 harness (`Xvfb :117`): the page inserts
 the `plainToWordHtml` output, builds the index once and measures one word switch
-(binary search + `CSS.highlights.set`/`delete`).
+(binary search + moving the live range's boundaries; the registry entry is written
+once per clear→paint cycle, not per word).
 
 | words   | render | index build | word switch | range rect |
 |---------|--------|-------------|-------------|------------|

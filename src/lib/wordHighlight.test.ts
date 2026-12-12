@@ -263,7 +263,21 @@ describe('createWordPainter', () => {
     expect(entry.ranges[0].toString()).toBe('миру');
   });
 
-  it('collapses the painted range when cleared', () => {
+  it('restores the registry entry when it is removed under the painter', () => {
+    const location = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const painter = createWordPainter();
+    painter.paint(location);
+    const entry = CSS.highlights.get(HIGHLIGHT_NAME);
+    CSS.highlights.delete(HIGHLIGHT_NAME);
+    painter.paint(location);
+    expect(CSS.highlights.get(HIGHLIGHT_NAME)).toBe(entry);
+  });
+
+  it('collapses the painted range before dropping the registry entry', () => {
     const location = makeLocation(
       '<span data-orig-start="0" data-orig-end="5">привет</span>',
       0,
@@ -272,11 +286,40 @@ describe('createWordPainter', () => {
     const painter = createWordPainter();
     painter.paint(location);
     const entry = CSS.highlights.get(HIGHLIGHT_NAME) as unknown as { ranges: Range[] };
-    painter.clear();
+
+    // The order is load-bearing: delete() alone leaves the painted pixels
+    // behind (webkit #305649), so the collapse must repaint first.
+    const calls: string[] = [];
+    const registry = CSS.highlights as Map<string, Highlight>;
+    const originalDelete = registry.delete;
+    const originalCollapse = Range.prototype.collapse;
+    registry.delete = function (key: string) {
+      calls.push(`delete:${key}`);
+      return originalDelete.call(registry, key);
+    };
+    Range.prototype.collapse = function (
+      this: Range,
+      ...args: Parameters<Range['collapse']>
+    ) {
+      calls.push('collapse');
+      return originalCollapse.apply(this, args);
+    };
+    try {
+      painter.clear();
+    } finally {
+      registry.delete = originalDelete;
+      Range.prototype.collapse = originalCollapse;
+    }
+
+    expect(calls).toEqual(['collapse', `delete:${HIGHLIGHT_NAME}`]);
     expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
     expect(entry.ranges[0].collapsed).toBe(true);
-    // Clearing again or before any paint is a no-op on every teardown path.
-    painter.clear();
+  });
+
+  it('clears without a previous paint', () => {
+    const painter = createWordPainter();
+    expect(() => painter.clear()).not.toThrow();
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
   });
 
   it('falls back to the anchor class without the API and leaves no stale mark', () => {

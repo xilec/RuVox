@@ -190,10 +190,12 @@ export function findWordRange(
 /**
  * Painter of the active word.
  *
- * With the CSS Custom Highlight API the paint is a single registry entry: no
- * node, attribute or class of the rendered content is written, and a range
- * whose nodes were replaced by a re-render paints nothing. Clearing is an
- * idempotent `delete`, so every reset path can call it blindly.
+ * With the CSS Custom Highlight API the painter owns one registry entry and one
+ * long-lived `Range` inside it: a word change only moves the range's boundaries,
+ * so no node, attribute or class of the rendered content is written, and a range
+ * whose nodes were replaced by a re-render paints nothing. `clear()` collapses
+ * that range and drops the entry; the next `paint()` registers a fresh one. It is
+ * idempotent, so every reset path can call it blindly.
  *
  * Without the API the painter falls back to the `word-highlight` class on the
  * word's anchor, remembering the painted element itself (not an index into a
@@ -224,6 +226,13 @@ export function createWordPainter(): WordPainter {
           highlight = new Highlight(range);
           CSS.highlights.set(HIGHLIGHT_NAME, highlight);
           return;
+        }
+        if (CSS.highlights.get(HIGHLIGHT_NAME) !== highlight) {
+          // The entry was removed or replaced under us: restore it, but never
+          // call set() on a live name — that is the broken repaint path.
+          range.collapse(true);
+          CSS.highlights.delete(HIGHLIGHT_NAME);
+          CSS.highlights.set(HIGHLIGHT_NAME, highlight);
         }
         // Moving the boundaries of the already registered range is the path
         // that invalidates both the old and the new word.
