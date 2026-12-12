@@ -95,7 +95,7 @@ fn scan(text: &str) -> Vec<Run> {
         let next = chars.get(j).map(|(_, c)| *c);
         // An unspaced operator keeps its own reading: `2*3*4` and `x**2` are
         // multiplication and a power, and CommonMark would swallow both.
-        let (can_open, can_close) = if is_operator_like(prev, next) {
+        let (can_open, can_close) = if is_arithmetic_operator(prev, next) {
             (false, false)
         } else {
             delimiter_rules(ch, prev, next)
@@ -140,17 +140,24 @@ fn delimiter_rules(ch: char, prev: Option<char>, next: Option<char>) -> (bool, b
     )
 }
 
-/// A run sitting between two word characters, at least one of them a digit.
+/// Whether an unspaced `*` run is arithmetic rather than emphasis or a broken
+/// marker: it sits between two word characters and at least one of them is a
+/// digit.
 ///
 /// `2*3*4` reads "два умножить три умножить четыре", `x**2` reads
 /// "x степень 2": keeping the sign is the information-preserving reading, and
 /// the leftover-symbol phase owns the wording.
-fn is_operator_like(prev: Option<char>, next: Option<char>) -> bool {
-    match (prev, next) {
-        (Some(prev), Some(next)) => {
-            prev.is_alphanumeric()
-                && next.is_alphanumeric()
-                && (prev.is_ascii_digit() || next.is_ascii_digit())
+///
+/// One predicate, two callers: the emphasis pass asks it about the raw
+/// neighbours so the run never becomes an opener, and the leftover phase asks it
+/// about the source neighbours, because by then the digit phases have turned the
+/// digits into words.
+pub(crate) fn is_arithmetic_operator(before: Option<char>, after: Option<char>) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => {
+            before.is_alphanumeric()
+                && after.is_alphanumeric()
+                && (before.is_ascii_digit() || after.is_ascii_digit())
         }
         _ => false,
     }
@@ -276,8 +283,18 @@ mod tests {
     #[test_case("**kwargs\nслово**склейка**слово" => "**kwargs\nслово склейка слово"; "unpaired opener does not capture the next line")]
     #[test_case("**начало\nконец**" => "начало\nконец"; "bold across a soft wrap")]
     #[test_case("a * b" => "a * b"; "spaced asterisk is not emphasis")]
+    #[test_case("2*3\n**курсив**" => "2*3\nкурсив"; "a guarded arithmetic star is not a cross-line opener")]
     fn emphasis_rules(input: &str) -> String {
         strip_text(input)
+    }
+
+    /// A merged three-sign closer is not split by this pass: it closes the
+    /// inner pair and leaves the outer opener to the leftover-symbol phase,
+    /// which drops it as broken markup. The end-to-end reading is still
+    /// «жирный курсив» — pinned by the pipeline test.
+    #[test]
+    fn a_merged_closer_strips_the_inner_pair_and_leaves_the_outer() {
+        assert_eq!(strip_text("**жирный *курсив***"), "**жирный курсив");
     }
 
     #[test]

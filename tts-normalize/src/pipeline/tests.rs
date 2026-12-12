@@ -1788,6 +1788,9 @@ fn pipeline_strips_markdown_emphasis() {
         ("2**3", "два степень три"),
         ("get_user_data", "гет юзер дата"),
         ("слово**склейка**слово", "слово склейка слово"),
+        ("a ** b", "эй би"),
+        ("2 * 3", "два три"),
+        ("**жирный *курсив***", "жирный курсив"),
     ];
     for (input, expected) in cases {
         let mut p = TTSPipeline::new();

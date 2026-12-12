@@ -84,6 +84,11 @@ space maps back to the removed run (`TrackedText::replace_byte_range` records
 the replaced span), so a click on the word in the dialog still lands on real
 text.
 
+A run dropped between two spaces (`a ** b`) leaves the two source spaces
+adjacent, so the leftover phase takes the earlier one back and the line keeps a
+single gap — the whitespace normalizer ran long before this phase and would not
+see it again.
+
 ### Decision: an unspaced numeric operator is not emphasis
 
 `2*3*4` and `x**2` are arithmetic. The scan refuses to pair a run that sits
@@ -129,5 +134,9 @@ the whole preview.
   allocates the source `Vec<char>` when a star survived.
 - A `-` bullet keeps its dash reading. Recorded as a non-goal rather than an
   oversight: the dash is also dialogue punctuation.
+- A merged closer that CommonMark would split (`**жирный *курсив***`) is not
+  split: it closes the inner pair and the outer opener is left to the leftover
+  phase, which drops it as broken markup. The reading is the same; the cost is a
+  second pass over that text instead of one precise stack deduction.
 
 [#441]: https://github.com/xilec/RuVox/issues/441

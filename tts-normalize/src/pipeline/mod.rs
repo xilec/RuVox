@@ -920,6 +920,11 @@ impl TTSPipeline {
         let mut text = String::with_capacity(transformed.len() + 32);
         let mut char_map = Vec::with_capacity(mapping.char_map.len() + 32);
         let mut index = 0;
+        // Dropping a separator that sat between two spaces would leave both
+        // adjacent; one boundary is enough, so the earlier one is taken back.
+        let collapses = |text: &str, after: usize| {
+            text.ends_with(' ') && chars.get(after).is_some_and(|c| c.is_whitespace())
+        };
         while index < chars.len() {
             let character = chars[index];
             // Every codepoint of a reading maps to the symbol it replaces,
@@ -953,6 +958,9 @@ impl TTSPipeline {
                 if glued {
                     text.push(' ');
                     char_map.push((range.0, mapping.char_map[end - 1].1));
+                } else if collapses(&text, end) {
+                    text.pop();
+                    char_map.pop();
                 }
                 index = end;
                 continue;
@@ -965,18 +973,17 @@ impl TTSPipeline {
                 // two-sign operator whose neighbours are the digits.
                 let after_run = mapping.char_map[end - 1].1;
                 let before = range.0.checked_sub(1).and_then(|at| original.get(at));
-                let arithmetic = match (before, original.get(after_run)) {
-                    (Some(before), Some(after)) => {
-                        before.is_alphanumeric()
-                            && after.is_alphanumeric()
-                            && (before.is_ascii_digit() || after.is_ascii_digit())
-                    }
-                    _ => false,
-                };
+                let arithmetic = normalizers::emphasis::is_arithmetic_operator(
+                    before.copied(),
+                    original.get(after_run).copied(),
+                );
                 if !arithmetic {
                     if glued {
                         text.push(' ');
                         char_map.push((range.0, mapping.char_map[end - 1].1));
+                    } else if collapses(&text, end) {
+                        text.pop();
+                        char_map.pop();
                     }
                     index = end;
                     continue;

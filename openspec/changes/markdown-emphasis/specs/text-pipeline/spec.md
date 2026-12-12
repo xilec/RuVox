@@ -32,6 +32,13 @@ leftover-symbol phase. A `*` or `+` bullet marker at line start SHALL be
 stripped as structure as well; a leading `-` SHALL NOT be, because it is also
 the dialogue dash and the dash phase owns its reading.
 
+A separator dropped between two spaces SHALL leave a single space — removing a
+marker from `a ** b` otherwise leaves the two source spaces adjacent and the
+line reads with a double gap. A merged closer that CommonMark would split
+(`**жирный *курсив***`) is not split: it closes the inner pair and the outer
+opener is left to the leftover-symbol phase, which drops it as broken markup,
+so the line still reads without markers.
+
 #### Scenario: Heading stripped
 
 - GIVEN the input "## Установка"
