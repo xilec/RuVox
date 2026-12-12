@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::Utc;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -54,6 +54,12 @@ pub struct StorageService {
     history_path: PathBuf,
     config_path: PathBuf,
     pub(super) entries: Arc<RwLock<HashMap<EntryId, TextEntry>>>,
+    /// Serialises config read-modify-write cycles. `load_config` and
+    /// `save_config` are separate filesystem operations, so two writers that
+    /// patch different fields would each persist a snapshot taken before the
+    /// other's save (lost update, issue #365). `update_config_with` holds this
+    /// for the whole cycle, `save_config` for its single write.
+    config_update_lock: Mutex<()>,
 }
 
 impl StorageService {
@@ -93,6 +99,7 @@ impl StorageService {
             history_path,
             config_path,
             entries,
+            config_update_lock: Mutex::new(()),
         };
 
         service.load_history()?;
@@ -625,7 +632,37 @@ impl StorageService {
         Ok(config)
     }
 
+    /// Persist a whole configuration, replacing every field.
+    ///
+    /// Takes the same lock as [`Self::update_config_with`], so a full save
+    /// cannot slip between another writer's load and persist. Prefer
+    /// `update_config_with` whenever the new config is derived from the stored
+    /// one: this call writes the caller's whole snapshot, so a field another
+    /// writer changed after that snapshot was loaded is reverted.
     pub fn save_config(&self, config: &UIConfig) -> Result<()> {
+        let _guard = self.config_update_lock.lock();
+        self.write_config(config)
+    }
+
+    /// Read-modify-write the config under one lock and persist the result.
+    ///
+    /// The whole cycle — [`Self::load_config`], `mutate`, [`Self::write_config`]
+    /// — runs under the config write lock, so concurrent writers patch the
+    /// *current* config instead of persisting snapshots taken before each
+    /// other's saves (lost update, issue #365). Returns the persisted config.
+    pub fn update_config_with<F>(&self, mutate: F) -> Result<UIConfig>
+    where
+        F: FnOnce(&mut UIConfig),
+    {
+        let _guard = self.config_update_lock.lock();
+        let mut config = self.load_config()?;
+        mutate(&mut config);
+        self.write_config(&config)?;
+        Ok(config)
+    }
+
+    /// Write `config` atomically. The caller holds `config_update_lock`.
+    fn write_config(&self, config: &UIConfig) -> Result<()> {
         let json = serde_json::to_string_pretty(config)?;
         write_atomic(&self.config_path, json.as_bytes())?;
         Ok(())
@@ -1128,6 +1165,41 @@ mod tests {
         let loaded = svc.load_config().unwrap();
         assert_eq!(loaded.speaker, "xenia");
         assert_eq!(loaded.sample_rate, 48000);
+    }
+
+    /// Concurrent writers must not lose each other's fields: the config
+    /// read-modify-write cycle runs under one lock, so a writer stalled inside
+    /// its mutation blocks a later update until it persists (issue #365).
+    #[test]
+    fn update_config_with_serialises_concurrent_writers() {
+        let (svc, _dir) = make_service();
+        let svc = Arc::new(svc);
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+
+        let slow = {
+            let svc = Arc::clone(&svc);
+            std::thread::spawn(move || {
+                svc.update_config_with(|cfg| {
+                    cfg.theme = "dark".to_owned();
+                    // Stall inside the critical section: a writer that loaded
+                    // the file now would write a snapshot from before this save.
+                    entered_tx.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                })
+                .unwrap()
+            })
+        };
+
+        // The slow writer holds the lock; this update waits for it and then
+        // starts from the persisted change instead of the stale snapshot.
+        entered_rx.recv().unwrap();
+        let second = svc.update_config_with(|cfg| cfg.speech_rate = 2.0).unwrap();
+        slow.join().unwrap();
+
+        assert_eq!(second.theme, "dark");
+        let loaded = svc.load_config().unwrap();
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.speech_rate, 2.0);
     }
 
     #[test]

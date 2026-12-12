@@ -1374,10 +1374,12 @@ pub async fn set_speed(state: State<'_, AppState>, speed: f32) -> CmdResult<()> 
         CommandError::playback("playback.set_speed_failed", vec![]).with_message(e.to_string())
     })?;
 
-    // Persist to config.
-    let mut config = state.storage.load_config().unwrap_or_default();
-    config.speech_rate = speed as f64;
-    if let Err(e) = state.storage.save_config(&config) {
+    // Persist to config. The read-modify-write runs under the storage lock,
+    // so a concurrent `update_config` patch is not reverted by this save.
+    if let Err(e) = state
+        .storage
+        .update_config_with(|config| config.speech_rate = speed as f64)
+    {
         warn!("failed to persist speech_rate: {e}");
     }
 
@@ -1882,26 +1884,37 @@ pub fn apply_configured_text_settings(pipeline: &Arc<Mutex<TTSPipeline>>, config
 /// without a restart (synthesis already in flight finishes on the previous
 /// values). The tray icon is created or removed after the save as well,
 /// tracking `hide_to_tray_on_close`.
+///
+/// Concurrent calls are serialised by the storage layer: each patch applies to
+/// the config stored at the moment it is written, so two writers patching
+/// different fields cannot lose each other's change (issue #365).
 #[tauri::command]
 pub async fn update_config<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     patch: UIConfigPatch,
 ) -> CmdResult<()> {
-    let mut config = state.storage.load_config().unwrap_or_default();
     let previous_engine = state.engine_switcher.kind();
-    // Remembered to roll the setting back when the tray icon cannot be
-    // created: the persisted flag must match what the app can actually do.
-    let hide_to_tray_before = config.hide_to_tray_on_close;
-    apply_config_patch(&mut config, patch);
+    // Pre-patch snapshot, read only to resolve the engine the patch leaves
+    // alone and the value the tray flag falls back to. The authoritative
+    // read-modify-write happens below, under the storage lock.
+    let before = state.storage.load_config().unwrap_or_default();
+    let hide_to_tray_before = before.hide_to_tray_on_close;
+    let target_engine = patch
+        .engine
+        .clone()
+        .unwrap_or_else(|| before.engine.clone());
 
     // A legacy `piper` value is kept on disk for old configs but is not a
     // selectable engine. Other settings must still save; skip the switch so
-    // `parse_kind` does not reject the whole patch.
-    if config.engine != "piper" {
+    // `parse_kind` does not reject the whole patch. The switch runs ahead of the
+    // persist (a switch we cannot perform must leave the previous config on
+    // disk) and outside the storage lock, since an engine build takes seconds
+    // and is not part of the config invariant.
+    if target_engine != "piper" {
         state
             .engine_switcher
-            .apply_config(&config.engine)
+            .apply_config(&target_engine)
             .await
             .map_err(|e| match e {
                 // ttsd-side failures carry a dotted site id already (e.g.
@@ -1916,9 +1929,12 @@ pub async fn update_config<R: Runtime>(
             })?;
     }
 
-    state
+    // Load-apply-persist under one lock: a concurrent writer patching another
+    // field applies its patch to the same stored config instead of being
+    // reverted by a snapshot taken before its save (issue #365).
+    let config = state
         .storage
-        .save_config(&config)
+        .update_config_with(|config| apply_config_patch(config, patch))
         .map_err(CommandError::from)?;
 
     // The merged user dictionary is engine-scoped: only a real engine switch
@@ -1935,12 +1951,14 @@ pub async fn update_config<R: Runtime>(
     if let Err(e) = crate::tray::set_enabled(&app, config.hide_to_tray_on_close) {
         // The icon could not be created (no system tray, unwritable runtime
         // dir). Roll the setting back so the stored state matches reality:
-        // the switch must not promise a tray that does not exist.
+        // the switch must not promise a tray that does not exist. Only this
+        // flag is reverted — a concurrent patch to another field survives.
         tracing::warn!("tray: failed to create the icon: {e}");
-        config.hide_to_tray_on_close = hide_to_tray_before;
         state
             .storage
-            .save_config(&config)
+            .update_config_with(|config| {
+                config.hide_to_tray_on_close = hide_to_tray_before;
+            })
             .map_err(CommandError::from)?;
         return Err(
             CommandError::config("config.tray_unavailable", vec![]).with_message(e.to_string())
