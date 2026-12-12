@@ -1885,9 +1885,12 @@ pub fn apply_configured_text_settings(pipeline: &Arc<Mutex<TTSPipeline>>, config
 /// values). The tray icon is created or removed after the save as well,
 /// tracking `hide_to_tray_on_close`.
 ///
-/// Concurrent calls are serialised by the storage layer: each patch applies to
-/// the config stored at the moment it is written, so two writers patching
-/// different fields cannot lose each other's change (issue #365).
+/// Concurrent calls are serialised: each patch applies to the config stored at
+/// the moment it is written, so two writers patching different fields cannot
+/// lose each other's change, and a patch that names an engine also holds
+/// `AppState::engine_switch_lock` until that engine is persisted, so two engine
+/// changes cannot leave the stored engine and the active switcher out of step
+/// (issue #365).
 #[tauri::command]
 pub async fn update_config<R: Runtime>(
     app: AppHandle<R>,
