@@ -54,8 +54,8 @@ interface SkeletonEnv {
   skeleton: SourceSkeleton;
   source: string;
   lineStarts: number[];
-  /** Link destinations and reference URLs, which never render as text. */
-  skipRanges: Array<[number, number]>;
+  /** Link destinations and reference definitions, which never render as text. */
+  skipRanges?: Array<[number, number]>;
 }
 
 const ENTITY = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/y;
@@ -184,27 +184,37 @@ function locateText(skeleton: SourceSkeleton, content: string): LocatedRun | nul
 
 /**
  * Source spans that never render as text: link destinations and reference
- * definition URLs. A backtick run inside one of them can otherwise look like an
- * inline code span because nothing advances the raw cursor past it.
+ * definition lines. A backtick run inside one of them can otherwise look like
+ * an inline code span because nothing advances the raw cursor past it.
  */
-function collectSkipRanges(source: string): Array<[number, number]> {
+function skipRangesFor(env: SkeletonEnv): Array<[number, number]> {
+  if (env.skipRanges) return env.skipRanges;
+  const { source, lineStarts } = env;
   const ranges: Array<[number, number]> = [];
-  const destination = /\]\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)/g;
+  // A destination cannot span lines; keeping the pattern on one line stops a
+  // malformed link inside a code fence from swallowing a later code span.
+  const destination = /\]\((?:\\.|[^()\\\n]|\((?:\\.|[^()\\\n])*\))*\)/g;
   for (let match = destination.exec(source); match; match = destination.exec(source)) {
     ranges.push([match.index + 2, match.index + match[0].length - 1]);
   }
-  const definition = /^ {0,3}\[[^\]\n]+\]:[ \t]*(\S+)/gm;
-  for (let match = definition.exec(source); match; match = definition.exec(source)) {
-    const url = match[1];
-    const start = match.index + match[0].length - url.length;
-    ranges.push([start, start + url.length]);
+  // Reference definitions are not rendered and markdown-it keeps no source map
+  // for them, so a definition-shaped line (optionally inside a blockquote or a
+  // list item) is skipped whole.
+  for (let line = 0; line < lineStarts.length; line += 1) {
+    const start = lineStarts[line];
+    const end = lineStarts[line + 1] ?? source.length;
+    if (/^[ \t>]*(?:[-*+][ \t]+)?\[[^\]\n]+\]:/.test(source.slice(start, end))) {
+      ranges.push([start, end]);
+    }
   }
+  env.skipRanges = ranges;
   return ranges;
 }
 
 function inSkipRange(ranges: Array<[number, number]>, index: number): boolean {
   return ranges.some(([start, end]) => index >= start && index < end);
 }
+
 
 /**
  * Locate an inline code span by its backtick run: the candidate must be
@@ -383,9 +393,15 @@ md.renderer.rules.text = (tokens, idx, options, env, self) => {
 md.renderer.rules.code_inline = (tokens, idx, _options, env) => {
   const token = tokens[idx];
   const content = token.content;
-  const { skeleton, source, skipRanges } = env as SkeletonEnv;
+  const { skeleton, source } = env as SkeletonEnv;
   if (skeleton) {
-    const located = locateInlineCode(source, skeleton, content, token.markup, skipRanges);
+    const located = locateInlineCode(
+      source,
+      skeleton,
+      content,
+      token.markup,
+      skipRangesFor(env as SkeletonEnv),
+    );
     if (located) {
       if (hasHighlightApi()) {
         return `<code>${origAnchor(escapeHtml(content), located.startCp, located.endCp)}</code>`;
@@ -470,7 +486,6 @@ export function renderMarkdown(source: string): string {
     skeleton: buildSkeleton(source),
     source,
     lineStarts: buildLineStarts(source),
-    skipRanges: collectSkipRanges(source),
   };
   return md.render(source, env);
 }

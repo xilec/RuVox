@@ -109,6 +109,16 @@ describe('renderMarkdown data-orig-* offsets', () => {
   it('anchors an unclosed fence that runs to the end of the source', () => {
     expect(renderMarkdown('```\ncode')).toContain('data-orig-start="4" data-orig-end="8"');
   });
+
+  it('skips a reference definition nested in a blockquote', () => {
+    expect(renderMarkdown('> [r]: `foo`\n\n`foo`')).toContain(
+      '<code><span data-orig-start="15" data-orig-end="18">foo</span></code>',
+    );
+  });
+
+  it('keeps a malformed link inside a fence from hiding a later code anchor', () => {
+    expect(renderMarkdown('```\na](b\n```\n\n`code`')).toContain('data-orig-start="15"');
+  });
 });
 
 describe('renderMarkdown without the CSS Custom Highlight API', () => {
