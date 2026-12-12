@@ -241,6 +241,44 @@ describe('createWordPainter', () => {
     expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
   });
 
+  it('moves one registered range between words instead of replacing the entry', () => {
+    const location1 = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const location2 = makeLocation(
+      '<span data-orig-start="0" data-orig-end="4">миру</span>',
+      0,
+      4,
+    );
+    const painter = createWordPainter();
+    painter.paint(location1);
+    const entry = CSS.highlights.get(HIGHLIGHT_NAME) as unknown as { ranges: Range[] };
+    expect(entry.ranges[0].toString()).toBe('привет');
+    painter.paint(location2);
+    // WebKit only repaints a highlight through the live range inside it; a
+    // fresh registry entry per word leaves the previous word painted.
+    expect(CSS.highlights.get(HIGHLIGHT_NAME)).toBe(entry);
+    expect(entry.ranges[0].toString()).toBe('миру');
+  });
+
+  it('collapses the painted range when cleared', () => {
+    const location = makeLocation(
+      '<span data-orig-start="0" data-orig-end="5">привет</span>',
+      0,
+      5,
+    );
+    const painter = createWordPainter();
+    painter.paint(location);
+    const entry = CSS.highlights.get(HIGHLIGHT_NAME) as unknown as { ranges: Range[] };
+    painter.clear();
+    expect(CSS.highlights.has(HIGHLIGHT_NAME)).toBe(false);
+    expect(entry.ranges[0].collapsed).toBe(true);
+    // Clearing again or before any paint is a no-op on every teardown path.
+    painter.clear();
+  });
+
   it('falls back to the anchor class without the API and leaves no stale mark', () => {
     const location1 = makeLocation(
       '<span data-orig-start="0" data-orig-end="5">привет</span>',

@@ -206,13 +206,39 @@ export interface WordPainter {
 
 export function createWordPainter(): WordPainter {
   if (hasHighlightApi()) {
+    // One long-lived Range inside one registered Highlight. WebKit repaints a
+    // live range when its boundaries move (bug 262168), but replacing the
+    // registry entry with a fresh Highlight on every word leaves the previous
+    // word painted: "set()" on an already registered name invalidates neither
+    // the replaced range nor the new one
+    // (https://bugs.webkit.org/show_bug.cgi?id=321567).
+    let range: Range | null = null;
+    let highlight: Highlight | null = null;
     return {
       paint(location) {
-        CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(location.range));
+        const next = location.range;
+        if (!range || !highlight) {
+          range = document.createRange();
+          range.setStart(next.startContainer, next.startOffset);
+          range.setEnd(next.endContainer, next.endOffset);
+          highlight = new Highlight(range);
+          CSS.highlights.set(HIGHLIGHT_NAME, highlight);
+          return;
+        }
+        // Moving the boundaries of the already registered range is the path
+        // that invalidates both the old and the new word.
+        range.setStart(next.startContainer, next.startOffset);
+        range.setEnd(next.endContainer, next.endOffset);
       },
       clear() {
-        // A missing name is a no-op; every teardown path can call this.
+        // Collapse first: the live-range change repaints the word it covered,
+        // then the registry entry goes away so the cleared state is visible to
+        // callers. Deleting alone can leave the painted pixels behind
+        // (https://bugs.webkit.org/show_bug.cgi?id=305649).
+        range?.collapse(true);
         CSS.highlights.delete(HIGHLIGHT_NAME);
+        range = null;
+        highlight = null;
       },
     };
   }

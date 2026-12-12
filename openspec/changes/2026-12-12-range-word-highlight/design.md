@@ -76,13 +76,26 @@ registry write — constant time independent of the document size.
 
 ### 4. Paint through the registry, clear by construction
 
-One name (`ruvox-current-word`). `paint(range)` does
-`CSS.highlights.set(NAME, new Highlight(range))`; `clear()` does
-`CSS.highlights.delete(NAME)`, a no-op when absent. A range whose nodes were replaced
-by a re-render paints nothing, so a missed teardown degrades to "no mark" instead of a
-stale one. The viewer still calls `clear()` on stop, finish, entry switch, display-mode
-switch, unmount and `playback_started` — the last one is the resume regression this
-change exists for.
+One name (`ruvox-current-word`) bound to one long-lived `Range` inside one registered
+`Highlight`. `paint(range)` moves that range's boundaries to the word; `clear()`
+collapses it and then deletes the registry entry.
+
+The obvious `set(NAME, new Highlight(range))` per word turned out to be the wrong
+shape: the manual pass showed the previous word staying painted. WebKitGTK does not
+repaint either the replaced or the new range when `set()` updates an already
+registered name ([webkit #321567](https://bugs.webkit.org/show_bug.cgi?id=321567),
+fixed upstream in `319154@main`, not in the pinned 2.54.1). Moving a live range is
+the path WebKit invalidates both the old and the new rect on
+([webkit #262168](https://bugs.webkit.org/show_bug.cgi?id=262168)), so the painter
+keeps the range for as long as the highlight is registered. `clear()` collapses it
+first for the same reason: `delete()` alone leaves the painted pixels behind
+([webkit #305649](https://bugs.webkit.org/show_bug.cgi?id=305649)), while the
+collapsed empty range repaints its previous rect and paints nothing.
+
+A range whose nodes were replaced by a re-render paints nothing, so a missed
+teardown degrades to "no mark" instead of a stale one. The viewer still calls
+`clear()` on stop, finish, entry switch, display-mode switch, unmount and
+`playback_started` — the last one is the resume regression this change exists for.
 
 ### 5. Styling and scroll
 
@@ -162,7 +175,7 @@ the `plainToWordHtml` output, builds the index once and measures one word switch
 | 20 000  | 14 ms  | 24 ms       | 0.002 ms    | 0.038 ms   |
 | 100 000 | 52 ms  | 79 ms       | 0.005 ms    | 0.735 ms   |
 
-The word switch is flat because it only replaces a registry entry, against
+The word switch is flat because it only moves one live range, against
 0.19/2.09/14.87 ms for the old per-word scan. The index build is a one-time cost per
 content generation and grows linearly; at 100 000 words it is dominated by walking the
 text nodes, and the document itself now costs 52 ms to build instead of the 581 ms the
