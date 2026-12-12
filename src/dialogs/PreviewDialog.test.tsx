@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ vi.mock('../lib/tauri', () => ({
 
 vi.mock('@tauri-apps/plugin-opener', () => ({
   openUrl: vi.fn(),
+  revealItemInDir: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
@@ -20,13 +21,13 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
 }));
 
 vi.mock('@mantine/notifications', () => ({
-  notifications: { show: vi.fn() },
+  notifications: { show: vi.fn(), hide: vi.fn() },
 }));
 
 import { PreviewDialog } from './PreviewDialog';
 import type { UnreadableCharacter } from '../lib/tauri';
 import { commands } from '../lib/tauri';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { notifications } from '@mantine/notifications';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { useLocaleStore } from '../stores/locale';
@@ -34,10 +35,14 @@ import { useLocaleStore } from '../stores/locale';
 const previewNormalize = vi.mocked(commands.previewNormalize);
 const openUrlMock = vi.mocked(openUrl);
 const showMock = vi.mocked(notifications.show);
+const hideMock = vi.mocked(notifications.hide);
+const revealItemInDirMock = vi.mocked(revealItemInDir);
 const savePreviewSourceMock = vi.mocked(commands.savePreviewSource);
 const writeTextMock = vi.mocked(writeText);
 
 const TEXT = 'Вызови getUserData() через API';
+/** A source whose encoded issue URL cannot fit GitHub's request line. */
+const LONG_TEXT = 'я'.repeat(2000);
 
 interface HarnessProps {
   onSynthesize?: () => void;
@@ -397,6 +402,8 @@ describe('PreviewDialog unreadable character', () => {
     writeTextMock.mockReset().mockResolvedValue(undefined);
     openUrlMock.mockReset().mockResolvedValue(undefined);
     showMock.mockReset();
+    hideMock.mockReset();
+    revealItemInDirMock.mockReset().mockResolvedValue(undefined);
     useLocaleStore.setState({ locale: 'ru' });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -413,12 +420,12 @@ describe('PreviewDialog unreadable character', () => {
     return document.body.querySelector('[data-testid="preview-unreadable"]');
   }
 
-  async function renderDialog() {
+  async function renderDialog(text: string = TEXT) {
     act(() => {
       root.render(
         <MantineProvider>
           <PreviewDialog
-            text={TEXT}
+            text={text}
             opened
             onSynthesize={vi.fn()}
             onCancel={vi.fn()}
@@ -485,7 +492,7 @@ describe('PreviewDialog unreadable character', () => {
     expect(showMock).toHaveBeenCalled();
   });
 
-  it('opens the prefilled upstream issue form', async () => {
+  it('inlines a short source into the prefilled issue form', async () => {
     await renderDialog();
     const item = buttonWithText('Сообщить об ошибке');
 
@@ -497,7 +504,77 @@ describe('PreviewDialog unreadable character', () => {
     expect(openUrlMock).toHaveBeenCalledTimes(1);
     const url = String(openUrlMock.mock.calls[0][0]);
     expect(url.startsWith('https://github.com/xilec/RuVox/issues/new?title=')).toBe(true);
-    expect(url).toContain('U%2B007C');
+    const body = new URL(url).searchParams.get('body') ?? '';
+    expect(body).toContain(TEXT);
+    // The form already carries the source, so no report file is written.
+    expect(savePreviewSourceMock).not.toHaveBeenCalled();
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  it('saves a long source, names it in the form and offers the reveal action', async () => {
+    const sourcePath = '/tmp/bug-reports/2026-12-11T16-00-00.txt';
+    await renderDialog(LONG_TEXT);
+    const item = buttonWithText('Сообщить об ошибке');
+
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savePreviewSourceMock).toHaveBeenCalledTimes(1);
+    expect(openUrlMock).toHaveBeenCalledTimes(1);
+    const url = String(openUrlMock.mock.calls[0][0]);
+    const body = new URL(url).searchParams.get('body') ?? '';
+    expect(body).toContain(sourcePath);
+    expect(body).toContain('attach that file');
+    expect(body).not.toContain('attached to this issue');
+
+    const shown = showMock.mock.calls[0][0] as {
+      id: string;
+      autoClose: boolean;
+      message: ReactElement;
+    };
+    expect(shown.autoClose).toBe(false);
+
+    // The notification carries the path and the button that reveals the file.
+    const hintHost = document.createElement('div');
+    document.body.appendChild(hintHost);
+    const hintRoot = createRoot(hintHost);
+    act(() => {
+      hintRoot.render(<MantineProvider>{shown.message}</MantineProvider>);
+    });
+    const reveal = Array.from(hintHost.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Показать файл',
+    );
+    expect(reveal, 'reveal button rendered').toBeTruthy();
+    act(() => {
+      reveal!.click();
+    });
+    await vi.waitFor(() => {
+      expect(revealItemInDirMock).toHaveBeenCalledWith(sourcePath);
+      expect(hideMock).toHaveBeenCalledWith(shown.id);
+    });
+    act(() => hintRoot.unmount());
+    hintHost.remove();
+  });
+
+  it('reports a failed dump instead of opening a form without the source', async () => {
+    await renderDialog(LONG_TEXT);
+    savePreviewSourceMock.mockRejectedValueOnce({
+      code: 'report.save_failed',
+      params: ['disk is full'],
+    });
+
+    await act(async () => {
+      buttonWithText('Сообщить об ошибке').click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(openUrlMock).not.toHaveBeenCalled();
+    const shown = showMock.mock.calls[0][0] as { message: string };
+    expect(shown.message).toContain('disk is full');
   });
   it('reports a failed dump instead of claiming the prompt was copied', async () => {
     await renderDialog();

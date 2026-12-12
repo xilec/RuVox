@@ -202,6 +202,10 @@ export const en: Record<MessageKey, string> = {
     'The source is saved to {0}, but the prompt could not be copied: {1}',
   'preview.report.failed': 'Could not prepare the report: {0}',
   'preview.report.open_failed': 'Could not open the report form: {0}',
+  'preview.report.attach_hint':
+    'The source is saved to {0}. Attach the file to the issue: click "Show file" and drag it into the form.',
+  'preview.report.show_file': 'Show file',
+  'preview.report.reveal_failed': 'Could not show the file: {0}',
   'preview.explain.line':
     'Normalization prepares technical text for narration: English identifiers, abbreviations, numbers, URLs and symbols are rewritten so the speech engine can read them aloud in Russian. The left pane is the source text; the right pane is what will be spoken.',
   'preview.explain.help_aria': 'About normalization',

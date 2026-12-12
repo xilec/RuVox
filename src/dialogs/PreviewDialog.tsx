@@ -9,19 +9,25 @@ import {
   Popover,
   Portal,
   Select,
+  Stack,
   Switch,
   Text,
   Textarea,
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { Rnd } from 'react-rnd';
 import classes from './PreviewDialog.module.css';
 import { commands } from '../lib/tauri';
 import type { EngineKind, EntryFormat, UnreadableCharacter } from '../lib/tauri';
-import { formatBugPrompt, formatCodepoint, issueUrl } from '../lib/previewReport';
+import {
+  fileIssueUrl,
+  formatBugPrompt,
+  formatCodepoint,
+  inlineIssueUrl,
+} from '../lib/previewReport';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { isSingleSourceToken } from '../lib/userDictionary';
@@ -89,6 +95,9 @@ const INITIAL_H = 620;
 const MIN_W = 560;
 const MIN_H = 380;
 const DEBOUNCE_MS = 1000;
+
+/** One notification id, so a repeated attempt updates the hint in place. */
+const REPORT_ATTACH_NOTIFICATION_ID = 'preview-report-attach';
 
 /** Deep link targets for the help affordance — the README normalization
  *  section in the language matching the UI (see the README language policy:
@@ -303,12 +312,27 @@ export function PreviewDialog({
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
   }
 
+  /** Dump the preview source to `bug-reports/`, reporting a failure itself. */
+  async function dumpSource(text: string): Promise<string | null> {
+    try {
+      return await commands.savePreviewSource(text);
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: tt('preview.report.failed', [formatError(err)]),
+        color: 'red',
+      });
+      return null;
+    }
+  }
+
   /** «Скопировать промпт ошибки»: dump the source, copy the prompt. */
   async function handleCopyReport() {
     if (!unreadable || reportBusy) return;
     setReportBusy(true);
     try {
-      const path = await commands.savePreviewSource(sourceRef.current);
+      const path = await dumpSource(sourceRef.current);
+      if (!path) return;
       const prompt = formatBugPrompt(unreadable, path);
       try {
         await writeText(prompt);
@@ -326,23 +350,71 @@ export function PreviewDialog({
           color: 'red',
         });
       }
-    } catch (err) {
-      notifications.show({
-        title: tt('errors.title'),
-        message: tt('preview.report.failed', [formatError(err)]),
-        color: 'red',
-      });
     } finally {
       setReportBusy(false);
     }
   }
 
-  /** «Сообщить об ошибке»: open the prefilled upstream issue form. */
+  /** Reveal the dumped file in the platform file manager, file selected. */
+  async function revealReportFile(path: string) {
+    try {
+      await revealItemInDir(path);
+      notifications.hide(REPORT_ATTACH_NOTIFICATION_ID);
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: tt('preview.report.reveal_failed', [formatError(err)]),
+        color: 'red',
+      });
+    }
+  }
+
+  /**
+   * Long-source branch of «Сообщить об ошибке»: the form URL cannot carry the
+   * file, so keep the path and the reveal action on screen while the reporter
+   * is in the browser.
+   */
+  function showAttachHint(path: string) {
+    notifications.show({
+      id: REPORT_ATTACH_NOTIFICATION_ID,
+      title: tt('preview.report.title'),
+      color: 'blue',
+      autoClose: false,
+      message: (
+        <Stack gap="xs">
+          <Text size="sm">{tt('preview.report.attach_hint', [path])}</Text>
+          <Button
+            size="xs"
+            variant="light"
+            onClick={() => void revealReportFile(path)}
+          >
+            {tt('preview.report.show_file')}
+          </Button>
+        </Stack>
+      ),
+    });
+  }
+
+  /**
+   * «Сообщить об ошибке»: inline the source when the form URL fits, otherwise
+   * save it and hand the reporter a drag-and-drop attachment.
+   */
   async function handleReportIssue() {
     if (!unreadable || reportBusy) return;
     setReportBusy(true);
+    // A previous attempt's hint points at a file saved for older text.
+    notifications.hide(REPORT_ATTACH_NOTIFICATION_ID);
     try {
-      await openUrl(issueUrl(unreadable));
+      const source = sourceRef.current;
+      const inline = inlineIssueUrl(unreadable, source);
+      if (inline) {
+        await openUrl(inline);
+        return;
+      }
+      const path = await dumpSource(source);
+      if (!path) return;
+      await openUrl(fileIssueUrl(unreadable, path));
+      showAttachHint(path);
     } catch (err) {
       notifications.show({
         title: tt('errors.title'),

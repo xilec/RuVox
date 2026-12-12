@@ -42,7 +42,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   is fixed (regenerating a stored entry stays available: its text cannot be
   edited there); the card offers «Скопировать промпт ошибки» (dumps the source to
   `bug-reports/` and copies an English prompt) and «Сообщить об ошибке» (a
-  prefilled upstream issue).
+  prefilled upstream issue carrying the source text inline, or the saved file
+  path with a «Показать файл» action when the text is too long for the URL).
 
 - **One synthesis path for TeraTTSv2 and GigaEdge** — the app now drives both
   engines through the shared contract for audio and word timings, keeping
