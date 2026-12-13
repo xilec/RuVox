@@ -2345,12 +2345,12 @@ fn pipeline_spells_digits_in_inline_code() {
 fn unicode_list_markers_are_structure() {
     let mut pipeline = TTSPipeline::new();
     let out = pipeline.process_for_engine(
-        "• доступность\n‣ поведение\n◦ внешний вид\n▪ тесты\n▫ документация",
+        "• доступность\n‣ поведение\n◦ внешний вид\n▪ тесты\n▫ документация\n⁃ сводка",
         &profiles::GIGAEDGE_PROFILE,
     );
     assert_eq!(
         out.text,
-        "доступность\nповедение\nвнешний вид\nтесты\nдокументация"
+        "доступность\nповедение\nвнешний вид\nтесты\nдокументация\nсводка"
     );
 }
 
@@ -2363,7 +2363,22 @@ fn unreadable_symbols_become_separators() {
     assert_eq!(out.text, "готово и провал");
     let out = pipeline.process_for_engine("множество ∖ пустое", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(out.text, "множество пустое");
+    let out = pipeline.process_for_engine("множество∖пустое", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text, "множество пустое",
+        "a glued glyph still separates its neighbours"
+    );
     assert_only_engine_alphabet(&out.text, "stray-symbols");
+
+    // A Native code block sits behind a private-use placeholder until the
+    // mapping is built: the pass must not erase the block's own glyphs.
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_code_block_mode(CodeBlockMode::Full);
+    let out = pipeline.process_for_engine(
+        "Пример:\n\n```rust\n✔ let x = 42;\n```",
+        &profiles::TERATTS_PROFILE,
+    );
+    assert_eq!(out.text, "Пример:\n\n✔ let x = 42;");
 }
 
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest

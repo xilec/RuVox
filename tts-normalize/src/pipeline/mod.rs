@@ -130,6 +130,23 @@ fn re_md_bullet() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:[*+•‣⁃◦▪▫])[ \t]+").expect("valid regex"))
 }
 
+/// A character outside ASCII that is a letter or digit for no script and is read
+/// by no table: a pictograph, a set-theoretic sign, the leftovers of an ASCII-art
+/// diagram. Structure, not speech: it reads as a word boundary instead of
+/// reaching the engine.
+///
+/// ASCII stays: its punctuation is what every engine's own frontend already
+/// handles, and the profile decides whether `%` or `|` is speech. Combining marks
+/// and the private-use range (the placeholders of Native code blocks, restored
+/// after the leftover phase) are not structure either.
+fn is_unread_symbol(character: char) -> bool {
+    !character.is_ascii()
+        && !character.is_alphanumeric()
+        && !character.is_whitespace()
+        && !('\u{0300}'..='\u{036F}').contains(&character)
+        && !('\u{E000}'..='\u{F8FF}').contains(&character)
+}
+
 fn re_md_link_full() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Match full [text](url).
@@ -1102,24 +1119,6 @@ impl TTSPipeline {
     /// afterwards and its delimiters belong to the adapter (the TeraTTS
     /// neutralizer blanks them inside the code-block span).
     fn read_leftover_symbols(&self, mapping: &mut CharMapping) {
-        /// A character outside ASCII that is a letter or digit for no script
-        /// and is read by no table: a pictograph, a set-theoretic sign, the
-        /// leftovers of an ASCII-art diagram. Structure, not speech: it reads as
-        /// a word boundary instead of reaching the engine.
-        ///
-        /// ASCII stays: its punctuation is what every engine's own frontend
-        /// already handles, and the profile decides whether `%` or `|` is
-        /// speech. Combining marks and the private-use range (the placeholders
-        /// of Native code blocks, restored after this phase) are not structure
-        /// either.
-        fn is_unread_symbol(character: char) -> bool {
-            !character.is_ascii()
-                && !character.is_alphanumeric()
-                && !character.is_whitespace()
-                && !('\u{0300}'..='\u{036F}').contains(&character)
-                && !('\u{E000}'..='\u{F8FF}').contains(&character)
-        }
-
         let transformed = &mapping.transformed;
         if !transformed.contains('<')
             && !transformed.contains('>')

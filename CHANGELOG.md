@@ -49,12 +49,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   backslash that survived every Markdown pass becomes a word boundary — so a
   a pasted document no longer trips an engine's unreadable-character gate on
   them; a bare symbol in inline code (`&`, `|`) is named from the same table
+  instead of reaching the engine.
 - **Unicode list markers and stray symbols stay out of the engine.** Bullet
   glyphs (`•`, `‣`, `⁃`, `◦`, `▪`, `▫`) are Markdown structure now, and a
   non-ASCII symbol that no phase reads (`✔`, `✘`, `▶`, `●`, `∖`, `∘`, `≅`)
   becomes a word boundary — a pasted article or math page previews and
   synthesizes on GigaEdge instead of tripping its unreadable-character gate.
-  instead of reaching the engine.
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
