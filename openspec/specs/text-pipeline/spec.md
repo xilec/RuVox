@@ -3096,3 +3096,227 @@ with the "Символ вне алфавита движка" card.
 - THEN they read "символ амперсанд в коде" and "запусти лс пайп греп", and
   neither contains a bare symbol
 
+### Requirement: Unicode list markers are structure
+
+The structural pass SHALL treat a standard Unicode list-bullet glyph at the start of
+a line as structure, the same way it treats `*` and `+`: `•` (U+2022), `‣` (U+2023),
+`⁃` (U+2043), `◦` (U+25E6), `▪` (U+25AA) and `▫` (U+25AB), each followed by
+whitespace. The marker and its trailing space SHALL be removed, the item text SHALL
+stay for the later phases, and the line SHALL NOT begin with a space where the
+marker stood. A bullet glyph that is not at the start of a line is not a marker; it
+falls to the rule below.
+
+#### Scenario: Unicode bullet marker stripped
+
+- GIVEN the input "• первый пункт\n▪ второй пункт"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "первый пункт\nвторой пункт" and contains neither glyph
+
+#### Scenario: Inline bullet glyph is a separator
+
+- GIVEN the input "два • три"
+- WHEN the pipeline processes it with the reference profile
+- THEN the glyph is replaced by a single space and the line reads "два три"
+
+### Requirement: Symbols without a reading become separators
+
+After every narrating phase the leftover-symbol pass SHALL replace with a space
+every character outside ASCII that survived all phases, is neither alphanumeric nor
+whitespace, is not a combining mark, and has no reading from the symbol tables.
+Such a character SHALL NOT reach the engine. A private-use placeholder standing for
+a native code block SHALL be kept. A dropped character between two non-space
+characters SHALL leave one space; next to whitespace or at a line boundary it SHALL
+leave none. ASCII characters SHALL keep their current handling: an ASCII sign is
+punctuation every engine frontend reads, and the profile decides whether it is
+speech on a native route.
+
+#### Scenario: Pictographs become separators
+
+- GIVEN the input "готово ✔ и провал ✘"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output contains neither glyph and reads "готово и провал"
+
+#### Scenario: An unknown relational glyph does not glue its neighbours
+
+- GIVEN the input "множество ∖ пустое"
+- WHEN the pipeline processes it with the reference profile
+- THEN the glyph is gone and the two words stay separate
+
+#### Scenario: ASCII signs keep the profile's handling
+
+- GIVEN the input "12.5%" and a profile that keeps digits and units native
+- WHEN the pipeline processes it
+- THEN the percent sign stays and the fragment is untouched
+
+#### Scenario: A native code block survives the pass
+
+- GIVEN a profile that routes code blocks `Native` and a fenced block behind its
+  private-use placeholder
+- WHEN the pipeline runs the leftover-symbol pass
+- THEN the placeholder is kept and the block text is restored unchanged
+
+### Requirement: Compatibility forms are read through their base character
+
+Before the numeric and Latin phases the pipeline SHALL spell the reading of
+every letterlike letter and every super/subscript character: `ℂ ℍ ℕ ℙ ℚ ℝ ℤ`
+read «цэ аш эн пэ ку эр зэ», `⁰¹²³⁴⁵⁶⁷⁸⁹` read «ноль … девять», `ⁿ ⁱ` read
+«эн и», and `⁺⁻⁼` / `₊₋₌` read «плюс минус равно». The words are spelled before
+the later phases, so no compatibility form reaches the engine.
+
+#### Scenario: A letterlike letter reads as its letter
+
+- GIVEN the input "гомеоморфно подмножеству ℝⁿ"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "гомеоморфно подмножеству эр эн" and contains no U+211D
+
+#### Scenario: A subscript digit reads as a digit
+
+- GIVEN the input "φ₁ и φ⁻¹"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "фи один и фи минус один" and contains no U+2081
+
+#### Scenario: A superscript reads after its base
+
+- GIVEN the input "ℝ²"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "эр два" and contains no U+00B2
+
+### Requirement: A standalone vulgar fraction is spoken
+
+A vulgar-fraction glyph that does not follow a standalone number SHALL read as
+a phrase: `½` «одна вторая», `⅓` «одна третья», `¼` «одна четвёртая», `¾` «три
+четвёртых», `⅔` «две третьих», `⅛` «одна восьмая» — every fraction glyph the
+Unicode block carries, read through the numeric layer's own words. A fraction
+that follows a standalone number SHALL stay for the numeric phase, which reads
+`3½` as «три с половиной».
+
+#### Scenario: A fraction inside an identifier is spoken
+
+- GIVEN the input "a3½"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "эй три одна вторая" and contains no U+00BD
+
+#### Scenario: A standalone half becomes words
+
+- GIVEN the input "½ стакана"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "одна вторая стакана" and contains no U+00BD
+
+#### Scenario: A mixed fraction keeps its numeric reading
+
+- GIVEN the input "3½"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "три с половиной" (the corpus case, unchanged)
+
+### Requirement: Set and relation glyphs are named
+
+The math symbol table SHALL carry a reading for `−` (U+2212), `∖`, `∘`, `≅` and
+`↑` — «минус», «минус», «кружок», «приблизительно равно», «стрелка вверх» — so
+the special-symbols phase speaks them instead of the separator rule dropping
+them.
+
+#### Scenario: A set difference is spoken
+
+- GIVEN the input "A ∖ B"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "а минус бэ" and contains no U+2216
+
+### Requirement: A fenced code block is delimited by its own fence line
+
+The code-block phase SHALL find a fenced block as a line that starts with three
+or more backticks or tildes and a line of at least as many of the same
+character that carries nothing but whitespace after the run. A run of the other
+fence character, or of the same character shorter than the opening run, SHALL
+be content of the block.
+
+#### Scenario: A drawing with a tilde separator stays one block
+
+- GIVEN a ``` block whose content contains a line ` . - ~~~ - .`
+- WHEN the pipeline processes it under the reference profile
+- THEN the whole block is replaced by its reading and no `|` from the drawing
+  reaches the text
+
+#### Scenario: An unclosed fence runs to the end
+
+- GIVEN the input ends with an opening ``` fence and no closing fence
+- WHEN the pipeline processes it
+- THEN the remaining text is the block's content
+
+#### Scenario: A fence glued to a word is not a block
+
+- GIVEN the input `код:```python`
+- WHEN the pipeline processes it
+- THEN the three backticks are not treated as a fence
+
+### Requirement: The text after a block keeps its own line break
+
+The reading of a block SHALL replace the block's lines without consuming the
+newline that follows the closing fence.
+
+#### Scenario: Words after a block do not glue to its reading
+
+- GIVEN `Смотри:\n```python\nprint('hi')\n```\nКонец.`
+- WHEN the pipeline processes it
+- THEN the text after the reading starts on a new line
+
+### Requirement: A Latin token with a digit inside its letter run is read
+
+The code-identifier phase SHALL read a Latin token that contains a run of
+letters, a digit, and at least one letter after that digit. A token in all caps
+SHALL be read through its lower-case form, so it keeps a word reading rather
+than a letter-by-letter one.
+
+#### Scenario: A model name with a digit inside
+
+- GIVEN the input `Wav2Vec2`
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads «вав два век два» and contains no Latin letter
+
+#### Scenario: An all-caps token keeps its word reading
+
+- GIVEN the input `WAV2VEC`
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads «вав два век»
+
+### Requirement: A dotted version after a name stays in the token
+
+A hyphenated Latin token MAY carry a dotted numeric tail. The tail SHALL be read
+as a number with the dot spoken as «точка», and the dot SHALL NOT be left for
+the numeric phase.
+
+#### Scenario: A model version at the end of a sentence
+
+- GIVEN the input `GLM-5.3.`
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads «джи эл эм пять точка три.»
+
+### Requirement: A bar in prose is a word boundary
+
+A `|` that survived the table, code and symbol phases SHALL become a word
+boundary: no character in its place, and a space only where it stood between two
+words. The inline-code reading of a bar SHALL stay unchanged.
+
+#### Scenario: An absolute-value bar in a formula
+
+- GIVEN the input `график |х|`
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads «график х» and contains no `|`
+
+### Requirement: A number before a Greek letter is read
+
+A digit run directly followed by a Greek letter SHALL be read as a number. A
+digit run directly followed by a Latin letter SHALL still be declined as an
+alphanumeric identifier.
+
+#### Scenario: A formula with a coefficient
+
+- GIVEN the input `[0, 2π)`
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads «ноль, два пи» and contains no digit
+
+#### Scenario: A Latin identifier stays with the identifier phase
+
+- GIVEN the input `3d`
+- WHEN the pipeline processes it with the reference profile
+- THEN the numeric layer does not claim it
+
