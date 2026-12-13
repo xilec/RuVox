@@ -37,6 +37,12 @@ use crate::dictionary::UserDictionary;
 use crate::pipeline::spans::{RecordedSpan, SpanKind, byte_to_char_offsets, record_byte_ranges};
 use crate::pipeline::tracked_text::TrackedText;
 
+/// The spoken form of a simple vulgar fraction (`1/2` → «одна вторая»), shared
+/// with the compatibility-glyph phase, which has no numerator text to parse.
+pub(crate) fn fraction_words(numerator: u64, denominator: u64) -> Option<String> {
+    morphology::simple_fraction(numerator, denominator, morphology::Case::Nominative)
+}
+
 /// How the pipeline renders a number the layer reads in English.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NumberRoute {

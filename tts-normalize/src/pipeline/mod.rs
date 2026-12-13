@@ -22,7 +22,9 @@ use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
 use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
 use crate::pipeline::normalizers::urls::{URLPathNormalizer, is_known_tld};
-use crate::pipeline::numeric::{NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word};
+use crate::pipeline::numeric::{
+    NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word, fraction_words,
+};
 use crate::pipeline::spans::{
     RecordedSpan, byte_to_char_offsets, debug_assert_spans, record_byte_ranges, record_native,
     record_native_excluding, resolve_spans,
@@ -754,39 +756,57 @@ impl TTSPipeline {
         // ── Phase 3: Compatibility glyphs ────────────────────────────────────
         // A letterlike letter and a super/subscript are their ASCII base in a
         // compatibility form, but a replacement is frozen for the later phases
-        // (their matchers skip it), so the name is spelled here — the same one
-        // the ASCII phases would produce. Spaces go only where the reading would
-        // otherwise glue to an alphanumeric neighbour: the whitespace collapse
-        // runs after this phase and cannot see inside a frozen replacement.
-        for (glyph, reading) in compat::GLYPHS {
-            if !tracked.text().contains(*glyph) {
-                continue;
-            }
+        // (their matchers skip it), so the reading is spelled here — the same
+        // words the ASCII phases would produce. A space goes only where the
+        // reading would otherwise glue to an alphanumeric neighbour: the
+        // whitespace collapse runs after this phase and cannot see inside a
+        // frozen replacement.
+        if tracked
+            .text()
+            .chars()
+            .any(|character| compat::reading(character).is_some())
+        {
             let text = tracked.text().to_string();
             let mut ranges = Vec::new();
-            for (start, matched) in text.match_indices(*glyph) {
-                let before = text[..start].chars().next_back();
-                let after = text[start + matched.len()..].chars().next();
-                // A fraction that follows a digit belongs to the numeric phase,
-                // which reads `3½` as a mixed fraction.
-                if matches!(reading, compat::Reading::Fraction(_))
-                    && before.is_some_and(|character| character.is_ascii_digit())
-                {
+            let mut previous: Option<char> = None;
+            for (offset, character) in text.char_indices() {
+                let Some(reading) = compat::reading(character) else {
+                    previous = Some(character);
+                    continue;
+                };
+                let next = text[offset + character.len_utf8()..].chars().next();
+                // A fraction that follows a standalone number belongs to the
+                // numeric phase, which reads `3½` as a mixed fraction. One glued
+                // to a letter (`a3½`) is an identifier that phase declines, so it
+                // is spoken here instead.
+                let fraction = matches!(reading, compat::Reading::Fraction { .. });
+                if fraction && compat::number_ends_at(&text, offset) {
+                    previous = Some(character);
                     continue;
                 }
                 let reading = match reading {
-                    compat::Reading::Digit(digit) => digit_word(*digit),
-                    compat::Reading::Word(word) | compat::Reading::Fraction(word) => word,
+                    compat::Reading::Digit(digit) => digit_word(*digit).to_string(),
+                    compat::Reading::Word(word) => (*word).to_string(),
+                    compat::Reading::Fraction {
+                        numerator,
+                        denominator,
+                    } => fraction_words(*numerator, *denominator)
+                        .expect("a vulgar fraction has a denominator the reader knows"),
                 };
+                // A reading next to another compatibility form needs no space of
+                // its own: the neighbour already brings one.
                 let mut replacement = String::new();
-                if before.is_some_and(|character| character.is_alphanumeric()) {
+                if previous.is_some_and(|neighbour| {
+                    neighbour.is_alphanumeric() && compat::reading(neighbour).is_none()
+                }) {
                     replacement.push(' ');
                 }
-                replacement.push_str(reading);
-                if after.is_some_and(|character| character.is_alphanumeric()) {
+                replacement.push_str(&reading);
+                if next.is_some_and(|neighbour| neighbour.is_alphanumeric()) {
                     replacement.push(' ');
                 }
-                ranges.push((start, start + matched.len(), replacement));
+                ranges.push((offset, offset + character.len_utf8(), replacement));
+                previous = Some(character);
             }
             tracked.replace_byte_ranges(ranges);
         }

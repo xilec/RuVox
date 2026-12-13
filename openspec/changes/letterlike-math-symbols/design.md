@@ -45,10 +45,12 @@ reading would otherwise glue to an alphanumeric neighbour — the whitespace
 collapse runs after this phase and cannot see inside a frozen replacement.
 
 **3. The fraction rule looks at the preceding character.**
-`½` is spoken only when it does not follow an ASCII digit; after a digit the
+`½` is spoken only when it stands on its own; after a standalone number the
 glyph is left for the numeric phase, which parses `3½` as a mixed fraction
-(«три с половиной», pinned by the corpus). The neighbour is read from the text
-while the glyph is replaced, so there is no look-behind to emulate.
+(«три с половиной», pinned by the corpus). A fraction glued to a letter (`a3½`)
+is a token the numeric phase declines, so it is spoken here instead of reaching
+the engine. The neighbour is read from the text while the glyph is replaced, so
+there is no look-behind to emulate.
 
 **4. The glyphs with a known name join the shared math table.**
 `−`, `∖`, `∘`, `≅`, `↑` go to `MATH_SYMBOLS`; the special-symbols phase already

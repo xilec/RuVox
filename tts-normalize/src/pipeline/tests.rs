@@ -2399,6 +2399,31 @@ fn compatibility_glyphs_are_read() {
     let words: Vec<&str> = out.text.split_whitespace().collect();
     assert_eq!(words.join(" "), "эй минус би и фи один");
     assert_only_engine_alphabet(&out.text, "letterlike-math");
+
+    // A fraction glued to a digit that continues an identifier is not the
+    // numeric phase's (`a3½` is a token it declines): the glyph is still spoken
+    // instead of reaching the engine.
+    let out = pipeline.process_for_engine("a3½", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "эй три одна вторая");
+}
+
+/// Every compatibility form the table knows is read: the pipeline turns it into
+/// Russian words, so neither the glyph nor a silent drop is the outcome.
+#[test]
+fn every_compatibility_form_is_read() {
+    for (glyph, _) in compat::GLYPHS {
+        let mut pipeline = TTSPipeline::new();
+        let out = pipeline.process_for_engine(&glyph.to_string(), &profiles::GIGAEDGE_PROFILE);
+        assert!(
+            !out.text.is_empty()
+                && out.text.chars().all(|character| character.is_whitespace()
+                    || ('\u{0430}'..='\u{044f}').contains(&character)
+                    || character == 'ё'
+                    || character == ' '),
+            "{glyph:?} left {:?}",
+            out.text
+        );
+    }
 }
 
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest

@@ -2,12 +2,11 @@
 
 ### Requirement: Compatibility forms are read through their base character
 
-Before the numeric and Latin phases the pipeline SHALL replace every letterlike
-letter and every super/subscript character with its ASCII base character: `ℂ ℍ ℕ
-ℙ ℚ ℝ ℤ` with `C H N P Q R Z`; `⁰¹²³⁴⁵⁶⁷⁸⁹ ⁺⁻⁼⁽⁾ ⁿⁱ` and
-`₀₁₂₃₄₅₆₇₈₉ ₊₋₌₍₎` with their base characters. The later phases SHALL read the
-base character by their existing rules, so no compatibility form reaches the
-engine.
+Before the numeric and Latin phases the pipeline SHALL spell the reading of
+every letterlike letter and every super/subscript character: `ℂ ℍ ℕ ℙ ℚ ℝ ℤ`
+read «цэ аш эн пэ ку эр зэ», `⁰¹²³⁴⁵⁶⁷⁸⁹` read «ноль … девять», `ⁿ ⁱ` read
+«эн и», and `⁺⁻⁼` / `₊₋₌` read «плюс минус равно». The words are spelled before
+the later phases, so no compatibility form reaches the engine.
 
 #### Scenario: A letterlike letter reads as its letter
 
@@ -29,10 +28,18 @@ engine.
 
 ### Requirement: A standalone vulgar fraction is spoken
 
-A vulgar-fraction glyph that does not follow an ASCII digit SHALL read as a
-phrase: `½` «одна вторая», `⅓` «одна третья», `¼` «одна четвёртая», `¾` «три
-четвёртых», `⅔` «две третьих». A fraction that follows a digit SHALL stay for
-the numeric phase, which reads `3½` as «три с половиной».
+A vulgar-fraction glyph that does not follow a standalone number SHALL read as
+a phrase: `½` «одна вторая», `⅓` «одна третья», `¼` «одна четвёртая», `¾` «три
+четвёртых», `⅔` «две третьих», `⅛` «одна восьмая» — every fraction glyph the
+Unicode block carries, read through the numeric layer's own words. A fraction
+that follows a standalone number SHALL stay for the numeric phase, which reads
+`3½` as «три с половиной».
+
+#### Scenario: A fraction inside an identifier is spoken
+
+- GIVEN the input "a3½"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output reads "эй три одна вторая" and contains no U+00BD
 
 #### Scenario: A standalone half becomes words
 

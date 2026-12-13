@@ -59,7 +59,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   instead of reaching the engine.
 - **Unicode list markers and stray symbols stay out of the engine.** Bullet
   glyphs (`•`, `‣`, `⁃`, `◦`, `▪`, `▫`) are Markdown structure now, and a
-  non-ASCII symbol that no phase reads (`✔`, `✘`, `▶`, `●`, `∖`, `∘`, `≅`)
+  non-ASCII symbol that no phase reads (`✔`, `✘`, `▶`, `●`)
   becomes a word boundary — a pasted article or math page previews and
   synthesizes on GigaEdge instead of tripping its unreadable-character gate.
 

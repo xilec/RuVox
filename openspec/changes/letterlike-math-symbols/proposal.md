@@ -13,15 +13,16 @@ base character.
 
 ## What Changes
 
-- **Compatibility forms are mapped to their ASCII base** before the Latin and
-  digit phases: letterlike letters `ℂ ℍ ℕ ℙ ℚ ℝ ℤ` become `C H N P Q R Z`,
-  super/subscripts `⁰¹²³⁴⁵⁶⁷⁸⁹ ⁺⁻⁼⁽⁾ ⁿ ⁱ ₀₁₂₃₄₅₆₇₈₉ ₊₋₌₍₎` become their base
-  characters. The existing phases then read them: `ℝⁿ` → «эр эн», `ℝ²` → «эр
-  два», `φ₁` → «фи один», `φ⁻¹` → «фи минус один».
-- **A standalone vulgar fraction is spoken**: `½` → «одна вторая», `⅓` → «одна
-  третья», `¼` → «одна четвёртая», `¾` → «три четвёртых», `⅔` → «две третьих».
-  A fraction that follows a digit stays with the numeric phase, which already
-  reads `3½` as «три с половиной».
+- **Compatibility forms are read to their Russian names** before the Latin and
+  digit phases: letterlike letters `ℂ ℍ ℕ ℙ ℚ ℝ ℤ` read «цэ аш эн пэ ку эр зэ»,
+  super/subscripts `⁰¹²³⁴⁵⁶⁷⁸⁹ ⁺⁻⁼ ⁿ ⁱ ₀₁₂₃₄₅₆₇₈₉ ₊₋₌` read their digit, sign or
+  letter name. `ℝⁿ` → «эр эн», `ℝ²` → «эр два», `φ₁` → «фи один», `φ⁻¹` → «фи
+  минус один». A replacement is frozen for the later phases, so the phase spells
+  the word itself instead of mapping the glyph to ASCII for them to read.
+- **A standalone vulgar fraction is spoken**: `½` «одна вторая», `⅓` «одна
+  третья», `⅛` «одна восьмая» — every fraction glyph of the block, read through
+  the numeric layer's own words. A fraction that follows a standalone number
+  stays with the numeric phase, which already reads `3½` as «три с половиной».
 - **Set and relation glyphs get their readings**: `−` (U+2212), `∖`, `∘`, `≅`,
   `↑` join the math symbol table, so a formula is spoken instead of falling back
   to the separator rule.
