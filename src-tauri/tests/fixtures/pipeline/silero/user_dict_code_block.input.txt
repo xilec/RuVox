@@ -1,3 +1,4 @@
-код:```python
+код:
+```python
 user_id = 1
 ```

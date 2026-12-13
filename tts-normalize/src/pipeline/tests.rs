@@ -767,6 +767,21 @@ fn narrated_prose_keeps_native_identifiers() {
     assert_eq!(out.mapping.char_map.len(), out.text.chars().count());
 }
 
+/// The digit-inside scan must feed the native route too: a profile that leaves
+/// identifiers to the engine has to mark `Wav2Vec2` as one span instead of
+/// handing the raw Latin token to the engine unannotated.
+#[test]
+fn a_latin_token_with_an_internal_digit_is_a_native_identifier() {
+    let mut p = TTSPipeline::new();
+    p.set_english_reading(EnglishReading::Narrated);
+    let out = p.process_for_engine("Модель Wav2Vec2 работает", &profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "Модель Wav2Vec2 работает");
+    assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
+    let span = &out.spans[0];
+    assert_eq!(span.kind, SpanKind::CodeIdentifier);
+    assert_eq!(span_text(&out.text, span), "Wav2Vec2");
+}
+
 #[test]
 fn narrated_prose_keeps_native_identifiers_after_a_special_term() {
     // "C++" is rewritten before the English matches are collected; the
@@ -889,7 +904,10 @@ fn markdown_table_rows_read_as_label_and_values() {
 fn a_pipe_line_without_a_delimiter_row_is_not_a_table() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine("a | b\nc | d", native_profile());
-    assert_eq!(out.text, "a | b\nc | d");
+    // The table phase does not claim a pipe line without a delimiter row, and
+    // the leftover-symbol phase reads the bars as boundaries either way: no
+    // engine alphabet carries them.
+    assert_eq!(out.text, "a b\nc d");
 }
 
 #[test]
@@ -2339,6 +2357,104 @@ fn pipeline_spells_digits_in_inline_code() {
     }
 }
 
+/// A Unicode list bullet is the same Markdown construct as `*` and `+`: the
+/// marker is structure, the item text is what gets read.
+#[test]
+fn unicode_list_markers_are_structure() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(
+        "• доступность\n‣ поведение\n◦ внешний вид\n▪ тесты\n▫ документация\n⁃ сводка",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(
+        out.text,
+        "доступность\nповедение\nвнешний вид\nтесты\nдокументация\nсводка"
+    );
+}
+
+/// A glyph no phase reads and no engine alphabet carries is a word boundary,
+/// not a character for the engine: the engine contract must never see one.
+#[test]
+fn unreadable_symbols_become_separators() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("готово ✔ и провал ✘", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "готово и провал");
+    let out = pipeline.process_for_engine("множество ● пустое", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "множество пустое");
+    let out = pipeline.process_for_engine("множество●пустое", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text, "множество пустое",
+        "a glued glyph still separates its neighbours"
+    );
+    assert_only_engine_alphabet(&out.text, "stray-symbols");
+
+    // A Native code block sits behind a private-use placeholder until the
+    // mapping is built: the pass must not erase the block's own glyphs.
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_code_block_mode(CodeBlockMode::Full);
+    let out = pipeline.process_for_engine(
+        "Пример:\n\n```rust\n✔ let x = 42;\n```",
+        &profiles::TERATTS_PROFILE,
+    );
+    assert_eq!(out.text, "Пример:\n\n✔ let x = 42;");
+}
+
+/// A letterlike letter and a super/subscript are the same character in a
+/// compatibility form: each reads as its name instead of reaching the engine,
+/// while a fraction that follows a digit keeps the numeric reading.
+#[test]
+fn compatibility_glyphs_are_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("ℝ², 10⁻³, 3½, ½.", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "эр два, десять минус три, три с половиной, одна вторая."
+    );
+
+    // The Greek and symbol phases pad their readings with spaces, so the words
+    // are compared, not the exact spacing the later phases leave behind.
+    let out = pipeline.process_for_engine("A ∖ B и φ₁", &profiles::GIGAEDGE_PROFILE);
+    let words: Vec<&str> = out.text.split_whitespace().collect();
+    assert_eq!(words.join(" "), "эй минус би и фи один");
+    assert_only_engine_alphabet(&out.text, "letterlike-math");
+
+    // A fraction glued to a digit that continues an identifier is not the
+    // numeric phase's (`a3½` is a token it declines): the glyph is still spoken
+    // instead of reaching the engine.
+    let out = pipeline.process_for_engine("a3½", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "эй три одна вторая");
+}
+
+/// Every compatibility form the table knows is read: the pipeline turns it into
+/// Russian words, so neither the glyph nor a silent drop is the outcome.
+#[test]
+fn every_compatibility_form_is_read() {
+    for (glyph, _) in compat::GLYPHS {
+        let mut pipeline = TTSPipeline::new();
+        let out = pipeline.process_for_engine(&glyph.to_string(), &profiles::GIGAEDGE_PROFILE);
+        assert!(
+            !out.text.is_empty()
+                && out.text.chars().all(|character| character.is_whitespace()
+                    || ('\u{0430}'..='\u{044f}').contains(&character)
+                    || character == 'ё'
+                    || character == ' '),
+            "{glyph:?} left {:?}",
+            out.text
+        );
+    }
+}
+
+/// A decimal number does not take the half glyph: the numeric phase stops after
+/// the fraction, so the glyph is spoken by the compatibility reading instead of
+/// reaching the engine.
+#[test]
+fn a_half_after_a_decimal_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("12,5½", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "двенадцать с половиной одна вторая");
+    assert_only_engine_alphabet(&out.text, "decimal-half");
+}
+
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest
 /// one the app ships: lower-case Cyrillic and a handful of separators, with no
 /// digit, no Latin and no bracket. A character outside it is exactly what turns
@@ -2516,4 +2632,50 @@ fn pipeline_reads_an_entity_like_the_character_it_encodes() {
     );
     assert_eq!(pipeline.process_text("дефис&#8212;тут"), "дефис-тут");
     assert_eq!(pipeline.process_text("цифра &#49;"), "цифра один");
+}
+
+/// A bar that survived the table and math passes is a separator, not a
+/// syllable: no engine alphabet carries it, so it becomes a word boundary.
+#[test]
+fn bars_are_read_as_word_boundaries() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("график |х|", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "график х");
+    let out = pipeline.process_for_engine("ти, |ти|)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "ти, ти )");
+}
+
+/// A number directly before a Greek letter is a formula, not the head of an
+/// identifier: the digit is spoken instead of reaching the engine.
+#[test]
+fn a_number_before_a_greek_letter_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("0, 2π)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "ноль, два пи )");
+    assert_only_engine_alphabet(&out.text, "two-pi");
+}
+
+/// A Latin token whose digit sits inside the letters was claimed by no scan and
+/// reached the engine unchanged.
+#[test]
+fn a_latin_token_with_an_internal_digit_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    for (source, expected) in [
+        ("Wav2Vec2", "вав два век два"),
+        ("Wav2vec", "вав два век"),
+        ("WAV2VEC", "вав два век"),
+    ] {
+        let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+    }
+}
+
+/// A dotted version after a name belongs to the same token: the kebab scan used
+/// to claim `GLM-5`, leave `.3` and let the digit reach the engine.
+#[test]
+fn a_dotted_version_after_a_name_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("GLM-5.3.", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "джи эл эм пять точка три.");
+    assert_only_engine_alphabet(&out.text, "named-version");
 }

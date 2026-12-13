@@ -17,11 +17,14 @@ use crate::pipeline::constants::{ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS};
 use crate::pipeline::normalizers::abbreviations::AbbreviationNormalizer;
 use crate::pipeline::normalizers::code::CodeIdentifierNormalizer;
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
+use crate::pipeline::normalizers::compat;
 use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
 use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
 use crate::pipeline::normalizers::urls::{URLPathNormalizer, is_known_tld};
-use crate::pipeline::numeric::{NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word};
+use crate::pipeline::numeric::{
+    NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word, fraction_words,
+};
 use crate::pipeline::spans::{
     RecordedSpan, byte_to_char_offsets, debug_assert_spans, record_byte_ranges, record_native,
     record_native_excluding, resolve_spans,
@@ -119,14 +122,32 @@ fn re_blockquote() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?m)^(?:[ \t]*>[ \t]?)+").expect("valid regex"))
 }
 
-/// A `*` or `+` list bullet at the start of a line is structure, not speech.
+/// A `*`, `+` or Unicode list bullet at the start of a line is structure, not
+/// speech.
 ///
 /// `-` is deliberately absent: a leading dash is also the dialogue dash, the
 /// dash phase already gives it a pause, and an engine reads it as punctuation
 /// — stripping it would change plain-text reading for no gain.
 fn re_md_bullet() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*[*+][ \t]+").expect("valid regex"))
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:[*+•‣⁃◦▪▫])[ \t]+").expect("valid regex"))
+}
+
+/// A character outside ASCII that is a letter or digit for no script and is read
+/// by no table: a pictograph, a set-theoretic sign, the leftovers of an ASCII-art
+/// diagram. Structure, not speech: it reads as a word boundary instead of
+/// reaching the engine.
+///
+/// ASCII stays: its punctuation is what every engine's own frontend already
+/// handles, and the profile decides whether `%` or `|` is speech. Combining marks
+/// and the private-use range (the placeholders of Native code blocks, restored
+/// after the leftover phase) are not structure either.
+fn is_unread_symbol(character: char) -> bool {
+    !character.is_ascii()
+        && !character.is_alphanumeric()
+        && !character.is_whitespace()
+        && !('\u{0300}'..='\u{036F}').contains(&character)
+        && !('\u{E000}'..='\u{F8FF}').contains(&character)
 }
 
 fn re_md_link_full() -> &'static Regex {
@@ -329,6 +350,19 @@ fn re_alnum_tail() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\b([A-Z]{2,}\d+[a-z]+)\b").expect("valid regex"))
 }
 
+/// A Latin token whose digit sits inside the letter run
+/// (`Wav2vec`, `Wav2Vec2`, `Wave2Vec2`): the camel scans want a letter after
+/// every capital, [`re_mixed_case_alnum`] wants the digits at the end, and
+/// [`re_alnum_tail`] wants two capitals up front, so the token reached an
+/// alphabet-gated engine unchanged.
+fn re_digit_inside() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"\b([A-Za-z]+[0-9](?:[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]*)\b")
+            .expect("valid regex")
+    })
+}
+
 fn re_snake() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -339,7 +373,11 @@ fn re_snake() -> &'static Regex {
 fn re_kebab() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\b([a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)+)\b").expect("valid regex")
+        // A dotted numeric tail belongs to the token: `GLM-5.3` is a name and
+        // a version, and the kebab scan used to claim `GLM-5`, leave `.3` for
+        // the numeric layer, and let the digit reach the engine.
+        Regex::new(r"\b([a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)+(?:\.[0-9]+)*)\b")
+            .expect("valid regex")
     })
 }
 
@@ -355,6 +393,7 @@ fn find_identifier_ranges(text: &str) -> Vec<(usize, usize)> {
         re_pascal(),
         re_mixed_case_alnum(),
         re_alnum_tail(),
+        re_digit_inside(),
         re_snake(),
         re_kebab(),
     ]
@@ -732,6 +771,64 @@ impl TTSPipeline {
             tracked.replace("'", "\"");
         }
 
+        // ── Phase 3: Compatibility glyphs ────────────────────────────────────
+        // A letterlike letter and a super/subscript are their ASCII base in a
+        // compatibility form, but a replacement is frozen for the later phases
+        // (their matchers skip it), so the reading is spelled here — the same
+        // words the ASCII phases would produce. A space goes only where the
+        // reading would otherwise glue to an alphanumeric neighbour: the
+        // whitespace collapse runs after this phase and cannot see inside a
+        // frozen replacement.
+        if tracked
+            .text()
+            .chars()
+            .any(|character| compat::reading(character).is_some())
+        {
+            let text = tracked.text().to_string();
+            let mut ranges = Vec::new();
+            let mut previous: Option<char> = None;
+            for (offset, character) in text.char_indices() {
+                let Some(reading) = compat::reading(character) else {
+                    previous = Some(character);
+                    continue;
+                };
+                let next = text[offset + character.len_utf8()..].chars().next();
+                // A fraction that follows a standalone number belongs to the
+                // numeric phase, which reads `3½` as a mixed fraction. One glued
+                // to a letter (`a3½`) is an identifier that phase declines, so it
+                // is spoken here instead.
+                let fraction = matches!(reading, compat::Reading::Fraction { .. });
+                if fraction && compat::number_ends_at(&text, offset) {
+                    previous = Some(character);
+                    continue;
+                }
+                let reading = match reading {
+                    compat::Reading::Digit(digit) => digit_word(*digit).to_string(),
+                    compat::Reading::Word(word) => (*word).to_string(),
+                    compat::Reading::Fraction {
+                        numerator,
+                        denominator,
+                    } => fraction_words(*numerator, *denominator)
+                        .expect("a vulgar fraction has a denominator the reader knows"),
+                };
+                // A reading next to another compatibility form needs no space of
+                // its own: the neighbour already brings one.
+                let mut replacement = String::new();
+                if previous.is_some_and(|neighbour| {
+                    neighbour.is_alphanumeric() && compat::reading(neighbour).is_none()
+                }) {
+                    replacement.push(' ');
+                }
+                replacement.push_str(&reading);
+                if next.is_some_and(|neighbour| neighbour.is_alphanumeric()) {
+                    replacement.push(' ');
+                }
+                ranges.push((offset, offset + character.len_utf8(), replacement));
+                previous = Some(character);
+            }
+            tracked.replace_byte_ranges(ranges);
+        }
+
         // ── Phase 4: Whitespace normalization ─────────────────────────────────
         tracked.sub(re_collapse_newlines(), |_| "\n\n".to_string());
         tracked.sub(re_collapse_spaces(), |_| " ".to_string());
@@ -939,6 +1036,24 @@ impl TTSPipeline {
             tracked.sub(re_alnum_tail(), |caps| {
                 code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
             });
+            tracked.sub(re_digit_inside(), |caps| {
+                let token = caps.get(0).unwrap().as_str();
+                // A token without a lower-case letter is an acronym spelled with
+                // a digit (`WAV2VEC`): its lower-case form reads as words, which
+                // is what the rest of the pipeline does with acronyms.
+                let lowered;
+                let token = if token
+                    .chars()
+                    .filter(|character| character.is_alphabetic())
+                    .all(|character| character.is_uppercase())
+                {
+                    lowered = token.to_lowercase();
+                    lowered.as_str()
+                } else {
+                    token
+                };
+                code.normalize_camel_case(token, user_dict, mark_stress)
+            });
             tracked.sub(re_snake(), |caps| {
                 code.normalize_snake_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
             });
@@ -1114,7 +1229,9 @@ impl TTSPipeline {
             && !transformed.contains('\\')
             && !transformed.contains('#')
             && !transformed.contains('{')
+            && !transformed.contains('|')
             && !transformed.contains('}')
+            && !transformed.chars().any(is_unread_symbol)
         {
             return;
         }
@@ -1165,6 +1282,20 @@ impl TTSPipeline {
             // words it stood between would glue together.
             let glued = text.chars().next_back().is_some_and(|c| !c.is_whitespace())
                 && chars.get(end).is_some_and(|c| !c.is_whitespace());
+            // A bar is a table column or a formula delimiter, not speech: it
+            // reads as the same word boundary an unreadable glyph does. (Inside
+            // inline code the symbol table still names it "пайп".)
+            if character == '|' {
+                if glued {
+                    text.push(' ');
+                    char_map.push((range.0, mapping.char_map[end - 1].1));
+                } else if collapses(&text, end) {
+                    text.pop();
+                    char_map.pop();
+                }
+                index = end;
+                continue;
+            }
             // A bracket, a backslash, a brace, a percent or a dollar sign that
             // survived every phase (an unpaired marker, a template fragment, a
             // delimiter of a construct not recognized as math) is structure, not
@@ -1211,6 +1342,19 @@ impl TTSPipeline {
             }
             let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#');
             if !readable {
+                if is_unread_symbol(character) {
+                    // The same boundary rule as the `_` branch above: a space
+                    // between two words, nothing next to whitespace.
+                    if glued {
+                        text.push(' ');
+                        char_map.push((range.0, mapping.char_map[end - 1].1));
+                    } else if collapses(&text, end) {
+                        text.pop();
+                        char_map.pop();
+                    }
+                    index = end;
+                    continue;
+                }
                 for symbol_character in &chars[index..end] {
                     text.push(*symbol_character);
                     char_map.push(range);

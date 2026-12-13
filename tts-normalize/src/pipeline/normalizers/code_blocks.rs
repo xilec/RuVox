@@ -96,9 +96,83 @@ pub static SPECIAL_SYMBOLS: Lazy<HashMap<&'static str, &'static str>> = Lazy::ne
 
 // ── Regexes ────────────────────────────────────────────────────────────────
 
-/// Fenced code block: ```lang\n...\n``` or ~~~lang\n...\n~~~ (DOTALL).
-static RE_FENCED_BLOCK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?s)(?:```|~~~)(\w*)\n(.*?)(?:```|~~~)").expect("valid regex"));
+/// A fenced code block found by [`fenced_blocks`].
+struct FencedBlock {
+    /// Byte range of the whole block, fences included.
+    start: usize,
+    /// End of the closing fence line (exclusive).
+    end: usize,
+    /// The info string after the opening fence, trimmed.
+    language: String,
+    /// The lines between the fences.
+    code: String,
+}
+
+/// Scan CommonMark fenced blocks: a line that opens with three or more
+/// backticks or tildes, closed by a line of at least as many of the same
+/// character, with nothing but whitespace after the run.
+///
+/// A regex cannot do this: the closing fence is a whole line of the opening
+/// character, while an ASCII drawing may carry the other fence character inside
+/// (a `~~~` separator in a ``` block was read as the block's end, and every line
+/// after it — with a `|` the engine cannot read — leaked into prose).
+fn fenced_blocks(text: &str) -> Vec<FencedBlock> {
+    let mut blocks = Vec::new();
+    let mut opened: Option<(char, usize, usize, String)> = None;
+    let mut code = String::new();
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+        let body = line.trim_end_matches(['\n', '\r']);
+        let body = body.trim_start_matches([' ', '\t']);
+        if let Some((fence, count, block_start, language)) = &opened {
+            if fence_run(body).is_some_and(|(character, run)| {
+                character == *fence && run >= *count && body[run..].trim().is_empty()
+            }) {
+                blocks.push(FencedBlock {
+                    start: *block_start,
+                    // The closing fence line ends the block; the newline after
+                    // it belongs to the text that follows. A `\r` before the
+                    // `\n` stays inside the block, or a CRLF text keeps a stray
+                    // carriage return after the reading.
+                    end: start + line.trim_end_matches('\n').len(),
+                    language: language.clone(),
+                    code: std::mem::take(&mut code),
+                });
+                opened = None;
+                continue;
+            }
+            code.push_str(line);
+        } else if let Some((fence, run)) = fence_run(body) {
+            let info = &body[run..];
+            // An info string may not contain the fence character: ```lang`
+            // still opens a block, but the ` is not part of a closing fence.
+            if run >= 3 && !info.contains(fence) {
+                opened = Some((fence, run, start, info.trim().to_string()));
+                code.clear();
+            }
+        }
+    }
+    // An unclosed fence runs to the end of the document.
+    if let Some((_, _, start, language)) = opened {
+        blocks.push(FencedBlock {
+            start,
+            end: text.len(),
+            language,
+            code,
+        });
+    }
+    blocks
+}
+
+/// The run of fence characters at the start of `body` and its length, if the
+/// line starts with a backtick or a tilde.
+fn fence_run(body: &str) -> Option<(char, usize)> {
+    let fence = body.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let run = body.chars().take_while(|c| *c == fence).count();
+    Some((fence, run))
+}
 
 // ── NativeBlock ────────────────────────────────────────────────────────────
 
@@ -251,17 +325,15 @@ impl CodeBlockHandler {
         let snapshot = tracked.text().to_string();
         let mut native_blocks: Vec<NativeBlock> = Vec::new();
         let mut next_placeholder = 0usize;
-        let blocks: Vec<(usize, usize, String)> = RE_FENCED_BLOCK
-            .captures_iter(&snapshot)
-            .map(|caps| {
-                let m = caps.get(0).unwrap();
-                let language_raw = caps.get(1).map(|l| l.as_str()).unwrap_or("");
-                let language: Option<&str> = if language_raw.is_empty() {
+        let blocks: Vec<(usize, usize, String)> = fenced_blocks(&snapshot)
+            .into_iter()
+            .map(|block| {
+                let language: Option<&str> = if block.language.is_empty() {
                     None
                 } else {
-                    Some(language_raw)
+                    Some(block.language.as_str())
                 };
-                let code = caps.get(2).map(|c| c.as_str()).unwrap_or("").trim();
+                let code = block.code.trim();
 
                 // Mermaid diagrams are never read aloud, whatever the mode and
                 // route say.
@@ -293,7 +365,7 @@ impl CodeBlockHandler {
                     self.process_block_with_mode(self.mode, code, language, user_dict, mark_stress)
                 };
 
-                (m.start(), m.end(), replacement)
+                (block.start, block.end, replacement)
             })
             .collect();
 
@@ -680,6 +752,51 @@ mod tests {
         assert_eq!(
             result,
             "Смотри:\nдалее следует пример кода на пайтон\nКонец."
+        );
+    }
+
+    #[test]
+    fn process_block_with_the_other_fence_inside_stays_one_block() {
+        // An ASCII drawing may carry a `~~~` line; it does not close a ```
+        // block. The regex this scanner replaced stopped there and let the rest
+        // of the drawing (`|` included) into prose.
+        let text = "Картинка:\n```\n . - ~~~ - .\n |  o  o  |\n```\nКонец.";
+        let mut tracked = TrackedText::new(text);
+        let h = CodeBlockHandler::with_mode(CodeBlockMode::Brief);
+        h.process(&mut tracked, &no_dict(), false, Reading::Narrate);
+        let result = tracked.text();
+        assert!(
+            !result.contains('|') && !result.contains("~~~"),
+            "the drawing leaked into prose: {result:?}"
+        );
+        assert_eq!(result, "Картинка:\nдалее следует блок кода\nКонец.");
+    }
+
+    #[test]
+    fn process_unclosed_fence_runs_to_the_end() {
+        let text = "Код:\n```rust\nlet x = 1;\n";
+        let mut tracked = TrackedText::new(text);
+        let h = CodeBlockHandler::with_mode(CodeBlockMode::Brief);
+        h.process(&mut tracked, &no_dict(), false, Reading::Narrate);
+        // The unclosed fence runs to the end of the text: the newline after
+        // the last line belongs to the block, so nothing follows the reading.
+        assert_eq!(tracked.text(), "Код:\nдалее следует пример кода на раст");
+    }
+
+    #[test]
+    fn process_crlf_block_leaves_no_carriage_return() {
+        // The `\r` before the closing fence's `\n` belongs to the block, not to
+        // the text after it.
+        let text = "Смотри:\r\n```rust\r\nlet x = 1;\r\n```\r\nКонец.";
+        let mut tracked = TrackedText::new(text);
+        let h = CodeBlockHandler::with_mode(CodeBlockMode::Brief);
+        h.process(&mut tracked, &no_dict(), false, Reading::Narrate);
+        let result = tracked.text();
+        // The closing fence's carriage return goes with the block: the text
+        // after the reading keeps only the line feed.
+        assert_eq!(
+            result,
+            "Смотри:\r\nдалее следует пример кода на раст\nКонец."
         );
     }
 
