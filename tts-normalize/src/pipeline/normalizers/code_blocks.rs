@@ -133,8 +133,10 @@ fn fenced_blocks(text: &str) -> Vec<FencedBlock> {
                 blocks.push(FencedBlock {
                     start: *block_start,
                     // The closing fence line ends the block; the newline after
-                    // it belongs to the text that follows.
-                    end: start + body.len(),
+                    // it belongs to the text that follows. A `\r` before the
+                    // `\n` stays inside the block, or a CRLF text keeps a stray
+                    // carriage return after the reading.
+                    end: start + line.trim_end_matches('\n').len(),
                     language: language.clone(),
                     code: std::mem::take(&mut code),
                 });
@@ -779,6 +781,23 @@ mod tests {
         // The unclosed fence runs to the end of the text: the newline after
         // the last line belongs to the block, so nothing follows the reading.
         assert_eq!(tracked.text(), "Код:\nдалее следует пример кода на раст");
+    }
+
+    #[test]
+    fn process_crlf_block_leaves_no_carriage_return() {
+        // The `\r` before the closing fence's `\n` belongs to the block, not to
+        // the text after it.
+        let text = "Смотри:\r\n```rust\r\nlet x = 1;\r\n```\r\nКонец.";
+        let mut tracked = TrackedText::new(text);
+        let h = CodeBlockHandler::with_mode(CodeBlockMode::Brief);
+        h.process(&mut tracked, &no_dict(), false, Reading::Narrate);
+        let result = tracked.text();
+        // The closing fence's carriage return goes with the block: the text
+        // after the reading keeps only the line feed.
+        assert_eq!(
+            result,
+            "Смотри:\r\nдалее следует пример кода на раст\nКонец."
+        );
     }
 
     #[test]

@@ -205,22 +205,28 @@ pub fn reading(character: char) -> Option<&'static Reading> {
         .copied()
 }
 
-/// Whether a number that ends right before `end` stands on its own — digits the
-/// numeric phase will parse — instead of continuing an identifier.
+/// Whether the digits before `end` are a plain integer the numeric phase reads
+/// together with a trailing vulgar fraction (`3½` reads «три с половиной»).
+///
+/// A decimal does not qualify: the numeric phase stops after the fraction
+/// (`12,5` and `12.5` break before the half glyph), so the glyph would be left
+/// to the engine. `false` sends it through the compatibility reading instead.
 pub fn number_ends_at(text: &str, end: usize) -> bool {
     let mut start = end;
     let mut digits = false;
+    let mut decimal = false;
     for (position, character) in text[..end].char_indices().rev() {
         if character.is_ascii_digit() {
             digits = true;
             start = position;
-        } else if character == '.' && digits {
+        } else if (character == '.' || character == ',') && digits {
+            decimal = true;
             start = position;
         } else {
             break;
         }
     }
-    if !digits {
+    if !digits || decimal {
         return false;
     }
     !text[..start]
@@ -266,7 +272,13 @@ mod tests {
     }
 
     #[test_case("3" => true; "standalone")]
-    #[test_case("12.5" => true; "decimal")]
+    // A decimal keeps the fraction away from the numeric phase: `parse_number`
+    // stops after "12,5", so the half would be left to the engine.
+    #[test_case("12.5" => false; "dot_decimal")]
+    #[test_case("12,5" => false; "comma_decimal")]
+    #[test_case("a12,5" => false; "identifier_decimal")]
+    #[test_case("3." => false; "trailing_dot")]
+    #[test_case("1e3" => false; "exponent")]
     #[test_case("a3" => false; "identifier")]
     #[test_case("_3" => false; "underscore")]
     #[test_case("" => false; "empty")]

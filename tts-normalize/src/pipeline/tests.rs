@@ -767,6 +767,21 @@ fn narrated_prose_keeps_native_identifiers() {
     assert_eq!(out.mapping.char_map.len(), out.text.chars().count());
 }
 
+/// The digit-inside scan must feed the native route too: a profile that leaves
+/// identifiers to the engine has to mark `Wav2Vec2` as one span instead of
+/// handing the raw Latin token to the engine unannotated.
+#[test]
+fn a_latin_token_with_an_internal_digit_is_a_native_identifier() {
+    let mut p = TTSPipeline::new();
+    p.set_english_reading(EnglishReading::Narrated);
+    let out = p.process_for_engine("Модель Wav2Vec2 работает", &profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "Модель Wav2Vec2 работает");
+    assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
+    let span = &out.spans[0];
+    assert_eq!(span.kind, SpanKind::CodeIdentifier);
+    assert_eq!(span_text(&out.text, span), "Wav2Vec2");
+}
+
 #[test]
 fn narrated_prose_keeps_native_identifiers_after_a_special_term() {
     // "C++" is rewritten before the English matches are collected; the
@@ -2427,6 +2442,17 @@ fn every_compatibility_form_is_read() {
             out.text
         );
     }
+}
+
+/// A decimal number does not take the half glyph: the numeric phase stops after
+/// the fraction, so the glyph is spoken by the compatibility reading instead of
+/// reaching the engine.
+#[test]
+fn a_half_after_a_decimal_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("12,5½", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "двенадцать с половиной одна вторая");
+    assert_only_engine_alphabet(&out.text, "decimal-half");
 }
 
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest

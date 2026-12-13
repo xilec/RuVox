@@ -393,6 +393,7 @@ fn find_identifier_ranges(text: &str) -> Vec<(usize, usize)> {
         re_pascal(),
         re_mixed_case_alnum(),
         re_alnum_tail(),
+        re_digit_inside(),
         re_snake(),
         re_kebab(),
     ]
