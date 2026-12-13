@@ -350,6 +350,19 @@ fn re_alnum_tail() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\b([A-Z]{2,}\d+[a-z]+)\b").expect("valid regex"))
 }
 
+/// A Latin token whose digit sits inside the letter run
+/// (`Wav2vec`, `Wav2Vec2`, `Wave2Vec2`): the camel scans want a letter after
+/// every capital, [`re_mixed_case_alnum`] wants the digits at the end, and
+/// [`re_alnum_tail`] wants two capitals up front, so the token reached an
+/// alphabet-gated engine unchanged.
+fn re_digit_inside() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"\b([A-Za-z]+[0-9](?:[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]*)\b")
+            .expect("valid regex")
+    })
+}
+
 fn re_snake() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -360,7 +373,11 @@ fn re_snake() -> &'static Regex {
 fn re_kebab() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\b([a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)+)\b").expect("valid regex")
+        // A dotted numeric tail belongs to the token: `GLM-5.3` is a name and
+        // a version, and the kebab scan used to claim `GLM-5`, leave `.3` for
+        // the numeric layer, and let the digit reach the engine.
+        Regex::new(r"\b([a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)+(?:\.[0-9]+)*)\b")
+            .expect("valid regex")
     })
 }
 
@@ -1018,6 +1035,24 @@ impl TTSPipeline {
             tracked.sub(re_alnum_tail(), |caps| {
                 code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
             });
+            tracked.sub(re_digit_inside(), |caps| {
+                let token = caps.get(0).unwrap().as_str();
+                // A token without a lower-case letter is an acronym spelled with
+                // a digit (`WAV2VEC`): its lower-case form reads as words, which
+                // is what the rest of the pipeline does with acronyms.
+                let lowered;
+                let token = if token
+                    .chars()
+                    .filter(|character| character.is_alphabetic())
+                    .all(|character| character.is_uppercase())
+                {
+                    lowered = token.to_lowercase();
+                    lowered.as_str()
+                } else {
+                    token
+                };
+                code.normalize_camel_case(token, user_dict, mark_stress)
+            });
             tracked.sub(re_snake(), |caps| {
                 code.normalize_snake_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
             });
@@ -1193,6 +1228,7 @@ impl TTSPipeline {
             && !transformed.contains('\\')
             && !transformed.contains('#')
             && !transformed.contains('{')
+            && !transformed.contains('|')
             && !transformed.contains('}')
             && !transformed.chars().any(is_unread_symbol)
         {
@@ -1245,6 +1281,20 @@ impl TTSPipeline {
             // words it stood between would glue together.
             let glued = text.chars().next_back().is_some_and(|c| !c.is_whitespace())
                 && chars.get(end).is_some_and(|c| !c.is_whitespace());
+            // A bar is a table column or a formula delimiter, not speech: it
+            // reads as the same word boundary an unreadable glyph does. (Inside
+            // inline code the symbol table still names it "пайп".)
+            if character == '|' {
+                if glued {
+                    text.push(' ');
+                    char_map.push((range.0, mapping.char_map[end - 1].1));
+                } else if collapses(&text, end) {
+                    text.pop();
+                    char_map.pop();
+                }
+                index = end;
+                continue;
+            }
             // A bracket, a backslash, a brace, a percent or a dollar sign that
             // survived every phase (an unpaired marker, a template fragment, a
             // delimiter of a construct not recognized as math) is structure, not

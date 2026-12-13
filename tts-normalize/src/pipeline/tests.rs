@@ -889,7 +889,10 @@ fn markdown_table_rows_read_as_label_and_values() {
 fn a_pipe_line_without_a_delimiter_row_is_not_a_table() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine("a | b\nc | d", native_profile());
-    assert_eq!(out.text, "a | b\nc | d");
+    // The table phase does not claim a pipe line without a delimiter row, and
+    // the leftover-symbol phase reads the bars as boundaries either way: no
+    // engine alphabet carries them.
+    assert_eq!(out.text, "a b\nc d");
 }
 
 #[test]
@@ -2603,4 +2606,50 @@ fn pipeline_reads_an_entity_like_the_character_it_encodes() {
     );
     assert_eq!(pipeline.process_text("дефис&#8212;тут"), "дефис-тут");
     assert_eq!(pipeline.process_text("цифра &#49;"), "цифра один");
+}
+
+/// A bar that survived the table and math passes is a separator, not a
+/// syllable: no engine alphabet carries it, so it becomes a word boundary.
+#[test]
+fn bars_are_read_as_word_boundaries() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("график |х|", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "график х");
+    let out = pipeline.process_for_engine("ти, |ти|)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "ти, ти )");
+}
+
+/// A number directly before a Greek letter is a formula, not the head of an
+/// identifier: the digit is spoken instead of reaching the engine.
+#[test]
+fn a_number_before_a_greek_letter_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("0, 2π)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "ноль, два пи )");
+    assert_only_engine_alphabet(&out.text, "two-pi");
+}
+
+/// A Latin token whose digit sits inside the letters was claimed by no scan and
+/// reached the engine unchanged.
+#[test]
+fn a_latin_token_with_an_internal_digit_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    for (source, expected) in [
+        ("Wav2Vec2", "вав два век два"),
+        ("Wav2vec", "вав два век"),
+        ("WAV2VEC", "вав два век"),
+    ] {
+        let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+    }
+}
+
+/// A dotted version after a name belongs to the same token: the kebab scan used
+/// to claim `GLM-5`, leave `.3` and let the digit reach the engine.
+#[test]
+fn a_dotted_version_after_a_name_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("GLM-5.3.", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "джи эл эм пять точка три.");
+    assert_only_engine_alphabet(&out.text, "named-version");
 }

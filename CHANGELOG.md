@@ -62,6 +62,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   non-ASCII symbol that no phase reads (`✔`, `✘`, `▶`, `●`)
   becomes a word boundary — a pasted article or math page previews and
   synthesizes on GigaEdge instead of tripping its unreadable-character gate.
+- **Fenced blocks, Latin tokens with a digit and prose math notation read as
+  words.** A fenced block ends at a line of its own fence character, so an ASCII
+  drawing with a `~~~` separator stays code instead of leaking its bars into
+  prose; a Latin token with a digit inside it (`Wav2Vec2`, `Wav2vec`, `GLM-5.3`)
+  is read instead of reaching the engine; a surviving `|` is a word boundary and
+  a number before a Greek letter (`2π`) is spoken.
 
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 

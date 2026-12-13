@@ -884,8 +884,14 @@ fn parse_plain(text: &str, pos: usize, sign: Option<Sign>, expand_units: bool) -
     }
     // A digit glued to a letter is an alphanumeric token ("3d", "42x") that the
     // mixed-token phase reads as a whole; a known unit ("100MB") already
-    // claimed the letters above.
-    if trailing.is_none() && text[end..].chars().next().is_some_and(char::is_alphabetic) {
+    // claimed the letters above. A Greek letter is not an identifier part: in a
+    // formula the number stands on its own ("2π" reads «два пи»).
+    if trailing.is_none()
+        && text[end..]
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_alphabetic() && !is_greek_letter(character))
+    {
         return None;
     }
     Some(Span {
@@ -1405,6 +1411,14 @@ fn unit_at(text: &str) -> Option<(Unit, usize)> {
         return lexicon::lookup_unit(token).map(|unit| (unit, token.len()));
     }
     None
+}
+
+/// Whether `character` is a Greek letter (the block and its extended forms).
+///
+/// A Greek letter after a digit is a formula (`2π`), not the tail of an
+/// alphanumeric identifier, so it does not cancel the number.
+fn is_greek_letter(character: char) -> bool {
+    ('\u{0370}'..='\u{03FF}').contains(&character) || ('\u{1F00}'..='\u{1FFF}').contains(&character)
 }
 
 fn is_year_value(digits: &str) -> bool {
