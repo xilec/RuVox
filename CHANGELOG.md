@@ -7,6 +7,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Fixed
+- **Letterlike letters and math superscripts read as words.** `ℝ`, `ℕ`, `ℤ`,
+  `ℂ`, `ℚ`, `ℍ`, `ℙ` and super/subscripts (`ⁿ`, `²`, `₁`, `⁻¹`, `10⁻³`) read
+  as the names the Latin and digit phases would produce («эр эн», «фи один»,
+  «фи минус один»), a standalone `½` reads «одна вторая» while `3½` keeps «три с
+  половиной», and the set/relation glyphs `∖ ∘ ≅ ↑ −` are named — so a pasted
+  math page previews on GigaEdge instead of stopping on `ℝ`.
+
 - **Model names with a version no longer leak Latin.** A word glued to digits
   (`Qwen4`, `Web3`, `getUserData2`, `ChatGPT4`) or an abbreviation with a
   lower-case tail (`GPT4o`) reads in Russian, and a version dot inside the

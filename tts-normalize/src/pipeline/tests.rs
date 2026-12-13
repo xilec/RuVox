@@ -2361,9 +2361,9 @@ fn unreadable_symbols_become_separators() {
     let mut pipeline = TTSPipeline::new();
     let out = pipeline.process_for_engine("готово ✔ и провал ✘", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(out.text, "готово и провал");
-    let out = pipeline.process_for_engine("множество ∖ пустое", &profiles::GIGAEDGE_PROFILE);
+    let out = pipeline.process_for_engine("множество ● пустое", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(out.text, "множество пустое");
-    let out = pipeline.process_for_engine("множество∖пустое", &profiles::GIGAEDGE_PROFILE);
+    let out = pipeline.process_for_engine("множество●пустое", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(
         out.text, "множество пустое",
         "a glued glyph still separates its neighbours"
@@ -2379,6 +2379,26 @@ fn unreadable_symbols_become_separators() {
         &profiles::TERATTS_PROFILE,
     );
     assert_eq!(out.text, "Пример:\n\n✔ let x = 42;");
+}
+
+/// A letterlike letter and a super/subscript are the same character in a
+/// compatibility form: each reads as its name instead of reaching the engine,
+/// while a fraction that follows a digit keeps the numeric reading.
+#[test]
+fn compatibility_glyphs_are_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("ℝ², 10⁻³, 3½, ½.", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "эр два, десять минус три, три с половиной, одна вторая."
+    );
+
+    // The Greek and symbol phases pad their readings with spaces, so the words
+    // are compared, not the exact spacing the later phases leave behind.
+    let out = pipeline.process_for_engine("A ∖ B и φ₁", &profiles::GIGAEDGE_PROFILE);
+    let words: Vec<&str> = out.text.split_whitespace().collect();
+    assert_eq!(words.join(" "), "эй минус би и фи один");
+    assert_only_engine_alphabet(&out.text, "letterlike-math");
 }
 
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest

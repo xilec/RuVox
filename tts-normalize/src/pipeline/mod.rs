@@ -17,6 +17,7 @@ use crate::pipeline::constants::{ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS};
 use crate::pipeline::normalizers::abbreviations::AbbreviationNormalizer;
 use crate::pipeline::normalizers::code::CodeIdentifierNormalizer;
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
+use crate::pipeline::normalizers::compat;
 use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
 use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
@@ -748,6 +749,46 @@ impl TTSPipeline {
         tracked.replace("\u{2019}", single); // '
         if fold_single {
             tracked.replace("'", "\"");
+        }
+
+        // ── Phase 3: Compatibility glyphs ────────────────────────────────────
+        // A letterlike letter and a super/subscript are their ASCII base in a
+        // compatibility form, but a replacement is frozen for the later phases
+        // (their matchers skip it), so the name is spelled here — the same one
+        // the ASCII phases would produce. Spaces go only where the reading would
+        // otherwise glue to an alphanumeric neighbour: the whitespace collapse
+        // runs after this phase and cannot see inside a frozen replacement.
+        for (glyph, reading) in compat::GLYPHS {
+            if !tracked.text().contains(*glyph) {
+                continue;
+            }
+            let text = tracked.text().to_string();
+            let mut ranges = Vec::new();
+            for (start, matched) in text.match_indices(*glyph) {
+                let before = text[..start].chars().next_back();
+                let after = text[start + matched.len()..].chars().next();
+                // A fraction that follows a digit belongs to the numeric phase,
+                // which reads `3½` as a mixed fraction.
+                if matches!(reading, compat::Reading::Fraction(_))
+                    && before.is_some_and(|character| character.is_ascii_digit())
+                {
+                    continue;
+                }
+                let reading = match reading {
+                    compat::Reading::Digit(digit) => digit_word(*digit),
+                    compat::Reading::Word(word) | compat::Reading::Fraction(word) => word,
+                };
+                let mut replacement = String::new();
+                if before.is_some_and(|character| character.is_alphanumeric()) {
+                    replacement.push(' ');
+                }
+                replacement.push_str(reading);
+                if after.is_some_and(|character| character.is_alphanumeric()) {
+                    replacement.push(' ');
+                }
+                ranges.push((start, start + matched.len(), replacement));
+            }
+            tracked.replace_byte_ranges(ranges);
         }
 
         // ── Phase 4: Whitespace normalization ─────────────────────────────────

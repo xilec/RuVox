@@ -1,6 +1,7 @@
 pub mod abbreviations;
 pub mod code;
 pub mod code_blocks;
+pub mod compat;
 pub mod emphasis;
 pub mod english;
 pub mod numbers;

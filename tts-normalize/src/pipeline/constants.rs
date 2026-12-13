@@ -74,6 +74,11 @@ pub static MATH_SYMBOLS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|
     m.insert("÷", "разделить");
     m.insert("√", "корень");
     m.insert("∑", "сумма");
+    m.insert("−", "минус");
+    m.insert("∖", "минус");
+    m.insert("∘", "кружок");
+    m.insert("≅", "приблизительно равно");
+    m.insert("↑", "стрелка вверх");
     m.insert("∏", "произведение");
     m
 });
