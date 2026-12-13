@@ -2339,6 +2339,33 @@ fn pipeline_spells_digits_in_inline_code() {
     }
 }
 
+/// A Unicode list bullet is the same Markdown construct as `*` and `+`: the
+/// marker is structure, the item text is what gets read.
+#[test]
+fn unicode_list_markers_are_structure() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(
+        "• доступность\n‣ поведение\n◦ внешний вид\n▪ тесты\n▫ документация",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(
+        out.text,
+        "доступность\nповедение\nвнешний вид\nтесты\nдокументация"
+    );
+}
+
+/// A glyph no phase reads and no engine alphabet carries is a word boundary,
+/// not a character for the engine: the engine contract must never see one.
+#[test]
+fn unreadable_symbols_become_separators() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("готово ✔ и провал ✘", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "готово и провал");
+    let out = pipeline.process_for_engine("множество ∖ пустое", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "множество пустое");
+    assert_only_engine_alphabet(&out.text, "stray-symbols");
+}
+
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest
 /// one the app ships: lower-case Cyrillic and a handful of separators, with no
 /// digit, no Latin and no bracket. A character outside it is exactly what turns

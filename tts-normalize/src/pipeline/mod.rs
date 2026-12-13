@@ -119,14 +119,15 @@ fn re_blockquote() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?m)^(?:[ \t]*>[ \t]?)+").expect("valid regex"))
 }
 
-/// A `*` or `+` list bullet at the start of a line is structure, not speech.
+/// A `*`, `+` or Unicode list bullet at the start of a line is structure, not
+/// speech.
 ///
 /// `-` is deliberately absent: a leading dash is also the dialogue dash, the
 /// dash phase already gives it a pause, and an engine reads it as punctuation
 /// — stripping it would change plain-text reading for no gain.
 fn re_md_bullet() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*[*+][ \t]+").expect("valid regex"))
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:[*+•‣⁃◦▪▫])[ \t]+").expect("valid regex"))
 }
 
 fn re_md_link_full() -> &'static Regex {
@@ -1101,6 +1102,24 @@ impl TTSPipeline {
     /// afterwards and its delimiters belong to the adapter (the TeraTTS
     /// neutralizer blanks them inside the code-block span).
     fn read_leftover_symbols(&self, mapping: &mut CharMapping) {
+        /// A character outside ASCII that is a letter or digit for no script
+        /// and is read by no table: a pictograph, a set-theoretic sign, the
+        /// leftovers of an ASCII-art diagram. Structure, not speech: it reads as
+        /// a word boundary instead of reaching the engine.
+        ///
+        /// ASCII stays: its punctuation is what every engine's own frontend
+        /// already handles, and the profile decides whether `%` or `|` is
+        /// speech. Combining marks and the private-use range (the placeholders
+        /// of Native code blocks, restored after this phase) are not structure
+        /// either.
+        fn is_unread_symbol(character: char) -> bool {
+            !character.is_ascii()
+                && !character.is_alphanumeric()
+                && !character.is_whitespace()
+                && !('\u{0300}'..='\u{036F}').contains(&character)
+                && !('\u{E000}'..='\u{F8FF}').contains(&character)
+        }
+
         let transformed = &mapping.transformed;
         if !transformed.contains('<')
             && !transformed.contains('>')
@@ -1115,6 +1134,7 @@ impl TTSPipeline {
             && !transformed.contains('#')
             && !transformed.contains('{')
             && !transformed.contains('}')
+            && !transformed.chars().any(is_unread_symbol)
         {
             return;
         }
@@ -1211,6 +1231,19 @@ impl TTSPipeline {
             }
             let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#');
             if !readable {
+                if is_unread_symbol(character) {
+                    // The same boundary rule as the `_` branch above: a space
+                    // between two words, nothing next to whitespace.
+                    if glued {
+                        text.push(' ');
+                        char_map.push((range.0, mapping.char_map[end - 1].1));
+                    } else if collapses(&text, end) {
+                        text.pop();
+                        char_map.pop();
+                    }
+                    index = end;
+                    continue;
+                }
                 for symbol_character in &chars[index..end] {
                     text.push(*symbol_character);
                     char_map.push(range);
