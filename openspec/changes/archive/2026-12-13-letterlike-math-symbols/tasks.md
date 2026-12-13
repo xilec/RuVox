@@ -21,5 +21,5 @@
 
 - [x] 5.1 Run `nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml` and `nix develop -c cargo test --manifest-path src-tauri/Cargo.toml --test golden`
 - [x] 5.2 Run `nix develop -c just lint`
-- [ ] 5.3 Manual check: paste the math page `2026-12-13T13-09-13.txt` into the preview on GigaEdge and confirm the pane shows the text instead of the unreadable-character card
-- [ ] 5.4 Validate and archive the change with the pinned CLI (`@fission-ai/openspec@1.6.0`)
+- [x] 5.3 Manual check: paste the math page `2026-12-13T13-09-13.txt` into the preview on GigaEdge and confirm the pane shows the text instead of the unreadable-character card
+- [x] 5.4 Validate and archive the change with the pinned CLI (`@fission-ai/openspec@1.6.0`)

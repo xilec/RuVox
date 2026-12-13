@@ -9,10 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ### Fixed
 - **Letterlike letters and math superscripts read as words.** `ℝ`, `ℕ`, `ℤ`,
   `ℂ`, `ℚ`, `ℍ`, `ℙ` and super/subscripts (`ⁿ`, `²`, `₁`, `⁻¹`, `10⁻³`) read
-  as the names the Latin and digit phases would produce («эр эн», «фи один»,
-  «фи минус один»), a standalone `½` reads «одна вторая» while `3½` keeps «три с
-  половиной», and the set/relation glyphs `∖ ∘ ≅ ↑ −` are named — so a pasted
-  math page previews on GigaEdge instead of stopping on `ℝ`.
+  as words («эр эн», «фи один», «фи минус один»), a standalone `½` reads «одна
+  вторая» while `3½` keeps «три с половиной», and the set/relation glyphs
+  `∖ ∘ ≅ ↑ −` are named — so a pasted math page previews on GigaEdge instead of
+  stopping on `ℝ`.
 
 - **Model names with a version no longer leak Latin.** A word glued to digits
   (`Qwen4`, `Web3`, `getUserData2`, `ChatGPT4`) or an abbreviation with a
@@ -60,8 +60,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 - **Unicode list markers and stray symbols stay out of the engine.** Bullet
   glyphs (`•`, `‣`, `⁃`, `◦`, `▪`, `▫`) are Markdown structure now, and a
   non-ASCII symbol that no phase reads (`✔`, `✘`, `▶`, `●`)
-  becomes a word boundary — a pasted article or math page previews and
-  synthesizes on GigaEdge instead of tripping its unreadable-character gate.
+  becomes a word boundary — a pasted article or math page previews on GigaEdge
+  instead of tripping its unreadable-character gate.
 - **Fenced blocks, Latin tokens with a digit and prose math notation read as
   words.** A fenced block ends at a line of its own fence character, so an ASCII
   drawing with a `~~~` separator stays code instead of leaking its bars into

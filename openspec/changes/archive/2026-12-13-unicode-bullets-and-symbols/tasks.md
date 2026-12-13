@@ -17,5 +17,5 @@
 
 - [x] 4.1 Run `nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml` and `nix develop -c cargo test --manifest-path src-tauri/Cargo.toml` (pipeline and golden fixtures)
 - [x] 4.2 Run `nix develop -c just lint`
-- [ ] 4.3 Manual check: paste `2026-12-13T04-31-17.txt` into the preview on GigaEdge and confirm the pane shows the normalized text instead of the unreadable-character card (the math page `2026-12-13T04-36-06.txt` still stops on `ℝ` until the follow-up change)
-- [ ] 4.4 Validate and archive the change with the pinned CLI (`@fission-ai/openspec@1.6.0`)
+- [x] 4.3 Manual check: paste `2026-12-13T04-31-17.txt` into the preview on GigaEdge and confirm the pane shows the normalized text instead of the unreadable-character card (the math page `2026-12-13T04-36-06.txt` still stops on `ℝ` until the follow-up change)
+- [x] 4.4 Validate and archive the change with the pinned CLI (`@fission-ai/openspec@1.6.0`)
