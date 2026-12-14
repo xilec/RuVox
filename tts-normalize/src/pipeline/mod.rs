@@ -106,11 +106,13 @@ fn is_filesystem_path(token: &str) -> bool {
         && token.as_bytes()[0].is_ascii_alphabetic()
         && token.as_bytes()[1] == b':'
         && token.as_bytes()[2] == b'\\';
+    // A tilde opens a path only as a home directory (`~/` or `~\`), the same
+    // rule the prose phase applies: a digit after the tilde is an approximation
+    // sign, and `~user/file` stays with the code reader.
+    let home = token.starts_with("~/") || token.starts_with("~\\");
     drive_prefixed
-        || ((token.starts_with('/')
-            || token.starts_with('~')
-            || token.starts_with("./")
-            || token.starts_with("../"))
+        || home
+        || ((token.starts_with('/') || token.starts_with("./") || token.starts_with("../"))
             && token.contains('/'))
 }
 

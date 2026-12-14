@@ -16,9 +16,10 @@ dots, underscores, hyphens, and digits in the local part read as "точка",
 number words joined by "точка". File paths SHALL be read with "слэш" (or
 "бэкслэш" for Windows paths), "тильда" for `~`, "точка" / "точка точка" for
 `.` / `..`, drive letters plus "двоеточие" for Windows drives, and "точка"
-before file extensions. A tilde SHALL start a path only as `~/` (a home
-directory): `~1/2` is an approximated fraction, not a path, so it reads with its
-prefix ("около одной второй") instead of as a path with "слэш".
+before file extensions. A tilde SHALL start a path only as a home directory
+(`~/` or `~\`), in prose and in an inline-code path: `~1/2` is an approximated
+fraction, not a path, so it reads with its prefix ("около одной второй") instead
+of as a path with "слэш", and `~user/file` is not a home path.
 
 The system SHALL also detect scheme-less URLs — `www.`-prefixed domains and
 bare domains whose last label is a known TLD from `TLD_MAP` — with optional

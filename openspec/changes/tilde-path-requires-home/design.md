@@ -32,11 +32,13 @@ tokens reach it. Tightening the regex is the smaller change and keeps the reader
 honest: a token is a path because it names one, not because a symbol opens it.
 The reader gains nothing from a per-call check on the first segment.
 
-### D2. `~\` matches too
+### D2. `~\` matches too, and the inline-code check follows the same rule
 
 The Windows branch of the requirement reads `~` as a home directory as well, and
 a backslash root is as valid there as a forward slash. Both separators therefore
-open the tilde alternative.
+open the tilde alternative. `is_filesystem_path`, which decides an inline-code
+token, applies the same root: a spec that promises one rule cannot leave the
+other phase reading `~user/file` as a path.
 
 ## Risks / Trade-offs
 
