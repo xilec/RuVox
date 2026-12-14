@@ -265,7 +265,7 @@ the engine switcher; if the engine cannot be activated (e.g. Silero stack not
 spawnable) the command SHALL fail with `config_error` and the previous config
 MUST remain on disk.
 
-When the patch changes `code_block_mode` or `english_reading`,
+When the patch changes `code_block_mode`, `english_reading` or `image_mode`,
 `update_config` SHALL apply the new text-shaping values to the shared
 normalization pipeline immediately after persisting: subsequent synthesis and
 preview normalization requests SHALL use the new values without an app
@@ -304,6 +304,12 @@ values; the canonicalization rules are defined once in the storage capability
 - GIVEN a stored config with the default reading typography
 - WHEN `update_config` is invoked with `{ reading_width: "wide", reading_scale: 125 }`
 - THEN a following `get_config` returns `reading_width: "wide"` and `reading_scale: 125`
+
+#### Scenario: image narration mode change applies without restart
+
+- GIVEN the pipeline is narrating images in `describe` mode
+- WHEN `update_config` is invoked with `{ image_mode: "skip" }`
+- THEN a subsequent `preview_normalize` call drops image descriptions without restarting the app
 
 ### Requirement: Silero Native Bundle Download Command
 
@@ -1426,6 +1432,7 @@ On every successful synthesis the system SHALL record a `generation` snapshot on
 
 - the application version at generation time;
 - the code block narration mode actually applied to this synthesis (`code_block_mode`: `"brief"` | `"read"`);
+- the image narration mode actually applied to this synthesis (`image_mode`: `"skip"` | `"describe"` | `"describe_link"`);
 - the sha256 of the normalized text used;
 - the stored audio file's codec (from the final file: Ogg Opus, or WAV fallback) and size in bytes;
 - the measured cost of the run as `timings: { synthesis_ms, saving_ms, total_ms }`, in whole milliseconds. `synthesis_ms` SHALL cover the engine call, `saving_ms` SHALL be present only when the command performed a separate save pass (a WAV → Opus encode after the engine returned) and SHALL be absent when the engine encoded while it synthesized or no encode ran, and `total_ms` SHALL equal the sum of the two.
@@ -1488,6 +1495,11 @@ The snapshot SHALL flow to the frontend as part of entry payloads (`get_entries`
 - GIVEN an entry synthesized on the GigaEdge engine with `gigaedge_voice: "voice_2"`
 - WHEN the synthesis completes
 - THEN the snapshot has engine `"gigaedge"`, voice `"voice_2"`, sample rate `24000`, and a model identity naming the bundle `model_id` and `bundle_version`
+
+#### Scenario: Snapshot records the image narration mode in effect
+- **GIVEN** the config has `image_mode: "describe_link"` and an entry with a Markdown image is synthesized
+- **WHEN** the synthesis completes
+- **THEN** the snapshot `image_mode` is `"describe_link"`
 
 ### Requirement: User Dictionary Commands (Piper retired)
 The system SHALL expose four collection-aware commands for the user

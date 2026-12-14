@@ -468,6 +468,7 @@ interface GenerationParams {
   model: ModelParams | null;             // Model identity; null when the engine cannot report it cheaply
   app_version: string;                   // Application version at generation time
   code_block_mode: string | null;        // Code block narration mode actually applied: "brief" | "read"
+  image_mode: string | null;             // Image narration mode actually applied: "skip" | "describe" | "describe_link"
   normalized_text_sha256: string | null; // sha256 of the normalized text used for this audio
   audio_codec: string | null;            // Codec of the stored file ("Ogg Opus" | "WAV")
   audio_bytes: number | null;            // Size of the stored audio file in bytes
@@ -532,6 +533,16 @@ Status, format and display-mode values SHALL serialize as lowercase strings. `fo
 - GIVEN a `history.json` entry written before #353 that has neither `title` nor `note`
 - WHEN the history is loaded
 - THEN both fields default to `null` and the entry remains usable; the viewer derives its title from `original_text`
+
+#### Scenario: Snapshot records the image narration mode
+- **GIVEN** a persisted entry whose `generation` snapshot carries `image_mode: "describe_link"`
+- **WHEN** the storage service is re-initialized against the same cache directory
+- **THEN** the loaded snapshot keeps `image_mode: "describe_link"`
+
+#### Scenario: Older snapshot without image_mode parses
+- **GIVEN** a `history.json` snapshot written before `image_mode` existed
+- **WHEN** the history is loaded
+- **THEN** the entry parses successfully and the snapshot `image_mode` is null
 
 ### Requirement: Audio File Storage (Piper retired)
 The system SHALL store synthesized audio per entry as `audio/{uuid}.opus`, where `{uuid}` is the entry's `EntryId`. The file SHALL be an Ogg-Opus stream:
@@ -623,6 +634,11 @@ with `"brief"` as the default for fresh and partial configs. The legacy value
 SHALL fall back to `"brief"`. The `read_operators` field SHALL NOT be part of
 `UIConfig`; config files written by earlier builds that contain it MUST still
 parse (the unknown key is ignored and dropped on the next save).
+
+The `image_mode` field SHALL accept the values `"skip"`, `"describe"` and
+`"describe_link"`, with `"describe"` as the default for fresh and partial
+configs; any other value SHALL fall back to `"describe"` on load and when
+applied through a `UIConfigPatch`.
 
 The `english_reading` field SHALL accept the values `"auto"`, `"native"` and
 `"narrated"`, with `"auto"` as the default for fresh and partial configs; any
@@ -749,6 +765,22 @@ be stored unchanged — storage does not snap them to the UI ladder
 - **GIVEN** a configuration with `reading_width: "wide"` and `reading_scale: 150`
 - **WHEN** the configuration is saved and loaded again
 - **THEN** both values stay `"wide"` and `150`
+
+#### Scenario: Older config without image_mode key
+- **GIVEN** a `config.json` written by an earlier build with no `image_mode` key
+- **WHEN** the configuration is loaded
+- **THEN** it parses successfully with `image_mode` defaulted to `"describe"`
+
+#### Scenario: Persisted image_mode round-trips
+- **GIVEN** a `config.json` with `image_mode: "describe_link"`
+- **WHEN** the configuration is loaded and saved again
+- **THEN** the value stays `"describe_link"` (no migration or coercion)
+
+#### Scenario: Unknown image_mode value falls back to describe
+- **GIVEN** a `config.json` with `image_mode: "silent"`
+- **WHEN** the configuration is loaded
+- **THEN** `image_mode` resolves to `"describe"`
+- **AND** a `UIConfigPatch` carrying `"silent"` stores `"describe"` as well
 
 ### Requirement: Serialized Config Updates
 

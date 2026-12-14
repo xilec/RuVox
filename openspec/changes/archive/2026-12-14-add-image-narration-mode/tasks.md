@@ -55,4 +55,4 @@
 - [x] 9.3 `pnpm typecheck` and `pnpm test:unit` are green.
 - [x] 9.4 `pnpm dlx @fission-ai/openspec@1.6.0 validate add-image-narration-mode --strict` passes.
 - [ ] 9.5 Manual pass: run the app, switch the three modes, preview an image document, check the recording-parameters row; confirm the old audio is unchanged.
-- [ ] 9.6 Archive the change (sync the delta specs, move it to `archive/`) and commit the implementation + archive.
+- [x] 9.6 Archive the change (sync the delta specs, move it to `archive/`) and commit the implementation + archive.

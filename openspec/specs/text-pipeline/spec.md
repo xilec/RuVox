@@ -334,12 +334,22 @@ carries, each as structure rather than speech, and SHALL keep the inner text
 editable by the later phases (a construct is unwrapped in separate passes, not
 replaced as a whole, because `TrackedText` skips an already-replaced region and
 a link text or an image alt text would never reach the identifier or the
-English phase):
+English phase). A removal range that overlaps an already-replaced fragment
+SHALL remove the remaining parts of the range and leave the fragment in
+place, so a doubled space inside a title or an alt cannot make the stripper
+skip the whole address:
 
 - A backslash escape (`\*`, `\_`) SHALL lose the backslash and keep the
   character; the unescape runs before the emphasis scan, so an escaped
   delimiter is never paired as markup.
-- An image `![alt](url)` SHALL keep its alt text and lose the address.
+- An image `![alt](url "title")` SHALL be narrated according to the active
+  `image_mode` (the storage capability defines the accepted values and the
+  default): `skip` drops the whole construct; `describe` reads
+  «Картинка с описанием: <alt>», or «Картинка без описания» when the alt
+  is empty; `describe_link` reads the same phrase followed by
+  «Ссылка: <url>», leaving the address to the URL phase. The image title
+  SHALL NOT be spoken, and the alt text SHALL stay editable by the later
+  phases.
 - A reference link `[text][label]` and a collapsed link `[text][]` SHALL keep
   their text; a link reference definition line (`[label]: url`) SHALL be
   dropped whole.
@@ -486,6 +496,43 @@ English phase):
 - GIVEN the input "Шаблон {{ name }} и {% if %}"
 - WHEN the pipeline processes it
 - THEN the output reads "Шаблон нейм и иф" with no brace
+
+#### Scenario: Image mode describe speaks the description
+
+- GIVEN `image_mode` is `describe` and the input `![Схема зала](https://example.com/a.png)`
+- WHEN the pipeline processes the text
+- THEN the output contains «Картинка с описанием: Схема зала» and no URL
+
+#### Scenario: Image mode describe marks an empty description
+
+- GIVEN `image_mode` is `describe` and the input `![](https://example.com/a.png)`
+- WHEN the pipeline processes the text
+- THEN the output contains «Картинка без описания» and no URL
+
+#### Scenario: Image mode skip drops the image
+
+- GIVEN `image_mode` is `skip` and the input `До. ![Схема](https://example.com/a.png) После.`
+- WHEN the pipeline processes the text
+- THEN the output contains «До.» and «После.» and neither the alt text nor the URL
+
+#### Scenario: Image mode describe_link reads the address
+
+- GIVEN `image_mode` is `describe_link` and the input `![Схема зала](https://example.com/a.png)`
+- WHEN the pipeline processes the text
+- THEN the output contains «Картинка с описанием: Схема зала», «Ссылка:» and the
+  narrated address, and no raw image markup
+
+#### Scenario: Doubled spaces in an image keep the address out
+
+- GIVEN `image_mode` is `describe` and the input `![Описание  ](https://example.com/a.png "Описание  ")`
+- WHEN the pipeline processes the text
+- THEN the output contains «Картинка с описанием: Описание» and neither the URL nor the title
+
+#### Scenario: Doubled spaces in a link keep the address out
+
+- GIVEN the input `[документация](https://example.com/docs "документация  ")`
+- WHEN the pipeline processes the text
+- THEN the output contains «документация» and no URL
 
 ### Requirement: URLs, emails, IP addresses, and file paths
 
