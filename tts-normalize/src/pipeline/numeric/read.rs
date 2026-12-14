@@ -876,14 +876,14 @@ fn read_range(
     // cannot open a range.
     let prefix = match left.approx {
         Some(Approx::PlusMinus) => "плюс-минус ",
-        Some(_) => "примерно ",
+        Some(Approx::Tilde | Approx::Almost) => "примерно ",
         None => "",
     };
 
     if plain_bounds && is_year(l) && is_year(r) {
         if year_range {
             return Some(format!(
-                "с {} по {} год",
+                "{prefix}с {} по {} год",
                 morphology::ordinal(l, Gender::Masculine, Case::Genitive),
                 morphology::ordinal(r, Gender::Masculine, Case::Accusative)
             ));

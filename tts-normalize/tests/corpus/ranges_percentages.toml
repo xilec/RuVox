@@ -375,3 +375,27 @@ status = "locked"
 input = "Qwen4-35B-A3B"
 expected = "квен четыре-тридцать пять би-эй три би"
 note = "regression guard: a model name that looks like a letter-suffixed range keeps its hyphenated reading"
+
+[[case]]
+id = "ranges_percentages/approx-almost-range"
+subcategory = "approx"
+status = "locked"
+input = "≈10–14 тыс."
+expected = "примерно от десяти до четырнадцати тысяч"
+note = "≈ over a range takes the same «примерно от … до …» wording as ~"
+
+[[case]]
+id = "ranges_percentages/plus-minus-range"
+subcategory = "approx"
+status = "locked"
+input = "±10–14 тыс."
+expected = "плюс-минус от десяти до четырнадцати тысяч"
+note = "± keeps its own prefix word instead of disappearing"
+
+[[case]]
+id = "ranges_percentages/approx-year-range"
+subcategory = "approx"
+status = "locked"
+input = "~2020–2024 годы"
+expected = "примерно с две тысячи двадцатого по две тысячи двадцать четвёртый год"
+note = "the year-range arm speaks the prefix too"
