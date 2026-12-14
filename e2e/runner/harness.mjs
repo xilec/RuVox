@@ -71,6 +71,9 @@ export async function openScenario(name) {
 
   await waitForService("app frontend", appUrl);
   await waitForService("CDP endpoint", `${cdpBase}/json/version`);
+  // A GET on /invoke gets 405; the bridge answers OPTIONS with 204 as soon as
+  // it listens, so use the preflight to wait for it.
+  await waitForService("E2E bridge", `${bridgeUrl}/invoke`, { method: 'OPTIONS' });
   const cdp = await Cdp.attach(cdpBase, appUrl);
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
@@ -178,10 +181,10 @@ export async function finishScenario(state) {
   return state.manifest;
 }
 
-async function waitForService(label, url) {
+async function waitForService(label, url, init) {
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch(url)).ok) return;
+      if ((await fetch(url, init)).ok) return;
     } catch {
       // Not listening yet; retry below.
     }
