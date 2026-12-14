@@ -722,3 +722,100 @@ describe('PreviewDialog unreadable character', () => {
     expect(item.disabled).toBe(false);
   });
 });
+
+describe('PreviewDialog synchronized scrolling', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  const longText = Array.from({ length: 80 }, (_, i) => 'Строка ' + i).join('\n');
+  const wait = { timeout: 3000, interval: 50 };
+
+  beforeEach(() => {
+    previewNormalize.mockReset().mockResolvedValue({ normalized: longText, unreadable: null });
+    useLocaleStore.setState({ locale: 'ru' });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  async function panesWithSync(): Promise<readonly [HTMLPreElement, HTMLPreElement]> {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={longText}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('pre').length).toBe(2);
+    }, wait);
+    const [left, right] = Array.from(document.querySelectorAll('pre'));
+    Object.defineProperty(left, 'scrollHeight', { configurable: true, value: 2000 });
+    Object.defineProperty(left, 'clientHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(right, 'scrollHeight', { configurable: true, value: 1600 });
+    Object.defineProperty(right, 'clientHeight', { configurable: true, value: 1000 });
+    const checkboxLabel = Array.from(document.querySelectorAll('label')).find((l) =>
+      l.textContent?.includes('Синхронный скроллинг'),
+    );
+    expect(checkboxLabel, 'sync checkbox rendered').toBeTruthy();
+    act(() => checkboxLabel!.click());
+    return [left, right];
+  }
+
+  it('mirrors consecutive scrolls in one frame and ignores the echo', async () => {
+    const [left, right] = await panesWithSync();
+    act(() => {
+      left.scrollTop = 500;
+      left.dispatchEvent(new Event('scroll'));
+      // A second wheel event in the same frame must not be swallowed by a
+      // timing-based ping-pong guard (previously syncingRef stayed true).
+      left.scrollTop = 800;
+      left.dispatchEvent(new Event('scroll'));
+    });
+    expect(right.scrollTop).toBeCloseTo(480, 0);
+
+    act(() => {
+      right.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBe(800);
+  });
+
+  it('mirrors consecutive scrolls from the normalized pane too', async () => {
+    const [left, right] = await panesWithSync();
+    act(() => {
+      right.scrollTop = 300;
+      right.dispatchEvent(new Event('scroll'));
+      right.scrollTop = 600;
+      right.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBeCloseTo(1000, 0);
+    act(() => {
+      left.dispatchEvent(new Event('scroll'));
+    });
+    expect(right.scrollTop).toBe(600);
+  });
+
+  it('resyncs when the receiver moved before the echo arrived', async () => {
+    const [left, right] = await panesWithSync();
+    act(() => {
+      left.scrollTop = 500;
+      left.dispatchEvent(new Event('scroll'));
+      // The receiver was scrolled elsewhere before its echo event arrived:
+      // the stale marker must not swallow that genuine scroll.
+      right.scrollTop = 900;
+      right.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBeCloseTo(1500, 0);
+  });
+});
+
+

@@ -746,6 +746,8 @@ The first-run prompt SHALL NOT offer a «Stay on Piper» action. Its secondary a
 ### Requirement: Settings dialog (Piper retired)
 The system SHALL provide a modal Settings dialog (`src/dialogs/Settings.tsx`) built on `@mantine/form::useForm`, loading `commands.getConfig()`, `commands.getAvailableEngines()`, `commands.getTerattsVoices()` and `commands.getGigaEdgeVoices()` whenever it opens, and submitting a `UIConfigPatch` (only the form fields) via `commands.updateConfig`. The dialog SHALL be about 900 px wide (capped by the viewport) and use a two-pane layout: a section nav with the search field on the left, an independently scrolling content pane on the right, and a footer pinned below both panes so «Сброс» and «Сохранить» stay visible without scrolling.
 
+The engine section SHALL disable unavailable engine options but SHALL NOT render their availability reasons or inline bundle download actions. Within Settings, bundle installation, updates and deletion SHALL be handled only by the «Модели и голоса» dialog opened from that section; the separate first-run bundle prompt keeps its own download action.
+
 Settings SHALL be grouped into seven sections in this order: «Движок и голос» (engine, the engine-specific voice, sample rate, the models dialog entry and the coerced-engine alert), «Чтение текста» (code block narration, English text with its fallback hint, the preview-dialog toggle and the reading width/scale controls), «Уведомления» (`notify_on_ready`, `notify_on_error`), «Хранилище» (`max_cache_size_mb`, the data folder with its reveal action and «Очистить кэш…»), «Интерфейс» (`hide_to_tray_on_close`, theme, language), «Словарь» (the entry count and the button opening the nested dictionary editor) and «О программе» (version, the update check when the updater is supported, and the logs folder with its reveal action). Every control SHALL live in exactly one section, and switching sections SHALL not change any form value.
 
 Above the section nav the dialog SHALL show a search field filtering the settings rows by their labels. The index SHALL cover both the RU and EN catalogs — a Russian query finds a setting while the UI runs in English and vice versa — plus a small synonym map, case- and ё-insensitively, and SHALL contain only the rows the dialog actually renders in the current environment (for example, the update check when the updater is supported, the data and logs folder rows when their paths are available), so Enter always lands on a visible row. Sections without a matching row SHALL be hidden from the nav, and a query with no matches SHALL show a localized no-results state instead of rows.
@@ -766,7 +768,7 @@ The «Чтение текста» section SHALL expose a `Узко | Широк�
 
 The English text selector SHALL read the active engine's capability from `commands.getAvailableEngines()` (`reads_latin_natively`), never from a hardcoded engine name. All three choices SHALL stay selectable on every engine — the preference is engine-independent — and when the selected engine cannot read Latin natively while the choice is «Нативно», the dialog SHALL show a hint stating that the engine will read English in Russian while the stored choice stays «Нативно».
 
-When «Silero (нативный)» is unavailable because the model bundle is not downloaded, the form SHALL show a download action next to the engine option; triggering it calls `commands.downloadSileroNativeBundle()` and displays live progress from the `bundle_download_*` events. When «TeraTTSv2» is unavailable because its bundle is not downloaded, the form SHALL offer the analogous action through `commands.downloadTerattsBundle()`, naming the bundle size, with progress from the same event family and `engine: "teratts"`. When «GigaEdge» is unavailable because its bundle is not downloaded, the form SHALL offer the analogous action through `commands.downloadGigaEdgeBundle()`, naming the ~220 MB bundle size, with progress from the same event family and `engine: "gigaedge"`.
+When an engine is unavailable because its model bundle is not downloaded, the form SHALL disable that engine option and SHALL NOT show an availability caption or a download action under the selector. Bundle installation SHALL be reached through the «Модели и голоса» dialog, which calls `installModelAsset` for the selected model; the first-run bundle prompt keeps using `downloadTerattsBundle` and `downloadSileroNativeBundle` with progress from the `bundle_download_*` events.
 
 When the form's engine was coerced away from the saved engine because that engine is currently unavailable, and the user did not pick another engine, saving the dialog SHALL omit `engine` from the `UIConfigPatch` so the saved (or default) engine value is preserved instead of persisting the temporary fallback.
 
@@ -812,10 +814,10 @@ A "Очистить кэш…" button SHALL open a nested `CleanupCacheModal` wi
 - **WHEN** the user saves the dialog without picking an engine
 - **THEN** the `UIConfigPatch` sent to `commands.updateConfig` does not contain `engine`, so the previously saved (or default) engine value stays in effect
 
-#### Scenario: Native engine offers bundle download
+#### Scenario: Native bundle has no inline download action
 - **GIVEN** `getAvailableEngines` reports Silero Native as unavailable due to a missing bundle
 - **WHEN** the Settings dialog opens
-- **THEN** the «Silero (нативный)» option is disabled with its reason shown and a download button is offered; clicking it starts the download and shows progress until `bundle_download_finished`
+- **THEN** the «Silero (нативный)» option is disabled, no availability caption or download button appears under the selector, and the «Модели и голоса» entry point stays available
 
 #### Scenario: Full cache cleanup warns
 - **GIVEN** the cleanup sub-modal is open
@@ -838,20 +840,20 @@ A "Очистить кэш…" button SHALL open a nested `CleanupCacheModal` wi
 - **WHEN** the user selects «TeraTTSv2» and saves without touching the selector
 - **THEN** the selector still offers and preselects `eng_f5`, and the submitted `UIConfigPatch` keeps `teratts_voice: "eng_f5"`
 
-#### Scenario: TeraTTS offers bundle download
+#### Scenario: TeraTTS bundle has no inline download action
 - **GIVEN** `getAvailableEngines` reports TeraTTS as unavailable due to a missing bundle
 - **WHEN** the Settings dialog opens
-- **THEN** the «TeraTTSv2» option is disabled with its reason shown and a download action names the bundle size; clicking it starts `downloadTerattsBundle` and shows progress until `bundle_download_finished`
+- **THEN** the «TeraTTSv2» option is disabled, no availability caption or download button appears under the selector, and the «Модели и голоса» entry point stays available
 
 #### Scenario: GigaEdge option lists its voices
 - **GIVEN** `getAvailableEngines` reports GigaEdge as available, `getGigaEdgeVoices` reports `voice_1` and `voice_2`, and the saved config has `gigaedge_voice: "voice_1"`
 - **WHEN** the user selects «GigaEdge»
 - **THEN** the voice selector offers both voices with localized names («Женский» for `voice_1`, «Мужской» for `voice_2`) and `voice_1` preselected, and saving persists the chosen value
 
-#### Scenario: GigaEdge offers bundle download
+#### Scenario: GigaEdge bundle has no inline download action
 - **GIVEN** `getAvailableEngines` reports GigaEdge as unavailable due to a missing bundle
 - **WHEN** the Settings dialog opens
-- **THEN** the «GigaEdge» option is disabled with its reason shown and a download action names the ~220 MB bundle size; clicking it starts `downloadGigaEdgeBundle` and shows progress until `bundle_download_finished`
+- **THEN** the «GigaEdge» option is disabled, no availability caption or download button appears under the selector, and the «Модели и голоса» entry point stays available
 
 #### Scenario: Sections group the controls
 - **GIVEN** the Settings dialog is open

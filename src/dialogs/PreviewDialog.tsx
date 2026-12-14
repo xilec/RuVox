@@ -201,9 +201,13 @@ export function PreviewDialog({
   // The last extracted source string — the text `previewNormalize` saw and
   // the one every position in the report refers to.
   const sourceRef = useRef('');
-  // Guard against sync-scroll ping-pong: setting one pane's scrollTop fires
-  // a scroll event on it, which would otherwise re-sync back to the source.
-  const syncingRef = useRef(false);
+  // Ping-pong protection by value, not by timing: a scroll event echoed from
+  // the pane we just wrote arrives on a different frame in WKWebView than in
+  // Chromium, so an rAF-cleared flag can miss it and drift both panes back.
+  const syncedTopRef = useRef<{ left: number | null; right: number | null }>({
+    left: null,
+    right: null,
+  });
 
   // Reset per-dialog-open state (including floating-window geometry: centre
   // each time the dialog is opened so it never appears off-screen after a
@@ -216,6 +220,7 @@ export function PreviewDialog({
     setEditedText(text);
     setSourceFormat(initialFormat ?? 'auto');
     setHelpOpened(false);
+    syncedTopRef.current = { left: null, right: null };
     setSize({ width: INITIAL_W, height: INITIAL_H });
     setPosition(centeredPosition(INITIAL_W, INITIAL_H));
   }, [opened, text, initialFormat]);
@@ -453,20 +458,24 @@ export function PreviewDialog({
 
   const handlePaneScroll = useCallback(
     (side: 'left' | 'right') => {
-      if (!syncScroll || syncingRef.current) return;
+      if (!syncScroll) return;
       const src = (side === 'left' ? leftPaneRef : rightPaneRef).current;
       const dst = (side === 'left' ? rightPaneRef : leftPaneRef).current;
       if (!src || !dst) return;
       const srcRange = src.scrollHeight - src.clientHeight;
       const dstRange = dst.scrollHeight - dst.clientHeight;
       if (srcRange <= 0 || dstRange <= 0) return;
+      const echoed = syncedTopRef.current[side];
+      if (echoed !== null) {
+        syncedTopRef.current[side] = null;
+        if (Math.abs(src.scrollTop - echoed) <= 1) return;
+      }
       const target = (src.scrollTop / srcRange) * dstRange;
       if (Math.abs(dst.scrollTop - target) < 1) return;
-      syncingRef.current = true;
       dst.scrollTop = target;
-      requestAnimationFrame(() => {
-        syncingRef.current = false;
-      });
+      // Browsers round scrollTop to whole pixels: remember the value actually
+      // written so its echo is recognised regardless of event ordering.
+      syncedTopRef.current[side === 'left' ? 'right' : 'left'] = dst.scrollTop;
     },
     [syncScroll],
   );
@@ -705,7 +714,10 @@ export function PreviewDialog({
                 <Checkbox
                   label={tt('preview.sync_scroll')}
                   checked={syncScroll}
-                  onChange={(e) => setSyncScroll(e.currentTarget.checked)}
+                  onChange={(e) => {
+                    setSyncScroll(e.currentTarget.checked);
+                    syncedTopRef.current = { left: null, right: null };
+                  }}
                 />
               </Group>
 

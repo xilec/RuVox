@@ -6,7 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+### Changed
+
+- **Engine settings no longer show bundle download buttons.** Model installation, updates and deletion live in the «Модели и голоса» dialog.
+
+
 ### Fixed
+- **The active engine can download its missing bundle on first run.** An
+  installed active bundle is still protected from replacement.
+
+- **Synchronized preview scrolling keeps up with consecutive scroll events.**
+  Echo protection no longer drops a second scroll in the same frame.
+
 - **Letterlike letters and math superscripts read as words.** `ℝ`, `ℕ`, `ℤ`,
   `ℂ`, `ℚ`, `ℍ`, `ℙ` and super/subscripts (`ⁿ`, `²`, `₁`, `⁻¹`, `10⁻³`) read
   as words («эр эн», «фи один», «фи минус один»), a standalone `½` reads «одна

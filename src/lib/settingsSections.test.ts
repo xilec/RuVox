@@ -3,7 +3,6 @@ import { translate } from './i18n';
 import {
   availableSettingsRows,
   changedSettingsFields,
-  BUNDLE_ENGINE_ROWS,
   changedSettingsSections,
   firstMatchingRow,
   normalizeSearchQuery,
@@ -224,26 +223,3 @@ describe('settings dirty fields', () => {
   });
 });
 
-describe('inline bundle download rows', () => {
-  it('covers every engine with an on-demand bundle', () => {
-    expect(BUNDLE_ENGINE_ROWS.map((row) => row.engine)).toEqual([
-      'silero_native',
-      'teratts',
-      'gigaedge',
-    ]);
-  });
-
-  it('resolves every row key in both catalogs', () => {
-    for (const row of BUNDLE_ENGINE_ROWS) {
-      for (const key of [row.reasonKey, row.downloadKey, row.readyMessageKey]) {
-        expect(translate('ru', key), `ru ${key}`).not.toBe(key);
-        expect(translate('en', key), `en ${key}`).not.toBe(key);
-      }
-    }
-  });
-
-  it('names the GigaEdge bundle size in the download action', () => {
-    expect(translate('ru', 'settings.bundle.download_gigaedge')).toContain('220');
-    expect(translate('en', 'settings.bundle.download_gigaedge')).toContain('220');
-  });
-});

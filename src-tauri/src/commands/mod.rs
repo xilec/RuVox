@@ -1533,6 +1533,12 @@ pub async fn get_model_status(state: State<'_, AppState>, force: bool) -> CmdRes
     ))
 }
 
+/// An installed bundle of the active engine must not be replaced by any
+/// install path: an update and a repeated download both swap the directory.
+fn bundle_update_blocked(installed: bool, active: bool) -> bool {
+    installed && active
+}
+
 /// Install or update one bundle from its channel. Falls back to the pinned
 /// release when no channel is available (initial install on an offline
 /// machine); the downloaded manifest still verifies every file.
@@ -1543,7 +1549,10 @@ async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool
             vec![asset.to_string()],
         ));
     };
-    if state.engine_switcher.kind().as_str() == asset {
+    let installed = model_lifecycle::inspect_bundle(asset, &bundle_dir).installed;
+    // The first-run install of the active engine's missing bundle is allowed;
+    // once installed, no path may replace files that engine has loaded.
+    if bundle_update_blocked(installed, state.engine_switcher.kind().as_str() == asset) {
         return Err(CommandError::internal("bundle.in_use", vec![]));
     }
     let _guard = state
@@ -1556,7 +1565,6 @@ async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool
     // Initial install may use the pinned release when no channel is reachable.
     // An update must not: falling back would silently replace a newer bundle
     // with the version pinned in this app build.
-    let installed = model_lifecycle::inspect_bundle(asset, &bundle_dir).installed;
     let manifest_url = if let Some(channel) = channel {
         channel.manifest_url.clone()
     } else if installed {
@@ -1665,8 +1673,9 @@ fn bundle_install_error(e: TtsError) -> CommandError {
     }
 }
 
-/// Install or update a model bundle. The active engine's bundle is protected
-/// with `bundle.in_use`; the UI asks the user to switch engines first.
+/// Install or update a model bundle. An installed bundle of the active engine
+/// cannot be updated — the UI asks the user to switch engines first — but its
+/// initial install (first run) is allowed.
 #[tauri::command]
 pub async fn install_model_asset(state: State<'_, AppState>, asset: String) -> CmdResult<()> {
     install_bundle_inner(&state, &asset, true).await

@@ -10,7 +10,6 @@ import {
   Divider,
   Group,
   NumberInput,
-  Progress,
   SegmentedControl,
   Select,
   Stack,
@@ -26,16 +25,12 @@ import type {
   SettingsFormValues,
   SettingsRowId,
   SettingsSectionId,
-  BundleDownloadState,
-  BundleEngineRow,
 } from '../lib/settingsSections';
 import {
-  BUNDLE_ENGINE_ROWS,
   rowMatchesQuery,
   splitHighlight,
 } from '../lib/settingsSections';
 import type { EngineKind } from '../lib/tauri';
-import { formatError } from '../lib/errors';
 import { ReadingScaleControl, ReadingWidthControl } from '../components/ReadingControls';
 import classes from './Settings.module.css';
 
@@ -73,10 +68,6 @@ export interface SettingsSectionsProps {
   onOpenDictionary: () => void;
   onCheckUpdates: () => void;
   onLanguageChange: (next: string) => void;
-  /** Bundle download running in this dialog session, if any. */
-  bundleDownload: BundleDownloadState | null;
-  /** Starts the engine's bundle download behind the inline row action. */
-  onDownloadBundle: (row: BundleEngineRow) => void;
 }
 
 /** Matched substring highlight; the row always matches, the label may not. */
@@ -155,59 +146,12 @@ export function SettingsSections(props: SettingsSectionsProps) {
               value={form.values.engine}
               onChange={(value) => value && props.onEngineChange(value as EngineKind)}
             />
-            {!props.availability.silero.available && props.availability.silero.reason && (
-              <Text size="xs" c="dimmed" mt={-8}>
-                {tt('settings.engine.reason_silero', [
-                  formatError(props.availability.silero.reason),
-                ])}
-              </Text>
-            )}
-            {BUNDLE_ENGINE_ROWS.map((row) => {
-              const state = props.availability[row.engine];
-              if (state.available || !state.reason) return null;
-              const download =
-                props.bundleDownload?.engine === row.engine ? props.bundleDownload : null;
-              return (
-                <Stack key={row.engine} gap={4} mt={-8} data-bundle-row={row.engine}>
-                  <Text size="xs" c="dimmed">
-                    {tt(row.reasonKey, [formatError(state.reason)])}
-                  </Text>
-                  {download ? (
-                    <Stack gap={2} data-bundle-progress={row.engine}>
-                      <Text size="xs" c="dimmed">
-                        {tt('settings.bundle.downloading', [
-                          download.file,
-                          Math.round(download.percent),
-                        ])}
-                      </Text>
-                      <Progress
-                        value={download.percent}
-                        animated
-                        aria-label={tt(row.downloadKey)}
-                      />
-                    </Stack>
-                  ) : (
-                    <Button
-                      size="xs"
-                      variant="default"
-                      data-bundle-download={row.engine}
-                      disabled={props.bundleDownload !== null}
-                      onClick={() => props.onDownloadBundle(row)}
-                    >
-                      {tt(row.downloadKey)}
-                    </Button>
-                  )}
-                </Stack>
-              );
-            })}
           </SettingsRow>
 
           <SettingsRow field="accent" query={query}>
-            <Stack gap={4}>
-              <Text size="sm" fw={500}>
-                {label('settings.accent.label')}
-              </Text>
-              <Text size="sm" data-accent-mode fw={500}>
+            <Text size="sm">
+              {label('settings.accent.label')}:{' '}
+              <Text component="span" data-accent-mode fw={500}>
                 {props.accentMode === null
                   ? tt('settings.accent.probing')
                   : props.accentMode === 'neural'
@@ -216,10 +160,7 @@ export function SettingsSections(props: SettingsSectionsProps) {
                       ? tt('settings.accent.dictionary')
                       : tt('settings.accent.unknown')}
               </Text>
-              <Text size="xs" c="dimmed">
-                {tt('settings.accent.description')}
-              </Text>
-            </Stack>
+            </Text>
           </SettingsRow>
 
           <SettingsRow field="voice" query={query}>

@@ -19,7 +19,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getVersion } from '@tauri-apps/api/app';
-import { commands, events } from '../lib/tauri';
+import { commands } from '../lib/tauri';
 import { formatMb as formatMbValue } from '../lib/format';
 import type { CleanupMode, EngineKind, UIConfigPatch } from '../lib/tauri';
 import type { MessageKey } from '../i18n/ru';
@@ -28,7 +28,6 @@ import { canonicalReadingWidth, READING_SCALE_DEFAULT } from '../lib/reading';
 import { t, useT } from '../lib/i18n';
 import { setLocale, toLocale } from '../stores/locale';
 import { DEFAULT_GIGAEDGE_VOICE, gigaEdgeVoiceLabel } from '../lib/gigaedgeVoices';
-import { bundleDownloadPercent } from '../lib/bundleDownload';
 import { SILERO_SPEAKERS } from '../lib/sileroVoices';
 import { IconSearch } from '../components/icons';
 import { ModelAssetsDialog } from './ModelAssets';
@@ -53,9 +52,6 @@ import {
   type SettingsFormValues,
   type SettingsRowId,
   type SettingsSectionId,
-  type BundleDownloadState,
-  type BundleEngineKind,
-  type BundleEngineRow,
 } from '../lib/settingsSections';
 import classes from './Settings.module.css';
 
@@ -66,12 +62,6 @@ const ENGINE_OPTIONS: ReadonlyArray<{ value: EngineKind; key: MessageKey }> = [
   { value: 'gigaedge', key: 'settings.engine.gigaedge' },
 ];
 
-/** Bundle engines the engine section can download in place. */
-const BUNDLE_DOWNLOADERS: Record<BundleEngineKind, () => Promise<void>> = {
-  silero_native: () => commands.downloadSileroNativeBundle(),
-  teratts: () => commands.downloadTerattsBundle(),
-  gigaedge: () => commands.downloadGigaEdgeBundle(),
-};
 
 /// Pessimistic default used until `getAvailableEngines()` resolves: every
 /// engine is treated as unavailable so users don't briefly see one enabled
@@ -336,11 +326,6 @@ export function SettingsModal({
   /** Voice ids shipped by the installed GigaEdge bundle. The ids are model
    *  internals (`voice_1`/`voice_2`), so the selector renders localized names. */
   const [gigaEdgeVoices, setGigaEdgeVoices] = useState<readonly string[]>([]);
-  /** Bundle download running in the engine section, if any. */
-  const [bundleDownload, setBundleDownload] = useState<BundleDownloadState | null>(null);
-  /** Row of the download this dialog started; `null` while only the nested
-   *  models inventory downloads, whose progress belongs to its own dialog. */
-  const bundleDownloadRowRef = useRef<BundleEngineRow | null>(null);
   /** Accentuation mode shown next to the engine selector: the optional
    *  neural component when installed, the dictionary otherwise. Null until
    *  the first probe lands. */
@@ -544,83 +529,10 @@ export function SettingsModal({
       setCleanupOpen(false);
       setModelsOpen(false);
       setQuery('');
-      setBundleDownload(null);
-      bundleDownloadRowRef.current = null;
     }
   }, [opened]);
 
-  // Inline bundle download in the engine section. Progress, the terminal event
-  // and the notification all come from the shared `bundle_download_*` family;
-  // only the download this dialog started is followed, so the nested models
-  // inventory keeps owning its own progress bar and notification.
-  useEffect(() => {
-    if (!opened) return;
-    const unlisteners = [
-      events.bundleDownloadStarted((p) => {
-        const row = bundleDownloadRowRef.current;
-        if (!row || p.engine !== row.engine) return;
-        setBundleDownload({ engine: row.engine, file: 'manifest.json', percent: 0 });
-      }),
-      events.bundleDownloadProgress((p) => {
-        const row = bundleDownloadRowRef.current;
-        if (!row || p.engine !== row.engine) return;
-        setBundleDownload({
-          engine: row.engine,
-          file: p.file,
-          percent: bundleDownloadPercent(p),
-        });
-      }),
-      events.bundleDownloadFinished((p) => {
-        const row = bundleDownloadRowRef.current;
-        if (!row || p.engine !== row.engine) return;
-        // Clear the ref first: the command promise may reject afterwards and
-        // must not overwrite the backend's own failure report.
-        bundleDownloadRowRef.current = null;
-        setBundleDownload(null);
-        // The finished bundle changes the probe and the voices its manifest
-        // declares, so the engine section can offer the engine right away.
-        refreshAvailability();
-        if (p.ok) {
-          notifications.show({
-            title: t('settings.bundle.finished.title'),
-            message: t(row.readyMessageKey),
-            color: 'green',
-          });
-        } else {
-          notifications.show({
-            title: t('settings.bundle.failed.title'),
-            message: p.message ?? t('bundle.unknown_error'),
-            color: 'red',
-          });
-        }
-      }),
-    ];
-    return () => {
-      unlisteners.forEach((u) => {
-        u.then((fn) => fn()).catch(() => {});
-      });
-    };
-  }, [opened, refreshAvailability]);
 
-  const handleDownloadBundle = (row: BundleEngineRow) => {
-    if (bundleDownloadRowRef.current) return;
-    bundleDownloadRowRef.current = row;
-    // Show the progress view immediately — the started event lands one IPC
-    // round-trip later, and until then the button would stay clickable.
-    setBundleDownload({ engine: row.engine, file: 'manifest.json', percent: 0 });
-    BUNDLE_DOWNLOADERS[row.engine]().catch((err) => {
-      // A finished event already settled this download (it cleared the ref);
-      // only a command that failed before starting needs the report here.
-      if (bundleDownloadRowRef.current !== row) return;
-      bundleDownloadRowRef.current = null;
-      setBundleDownload(null);
-      notifications.show({
-        title: tt('settings.bundle.failed.title'),
-        message: formatError(err),
-        color: 'red',
-      });
-    });
-  };
 
   const handleOpenCacheDir = async () => {
     if (!cacheDir) return;
@@ -986,8 +898,6 @@ export function SettingsModal({
                     onOpenDictionary={() => onOpenDictionary?.()}
                     onCheckUpdates={() => void checkForUpdatesManual()}
                     onLanguageChange={handleLanguageChange}
-                    bundleDownload={bundleDownload}
-                    onDownloadBundle={handleDownloadBundle}
                   />
                 </>
               ) : (

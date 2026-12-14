@@ -559,7 +559,7 @@ describe('SettingsModal code block narration', () => {
     expect(updateConfig.mock.calls[0][0].gigaedge_voice).toBe('voice_1');
   });
 
-  it('offers the GigaEdge bundle download and follows its progress', async () => {
+  it('leaves bundle downloads to the models dialog', async () => {
     getConfig.mockResolvedValue(makeConfig({ engine: 'teratts' }));
     getAvailableEngines.mockResolvedValue({
       ...gigaedgeAvailable(),
@@ -571,69 +571,28 @@ describe('SettingsModal code block narration', () => {
     });
     await renderDialog();
 
-    const download = document.querySelector<HTMLButtonElement>(
-      '[data-bundle-download="gigaedge"]',
+    expect(document.querySelector('[data-bundle-download]')).toBeNull();
+    expect(document.querySelector('[data-bundle-progress]')).toBeNull();
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain('Бандл моделей GigaEdge не скачан');
+    expect(text).not.toContain('Скачать модели GigaEdge');
+    expect(text).toContain('Модели и голоса');
+    const openModels = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Открыть',
     );
-    expect(download, 'GigaEdge download action rendered').toBeTruthy();
-    expect(download!.textContent).toContain('220');
-    expect(document.body.textContent ?? '').toContain('Бандл моделей GigaEdge не скачан');
+    expect(openModels?.disabled, 'models entry point stays available').toBe(false);
 
+    const engineInput = document.querySelector<HTMLInputElement>('input[value="TeraTTSv2"]');
+    expect(engineInput, 'engine selector rendered').toBeTruthy();
     await act(async () => {
-      download!.click();
+      engineInput!.click();
       await Promise.resolve();
     });
-    expect(downloadGigaEdgeBundle).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[data-bundle-download="gigaedge"]')).toBeNull();
-    expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeTruthy();
-
-    // Progress is accepted only for this row; a foreign engine neither moves
-    // the bar nor produces the completion toast.
-    await act(async () => {
-      eventHandlers.bundleDownloadStarted!({ engine: 'teratts' });
-      eventHandlers.bundleDownloadProgress!({
-        engine: 'teratts',
-        file: 'models/decoder.onnx',
-        file_idx: 0,
-        total_files: 1,
-        downloaded_bytes: 1,
-        total_bytes: 2,
-      });
-      await Promise.resolve();
-    });
-    expect(document.querySelector('[data-bundle-progress="gigaedge"]')?.textContent).not.toContain('50');
-
-    await act(async () => {
-      eventHandlers.bundleDownloadStarted!({ engine: 'gigaedge' });
-      eventHandlers.bundleDownloadProgress!({
-        engine: 'gigaedge',
-        file: 'models/decoder.onnx',
-        file_idx: 0,
-        total_files: 1,
-        downloaded_bytes: 42,
-        total_bytes: 100,
-      });
-      await Promise.resolve();
-    });
-    expect(document.querySelector('[data-bundle-progress="gigaedge"]')?.textContent).toContain('42');
-
-    showNotification.mockClear();
-    await act(async () => {
-      eventHandlers.bundleDownloadFinished!({ engine: 'teratts', ok: true });
-      await Promise.resolve();
-    });
-    expect(showNotification).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeTruthy();
-
-    await act(async () => {
-      eventHandlers.bundleDownloadFinished!({ engine: 'gigaedge', ok: true });
-      await Promise.resolve();
-    });
-    expect(document.querySelector('[data-bundle-progress="gigaedge"]')).toBeNull();
-    expect(showNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Движок «GigaEdge» теперь доступен.' }),
+    const gigaOption = Array.from(document.querySelectorAll('[role=option]')).find(
+      (option) => option.textContent === 'GigaEdge',
     );
-    // The finished bundle re-probes the voice catalogue.
-    expect(getGigaEdgeVoices).toHaveBeenCalled();
+    expect(gigaOption?.getAttribute('data-combobox-disabled'), 'unavailable engine stays disabled').toBe('true');
+    expect(downloadGigaEdgeBundle).not.toHaveBeenCalled();
   });
 
   it('shows the stored tray setting when the save is rejected', async () => {
@@ -822,6 +781,9 @@ describe('SettingsModal accentuation row', () => {
     getAccentStatus.mockResolvedValue({ installed: false, variant: null, bytes: 0 });
     await renderDialog();
     await vi.waitFor(() => expect(mode()).toBe('словарь'));
+    expect(
+      document.querySelector('[data-settings-field="accent"]')?.textContent,
+    ).toBe('Акцентуация: словарь');
   });
 
   it('reports a failed probe instead of claiming the dictionary mode', async () => {

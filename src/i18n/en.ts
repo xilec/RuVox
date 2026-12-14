@@ -264,21 +264,6 @@ export const en: Record<MessageKey, string> = {
   'settings.coerced_alert': 'The saved engine is unavailable — the default engine was selected; download its model in Models and voices.',
   'settings.availability.probing_python': 'Checking for the Python stack…',
   'settings.availability.probing_bundle': 'Checking for the model bundle…',
-  'settings.engine.reason_silero': 'Silero: {0}',
-  'settings.engine.reason_silero_native': 'Silero (native): {0}',
-  'settings.engine.reason_teratts': 'TeraTTSv2: {0}',
-  'settings.engine.reason_gigaedge': 'GigaEdge: {0}',
-  'settings.bundle.downloading': 'Downloading models: {0} ({1}%)',
-  'settings.bundle.download_button': 'Download Silero models (~230 MB)',
-  'settings.bundle.download_teratts': 'Download TeraTTS models (~410 MB)',
-  'settings.bundle.download_gigaedge': 'Download GigaEdge models (~220 MB)',
-  'settings.bundle.finished.title': 'Model bundle downloaded',
-  'settings.bundle.finished.message':
-    'The "Silero (native)" engine is now available.',
-  'settings.bundle.finished.message_teratts':
-    'The "TeraTTSv2" engine is now available.',
-  'settings.bundle.finished.message_gigaedge':
-    'The "GigaEdge" engine is now available.',
   'settings.teratts_voice.label': 'TeraTTSv2 voice',
   'settings.teratts_voice.description':
     'Voices from the installed bundle; ru_m5 is the default.',
@@ -403,8 +388,6 @@ export const en: Record<MessageKey, string> = {
   'settings.accent.dictionary': 'dictionary',
   'settings.accent.unknown': 'could not check',
   'settings.accent.probing': 'checking…',
-  'settings.accent.description':
-    'For TeraTTSv2: the neural network places stress from the context, the dictionary knows one stress per word. The component is downloaded in "Models and voices".',
   'errors.accent.unknown_variant': 'Unknown accent component variant.',
   'errors.accent.path_unavailable': 'Could not resolve the accent component directory.',
   'settings.piper_voice.denis': 'Denis (male)',

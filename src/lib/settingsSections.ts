@@ -5,7 +5,7 @@
 
 import type { MessageKey } from '../i18n/ru';
 import { translate } from './i18n';
-import type { EngineKind, ImportAssetMode, ModelAssetId, ReadingWidth } from './tauri';
+import type { EngineKind, ImportAssetMode, ReadingWidth } from './tauri';
 
 /** Single source of truth for the form state shared by every section. */
 export interface SettingsFormValues {
@@ -268,53 +268,6 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     section: 'about',
     labelKeys: ['settings.logs_folder'],
     synonyms: ['logs', 'логи', 'log', 'журнал', 'folder', 'папка', 'open', 'открыть'],
-  },
-];
-
-/**
- * Engines whose model bundle the dialog can download in place. The copy that
- * varies per engine (reason prefix, download label, success message) lives in
- * this catalogue so the section body stays a pure renderer; the same assets are
- * the `ModelAssetId` bundle entries of the models inventory.
- */
-export type BundleEngineKind = ModelAssetId;
-
-export interface BundleEngineRow {
-  readonly engine: BundleEngineKind;
-  readonly reasonKey: MessageKey;
-  readonly downloadKey: MessageKey;
-  readonly readyMessageKey: MessageKey;
-}
-
-/** Live progress of an in-dialog model-bundle download. */
-export interface BundleDownloadState {
-  readonly engine: BundleEngineKind;
-  /** Bundle-relative file the backend is writing. */
-  readonly file: string;
-  /** Overall percent across the manifest's files. */
-  readonly percent: number;
-}
-
-/** Row order follows the engine selector, so the inline download actions read
- *  top to bottom like the engine list. */
-export const BUNDLE_ENGINE_ROWS: readonly BundleEngineRow[] = [
-  {
-    engine: 'silero_native',
-    reasonKey: 'settings.engine.reason_silero_native',
-    downloadKey: 'settings.bundle.download_button',
-    readyMessageKey: 'settings.bundle.finished.message',
-  },
-  {
-    engine: 'teratts',
-    reasonKey: 'settings.engine.reason_teratts',
-    downloadKey: 'settings.bundle.download_teratts',
-    readyMessageKey: 'settings.bundle.finished.message_teratts',
-  },
-  {
-    engine: 'gigaedge',
-    reasonKey: 'settings.engine.reason_gigaedge',
-    downloadKey: 'settings.bundle.download_gigaedge',
-    readyMessageKey: 'settings.bundle.finished.message_gigaedge',
   },
 ];
 

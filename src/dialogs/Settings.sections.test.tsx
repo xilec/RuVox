@@ -650,6 +650,8 @@ describe('SettingsModal sections', () => {
 
     expect(document.body.textContent ?? '').toContain('Сохранённый движок недоступен');
     expect(dirtyDot('engine')).toBeNull();
+    expect(document.body.textContent ?? '').not.toContain('Silero: ');
+
     expect(footerText()).toContain('Изменено: 0');
   });
 
