@@ -49,7 +49,10 @@ export class Cdp {
       awaitPromise: true,
     });
     if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.text);
+      const exception = result.exceptionDetails.exception;
+      const detail = exception?.description ?? exception?.value
+        ?? result.exceptionDetails.text;
+      throw new Error(detail);
     }
     return result.result.value;
   }

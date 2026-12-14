@@ -6,6 +6,7 @@ This directory holds the foundation for browser-driven E2E tests of RuVox (issue
 - `runner/cdp.mjs` — minimal Chrome DevTools Protocol client (Node 24 global `WebSocket`, no npm dependency).
 - `runner/harness.mjs` — opens a page, injects the bridge shim, captures step screenshots, DOM layout metrics and `manifest.json`.
 - `runner/smoke.mjs` — minimal scenario that proves `get_config` crosses the bridge into the real backend.
+- `runner/settings-engine.mjs` — S3 scenario: Settings → «Движок и голос» with unavailable engines; checks disabled options, absence of inline downloads, the models entry point, the one-line accent status and layout overlaps.
 
 ## Environment
 
