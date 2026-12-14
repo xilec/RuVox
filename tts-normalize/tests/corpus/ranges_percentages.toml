@@ -301,3 +301,77 @@ status = "locked"
 input = "5–10 годы"
 expected = "5-10 годы"
 note = "the 'годы' year-range word cannot claim bounds that are not years; the span stays unclaimed (robustness case)"
+
+# ── approximations over ranges and letter runs ───────────────────────
+
+[[case]]
+id = "ranges_percentages/approx-letter-run-b"
+subcategory = "approx"
+status = "locked"
+input = "из которых активны ~3B"
+expected = "из которых активны около трёх би"
+note = "the approximation prefix claims a number glued to a Latin letter run; the letter keeps its own name"
+
+[[case]]
+id = "ranges_percentages/approx-letter-run-scale"
+subcategory = "approx"
+status = "locked"
+input = "~30k токенов"
+expected = "около тридцати кей токенов"
+note = "k is a letter name, not a scale word; only the prefix case changes"
+
+[[case]]
+id = "ranges_percentages/approx-almost-letter-run"
+subcategory = "approx"
+status = "locked"
+input = "≈3B"
+expected = "примерно три би"
+note = "≈ takes no genitive, so the number stays nominative"
+
+[[case]]
+id = "ranges_percentages/approx-range-scale-word"
+subcategory = "approx"
+status = "locked"
+input = "~10–14 тыс. токенов"
+expected = "примерно от десяти до четырнадцати тысяч токенов"
+note = "a range under a prefix reads «примерно от … до …», and the shared scale word is spoken"
+
+[[case]]
+id = "ranges_percentages/approx-range-letter-run"
+subcategory = "approx"
+status = "locked"
+input = "~30–35k токенов"
+expected = "примерно от тридцати до тридцати пяти кей токенов"
+note = "both bounds are read: the left one used to stay as raw digits"
+
+[[case]]
+id = "ranges_percentages/approx-range-pair"
+subcategory = "approx"
+status = "locked"
+input = "~2-3 раза"
+expected = "примерно два-три раза"
+note = "the adjacent-count pair keeps its hyphen and takes the prefix word"
+
+[[case]]
+id = "ranges_percentages/scale-word-after-range"
+subcategory = "range"
+status = "locked"
+input = "10–14 тыс."
+expected = "от десяти до четырнадцати тысяч"
+note = "a shared scale word is spoken on the right bound instead of being dropped"
+
+[[case]]
+id = "ranges_percentages/letter-run-without-prefix"
+subcategory = "approx"
+status = "locked"
+input = "46k"
+expected = "сорок шесть кей"
+note = "regression guard: a bare digit+letter token stays with the abbreviation layer"
+
+[[case]]
+id = "ranges_percentages/model-name-range-shape"
+subcategory = "approx"
+status = "locked"
+input = "Qwen4-35B-A3B"
+expected = "квен четыре-тридцать пять би-эй три би"
+note = "regression guard: a model name that looks like a letter-suffixed range keeps its hyphenated reading"

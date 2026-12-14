@@ -318,6 +318,10 @@ pub(crate) struct Number {
     pub currency_prefix: Option<Currency>,
     pub int: String,
     pub grouped: bool,
+    /// A Latin letter run glued to the digits ("3B", "30k"). Only an
+    /// approximation prefix claims one; every other digit+letter token stays
+    /// with the abbreviation layer.
+    pub letters: Option<String>,
     pub dot_groups: Vec<String>,
     pub comma_frac: Option<String>,
     pub time: Option<Time>,
@@ -339,6 +343,7 @@ impl Number {
     /// Whether the number is a bare integer with no other shape.
     pub(crate) fn is_plain_integer(&self) -> bool {
         self.dot_groups.is_empty()
+            && self.letters.is_none()
             && self.comma_frac.is_none()
             && self.time.is_none()
             && self.slash_groups.is_empty()
@@ -436,7 +441,7 @@ pub(crate) fn scan(text: &str, expand_units: bool) -> Vec<Span> {
         let ch = text[pos..].chars().next().expect("a char at a boundary");
         let candidate = if ch.is_ascii_digit() {
             if digit_start_allowed(text, pos) {
-                parse_at_digit(text, pos, None, expand_units)
+                parse_at_digit(text, pos, None, expand_units, Letters::Denied)
             } else {
                 None
             }
@@ -527,15 +532,24 @@ fn parse_approx(text: &str, pos: usize, approx: Approx, expand_units: bool) -> O
     if !text[cursor..].starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let span = parse_at_digit(text, cursor, None, expand_units)?;
-    let Body::Number(mut number) = span.body else {
-        return None;
+    let span = parse_at_digit(text, cursor, None, expand_units, Letters::Allowed)?;
+    let body = match span.body {
+        Body::Number(mut number) => {
+            number.approx = Some(approx);
+            Body::Number(number)
+        }
+        // The prefix of a range lives in its left bound: `read_range` renders
+        // it once, and the bound's own reading ignores it.
+        Body::Range { mut left, right } => {
+            left.approx = Some(approx);
+            Body::Range { left, right }
+        }
+        _ => return None,
     };
-    number.approx = Some(approx);
     Some(Span {
         start: pos,
         end: span.end,
-        body: Body::Number(number),
+        body,
         trailing: span.trailing,
     })
 }
@@ -550,7 +564,7 @@ fn parse_currency_prefix(text: &str, pos: usize, expand_units: bool) -> Option<S
     if !text[cursor..].starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let mut span = parse_at_digit(text, cursor, None, expand_units)?;
+    let mut span = parse_at_digit(text, cursor, None, expand_units, Letters::Denied)?;
     let Body::Number(ref mut number) = span.body else {
         return None;
     };
@@ -579,7 +593,7 @@ fn parse_signed_or_phone(text: &str, pos: usize, expand_units: bool) -> Option<S
     if !text[cursor..].starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let mut span = parse_at_digit(text, cursor, Some(sign), expand_units)?;
+    let mut span = parse_at_digit(text, cursor, Some(sign), expand_units, Letters::Denied)?;
     span.start = pos;
     Some(span)
 }
@@ -751,7 +765,7 @@ fn parse_reference(text: &str, pos: usize, expand_units: bool) -> Option<Span> {
     if !text[after_colon..].starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let span = parse_at_digit(text, after_colon, None, expand_units)?;
+    let span = parse_at_digit(text, after_colon, None, expand_units, Letters::Denied)?;
     let Body::Number(number) = span.body else {
         return None;
     };
@@ -836,10 +850,49 @@ fn parse_phone(text: &str, pos: usize, labeled: bool) -> Option<Span> {
     })
 }
 
+/// Whether a number may own a Latin letter run glued to its digits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Letters {
+    /// A digit glued to a letter is an alphanumeric token ("3d", "46k") that
+    /// the abbreviation phase reads as a whole.
+    Denied,
+    /// The approximation prefix claims the token, so the numeric layer reads
+    /// the number and names the letters ("~3B").
+    Allowed,
+}
+
+/// The ASCII Latin letter run starting at `pos`, with the end of the run.
+fn letter_run(text: &str, pos: usize) -> Option<(String, usize)> {
+    let run: String = text[pos..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if run.is_empty() {
+        return None;
+    }
+    let end = pos + run.len();
+    // A digit or an underscore after the run keeps the token whole: "3B5" is
+    // an alphanumeric token, not a number with a letter suffix.
+    if text[end..]
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    Some((run, end))
+}
+
 // ── Digit candidates ──────────────────────────────────────────────────────────
 
 /// Parse everything that can start with a digit at `pos`.
-fn parse_at_digit(text: &str, pos: usize, sign: Option<Sign>, expand_units: bool) -> Option<Span> {
+fn parse_at_digit(
+    text: &str,
+    pos: usize,
+    sign: Option<Sign>,
+    expand_units: bool,
+    letters: Letters,
+) -> Option<Span> {
     if let Some(span) = parse_date(text, pos) {
         return Some(span);
     }
@@ -849,16 +902,30 @@ fn parse_at_digit(text: &str, pos: usize, sign: Option<Sign>, expand_units: bool
     if let Some(span) = parse_month_date(text, pos) {
         return Some(span);
     }
-    parse_plain(text, pos, sign, expand_units)
+    parse_plain(text, pos, sign, expand_units, letters)
 }
 
-fn parse_plain(text: &str, pos: usize, sign: Option<Sign>, expand_units: bool) -> Option<Span> {
+fn parse_plain(
+    text: &str,
+    pos: usize,
+    sign: Option<Sign>,
+    expand_units: bool,
+    letters: Letters,
+) -> Option<Span> {
     let mut parser = NumParser::new(text, pos);
     let int = parser.digits()?;
-    let (number, number_end) = parse_number_tail(parser, int, sign)?;
+    let (mut number, number_end) = parse_number_tail(parser, int, sign)?;
 
-    if let Some((right, right_end)) = parse_range_rhs(text, number_end) {
-        let (trailing, end) = parse_range_trailing(text, right_end, &right, expand_units)?;
+    if let Some((mut right, right_end)) = parse_range_rhs(text, number_end) {
+        let (trailing, mut end) = parse_range_trailing(text, right_end, &right, expand_units)?;
+        // Under a prefix the right bound may carry a shared letter run
+        // ("~30–35k"); a bare range leaves it to the abbreviation phase.
+        if trailing.is_none() && letters == Letters::Allowed {
+            if let Some((run, run_end)) = letter_run(text, end) {
+                right.letters = Some(run);
+                end = run_end;
+            }
+        }
         if trailing.is_none() && text[end..].chars().next().is_some_and(char::is_alphabetic) {
             return None;
         }
@@ -882,6 +949,15 @@ fn parse_plain(text: &str, pos: usize, sign: Option<Sign>, expand_units: bool) -
             end = year_end;
         }
     }
+    // The approximation prefix is the one caller that reads a digit+letter
+    // token itself, so it opens the letter run here.
+    if trailing.is_none() && letters == Letters::Allowed {
+        if let Some((run, run_end)) = letter_run(text, end) {
+            number.letters = Some(run);
+            end = run_end;
+        }
+    }
+
     // A digit glued to a letter is an alphanumeric token ("3d", "42x") that the
     // mixed-token phase reads as a whole; a known unit ("100MB") already
     // claimed the letters above. A Greek letter is not an identifier part: in a
@@ -1714,5 +1790,33 @@ mod tests {
         );
         assert_eq!(token_at("2024\r\n\r\nгод", 4), None);
         assert_eq!(token_at("2024\u{2028}\u{2028}год", 4), None);
+    }
+
+    #[test]
+    fn approximation_prefix_claims_ranges_and_letter_runs() {
+        // A prefix owns the whole construct: a range stores the prefix in its
+        // left bound, and a digit+letter token keeps the run on the number.
+        let range = scan("~30–35k токенов", true);
+        assert_eq!(range.len(), 1);
+        let Body::Range { left, right } = &range[0].body else {
+            panic!("expected a range, got {:?}", range[0].body);
+        };
+        assert_eq!(left.approx, Some(Approx::Tilde));
+        assert_eq!(right.letters.as_deref(), Some("k"));
+
+        let token = scan("~3B", true);
+        assert_eq!(token.len(), 1);
+        let Body::Number(number) = &token[0].body else {
+            panic!("expected a number, got {:?}", token[0].body);
+        };
+        assert_eq!(number.approx, Some(Approx::Tilde));
+        assert_eq!(number.letters.as_deref(), Some("B"));
+
+        // Without a prefix the token belongs to the abbreviation layer, and a
+        // model name must not turn into a range.
+        assert!(scan("46k", true).is_empty());
+        assert!(scan("Qwen4-35B-A3B", true).is_empty());
+        // A digit glued to the run keeps the token whole.
+        assert!(scan("~3B5", true).is_empty());
     }
 }
