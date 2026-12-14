@@ -948,10 +948,17 @@ instead of a letter name: the count takes the correctly declined
 approximation prefix and for a range whose right bound carries it ("~30k" →
 "около тридцати тысяч", "30–35k токенов" → "от тридцати до тридцати пяти
 тысяч токенов"). An upper-case "K" keeps the letter name, because it names a
-resolution standard ("4K" → "четыре кей"), and any other Latin letter run
-glued to a number without an approximation prefix SHALL stay with the
-abbreviation layer ("Qwen4-35B-A3B" → "квен четыре-тридцать пять би-эй три
-би").
+resolution standard ("4K" → "четыре кей"). A range of plain integer bounds
+SHALL share one Latin letter run and read both bounds plus the letters' names
+once ("30–35B токенов" → "от тридцати до тридцати пяти би токенов"), and
+any other Latin letter run glued to a single number without an approximation
+prefix SHALL stay with the abbreviation layer ("Qwen4-35B-A3B" → "квен
+четыре-тридцать пять би-эй три би"). A compound token whose run a dash
+continues ("4-35B-A3B") SHALL stay with the abbreviation layer as well. A
+construct that carries a Latin letter run SHALL read in the Russian register on
+every route: the letters' names come from the shared Russian table and have no
+English wording, so an English-context range with a run still reads «от
+тридцати до тридцати пяти би».
 
 A range or percentage construct whose context is English (the Numbers rule) SHALL
 be read in English on the narrated route: a range reads "<left> to <right>"
@@ -1097,6 +1104,20 @@ covered by one prose-Latin span.
 - GIVEN the input "30–35k токенов"
 - WHEN the pipeline processes it with the reference profile
 - THEN the range reads "от тридцати до тридцати пяти тысяч токенов"
+
+#### Scenario: A range shares a letter run without a prefix
+
+- GIVEN the input "30–35B токенов"
+- WHEN the pipeline processes it with the reference profile
+- THEN the range reads "от тридцати до тридцати пяти би токенов", with both
+  bounds read and the letters' names spoken once
+
+#### Scenario: A shared letter run reads in the Russian register
+
+- GIVEN the input "models 30–35B tokens"
+- WHEN the pipeline processes it with the reference profile
+- THEN the range reads "от тридцати до тридцати пяти би" inside the
+  transliterated sentence, not an English equivalent
 
 #### Scenario: English-context range is spelled on the native route
 
