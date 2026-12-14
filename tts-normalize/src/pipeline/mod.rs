@@ -79,10 +79,13 @@ fn re_path() -> &'static Regex {
     // Lookbehind is not supported; the closure filters out false positives. A
     // drive-prefixed Windows path (`C:\\users\\app.yml`) is a path on the same
     // footing as a rooted POSIX one, so the prose reads it instead of leaving
-    // backslashes and Latin fragments to the engine.
+    // backslashes and Latin fragments to the engine. A tilde starts a path only
+    // as `~/` (a home directory): `~1/2` is an approximated fraction, not a path,
+    // and claiming it here would cut the numeric span before the fraction reader
+    // sees it.
     RE.get_or_init(|| {
         Regex::new(
-            r#"([A-Za-z]:\\[^\s<>"']+|[~/][a-zA-Z0-9_./ \-]+\.[a-zA-Z0-9]+|[~/][a-zA-Z0-9_./\-]+)"#,
+            r#"([A-Za-z]:\\[^\s<>"']+|(?:~[/\\]|/)[a-zA-Z0-9_./ \-]+\.[a-zA-Z0-9]+|(?:~[/\\]|/)[a-zA-Z0-9_./\-]+)"#,
         )
         .expect("valid regex")
     })
@@ -103,11 +106,13 @@ fn is_filesystem_path(token: &str) -> bool {
         && token.as_bytes()[0].is_ascii_alphabetic()
         && token.as_bytes()[1] == b':'
         && token.as_bytes()[2] == b'\\';
+    // A tilde opens a path only as a home directory (`~/` or `~\`), the same
+    // rule the prose phase applies: a digit after the tilde is an approximation
+    // sign, and `~user/file` stays with the code reader.
+    let home = token.starts_with("~/") || token.starts_with("~\\");
     drive_prefixed
-        || ((token.starts_with('/')
-            || token.starts_with('~')
-            || token.starts_with("./")
-            || token.starts_with("../"))
+        || home
+        || ((token.starts_with('/') || token.starts_with("./") || token.starts_with("../"))
             && token.contains('/'))
 }
 
