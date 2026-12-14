@@ -511,3 +511,11 @@ status = "locked"
 input = "±12:30"
 expected = "плюс-минус двенадцать часов тридцать минут"
 note = "the spread symbol keeps its own wording over a time"
+
+[[case]]
+id = "ranges_percentages/approx-glued-fraction"
+subcategory = "approximation"
+status = "locked"
+input = "~1/2"
+expected = "около одной второй"
+note = "a glued tilde starts a path only as ~/, so the fraction span keeps its reading under the prefix"

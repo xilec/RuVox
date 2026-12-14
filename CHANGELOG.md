@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 
 ### Fixed
+- **A tilde starts a file path only as a home directory.** `~1/2` reads «около
+  одной второй» instead of «~ один слэш два», while `~/.config/settings.json`
+  keeps reading as a home path.
 - **A range with a shared letter suffix reads both bounds.** `30–35B токенов`
   reads «от тридцати до тридцати пяти би токенов» instead of leaving the left
   bound as raw digits, while a compound token such as `4-35B-A3B` keeps its

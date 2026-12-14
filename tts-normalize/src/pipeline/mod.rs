@@ -79,10 +79,13 @@ fn re_path() -> &'static Regex {
     // Lookbehind is not supported; the closure filters out false positives. A
     // drive-prefixed Windows path (`C:\\users\\app.yml`) is a path on the same
     // footing as a rooted POSIX one, so the prose reads it instead of leaving
-    // backslashes and Latin fragments to the engine.
+    // backslashes and Latin fragments to the engine. A tilde starts a path only
+    // as `~/` (a home directory): `~1/2` is an approximated fraction, not a path,
+    // and claiming it here would cut the numeric span before the fraction reader
+    // sees it.
     RE.get_or_init(|| {
         Regex::new(
-            r#"([A-Za-z]:\\[^\s<>"']+|[~/][a-zA-Z0-9_./ \-]+\.[a-zA-Z0-9]+|[~/][a-zA-Z0-9_./\-]+)"#,
+            r#"([A-Za-z]:\\[^\s<>"']+|(?:~[/\\]|/)[a-zA-Z0-9_./ \-]+\.[a-zA-Z0-9]+|(?:~[/\\]|/)[a-zA-Z0-9_./\-]+)"#,
         )
         .expect("valid regex")
     })
