@@ -960,6 +960,11 @@ every route: the letters' names come from the shared Russian table and have no
 English wording, so an English-context range with a run still reads «от
 тридцати до тридцати пяти би».
 
+The genitive a prefix forces SHALL need a numeral head: a construct that cannot
+be declined keeps its own case and reads «примерно» before it ("~12:30" →
+"примерно двенадцать часов тридцать минут", "~10.05.2026" → "примерно десятое
+мая две тысячи двадцать шестого года", "~0.5" → "примерно ноль точка пять").
+
 A range or percentage construct whose context is English (the Numbers rule) SHALL
 be read in English on the narrated route: a range reads "<left> to <right>"
 ("10-20" → "ten to twenty"), a range whose bounds are calendar years reads both
@@ -1065,6 +1070,20 @@ covered by one prose-Latin span.
 - GIVEN the input "Qwen4-35B-A3B"
 - WHEN the pipeline processes it with the reference profile
 - THEN it reads as "квен четыре-тридцать пять би-эй три би"
+
+#### Scenario: An approximated date reads before its nominative
+
+- GIVEN the input "~10.05.2026"
+- WHEN the pipeline processes it with the reference profile
+- THEN it reads as "примерно десятое мая две тысячи двадцать шестого года",
+  with the date in its own case and no "~" left in the output
+
+#### Scenario: An approximated time keeps its own case
+
+- GIVEN the inputs "~12:30", "~0.5" and "~5-й"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "примерно двенадцать часов тридцать минут", "примерно ноль
+  точка пять" and "примерно пятый", not as a genitive the construct cannot form
 
 #### Scenario: Range shares a scale word
 

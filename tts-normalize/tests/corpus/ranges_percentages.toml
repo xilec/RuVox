@@ -455,3 +455,59 @@ status = "locked"
 input = "models 30–35B tokens"
 expected = "моделс от тридцати до тридцати пяти би токенс"
 note = "a shared letter run has no English wording, so its bounds read in the Russian register on both routes"
+
+[[case]]
+id = "ranges_percentages/approx-date"
+subcategory = "approximation"
+status = "locked"
+input = "~10.05.2026"
+expected = "примерно десятое мая две тысячи двадцать шестого года"
+note = "a date cannot take the genitive the prefix forces on a number, so it reads «примерно» before the nominative"
+
+[[case]]
+id = "ranges_percentages/approx-time"
+subcategory = "approximation"
+status = "locked"
+input = "~12:30"
+expected = "примерно двенадцать часов тридцать минут"
+note = "a time keeps its own case under a prefix"
+
+[[case]]
+id = "ranges_percentages/approx-dotted-number"
+subcategory = "approximation"
+status = "locked"
+input = "~10.05"
+expected = "примерно десять точка ноль пять"
+note = "dotted groups are read one by one and are not declined, so the prefix reads «примерно»"
+
+[[case]]
+id = "ranges_percentages/approx-plain-number-keeps-genitive"
+subcategory = "approximation"
+status = "locked"
+input = "~30"
+expected = "около тридцати"
+note = "regression guard: a declinable numeral keeps the genitive the prefix forces"
+
+[[case]]
+id = "ranges_percentages/approx-ordinal-keeps-its-case"
+subcategory = "approximation"
+status = "locked"
+input = "~5-й"
+expected = "примерно пятый"
+note = "an ordinal names its own case, so the prefix does not force the genitive on it"
+
+[[case]]
+id = "ranges_percentages/approx-month-word-date"
+subcategory = "approximation"
+status = "locked"
+input = "~10 мая"
+expected = "примерно десятое мая"
+note = "a date written with a month word takes the prefix like a numeric date"
+
+[[case]]
+id = "ranges_percentages/approx-plus-minus-time"
+subcategory = "approximation"
+status = "locked"
+input = "±12:30"
+expected = "плюс-минус двенадцать часов тридцать минут"
+note = "the spread symbol keeps its own wording over a time"
