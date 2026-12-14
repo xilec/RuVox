@@ -876,6 +876,14 @@ fn scale_run(text: &str, pos: usize) -> Option<Scale> {
     Some(Scale::Thousand)
 }
 
+/// Whether the rest of a token starts with a dash of any width. A letter run
+/// followed by one is a compound name ("4-35B-A3B"), not a range suffix.
+fn starts_with_dash(rest: &str) -> bool {
+    rest.chars()
+        .next()
+        .is_some_and(|c| matches!(c, '-' | '–' | '—'))
+}
+
 /// The ASCII Latin letter run starting at `pos`, with the end of the run.
 fn letter_run(text: &str, pos: usize) -> Option<(String, usize)> {
     let run: String = text[pos..]
@@ -953,7 +961,7 @@ fn parse_plain(
             if let Some((run, run_end)) = letter_run(text, end) {
                 // Only the prefix case may take a run that a dash continues:
                 // the token is a compound name, not a range with a suffix.
-                if letters == Letters::Allowed || !text[run_end..].starts_with('-') {
+                if letters == Letters::Allowed || !starts_with_dash(&text[run_end..]) {
                     right.letters = Some(run);
                     end = run_end;
                 }

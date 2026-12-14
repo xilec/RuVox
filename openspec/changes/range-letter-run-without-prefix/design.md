@@ -40,6 +40,16 @@ prefix-less claim therefore requires the run to end the token; the prefix case
 keeps the looser rule, because a prefix in front of a compound name is not a
 shape prose produces.
 
+### D3. The run reads in the Russian register on every route
+
+The letters' names come from the shared Russian table, so a range with a run
+has no English wording. `english/constructs.rs` already declines a span whose
+bounds carry letters, which keeps the construct on the Russian reading — the
+same decision as `~3B` in the approximation change. An English reading with
+Russian letter names would mix the languages inside one phrase, which is worse
+than a correct Russian range inside a transliterated sentence.
+
+
 ## Risks / Trade-offs
 
 - [A range whose run is not really a shared suffix] → the claim needs plain

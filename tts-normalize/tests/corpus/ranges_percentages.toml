@@ -447,3 +447,11 @@ status = "locked"
 input = "30–35B токенов"
 expected = "от тридцати до тридцати пяти би токенов"
 note = "both bounds are read: a shared letter run no longer leaves the left bound as digits"
+
+[[case]]
+id = "ranges_percentages/range-letter-run-english-context"
+subcategory = "range"
+status = "locked"
+input = "models 30–35B tokens"
+expected = "моделс от тридцати до тридцати пяти би токенс"
+note = "a shared letter run has no English wording, so its bounds read in the Russian register on both routes"
