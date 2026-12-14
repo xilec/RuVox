@@ -6,6 +6,8 @@ This directory holds the foundation for browser-driven E2E tests of RuVox (issue
 - `runner/cdp.mjs` — minimal Chrome DevTools Protocol client (Node 24 global `WebSocket`, no npm dependency).
 - `runner/harness.mjs` — opens a page, injects the bridge shim, waits for modal transitions before capturing step screenshots, and records DOM layout metrics plus `manifest.json` (commit, browser version, OS, steps).
 - `runner/smoke.mjs` — minimal scenario that proves `get_config` crosses the bridge into the real backend.
+- `runner/first-run.mjs` — starts its own channel, Vite, Xvfb, Chrome and app; verifies the first-run bundle prompt, real download progress and the installed files.
+- `runner/gallery.mjs` — builds a browsable HTML gallery from scenario manifests and screenshots.
 - `runner/preview-scroll.mjs` — scenario for the normalization preview: opens a long text, enables synchronized scrolling, sends wheel events through CDP (including two in one frame), checks the other pane by relative position, and exercises a late echo; records before/after screenshots and `manifest.json`.
 - `runner/models-dialog.mjs` — opens «Модели и голоса» from Settings, checks the rows against the local channel, installs the TeraTTS fixture bundle and verifies the files and UI refresh.
 - `runner/models-dialog.test.mjs` — `node --test` checks for the fixture-derived expectations.
@@ -51,7 +53,7 @@ E2E_ARTIFACTS=artifacts/e2e/local \
 node e2e/runner/models-dialog.mjs
 ```
 
-The bridge does not forward `bundle_download_*` events yet, so the scenario never synthesizes a success event: it waits for the real `get_model_status` backend state, verifies the downloaded files, and refreshes the dialog with the real "check for updates" action plus a page reload.
+The shim polls the bridge `POST /events` endpoint and dispatches real `bundle_download_started/progress/finished` callbacks, so progress and the completion notification come from the backend. Success is still asserted from `get_model_status` and the files on disk; the dialog is refreshed by a real reload.
 
 ## Smoke scenario
 
@@ -64,7 +66,7 @@ E2E_BRIDGE_URL=http://127.0.0.1:17892 \
 node e2e/runner/smoke.mjs
 ```
 
-The shim registers Tauri event listeners locally so the UI can mount; backend-emitted events are not forwarded by the bridge yet.
+The shim keeps `plugin:event|listen` local so the UI can mount, and polls `POST /events` to deliver backend `bundle_download_*` events through those listeners.
 
 ## Unit checks
 
