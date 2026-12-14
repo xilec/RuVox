@@ -3,9 +3,8 @@
 // Chrome renders the real frontend and drives it through CDP; every command
 // behind the dialog goes over the test bridge into the real Tauri backend.
 // The model channel is a local fixture, so the install finishes in seconds.
-// The bridge does not forward backend events yet: after the install the UI is
-// refreshed through the dialog's real "check for updates" action and a page
-// reload, never by a synthesized download event.
+// Progress and the post-install refresh come from the real bundle_download_*
+// events replayed by the harness shim; no synthesized event or manual refresh.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
@@ -32,12 +31,12 @@ const MODEL_LABELS = {
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function waitFor(cdp, expression, label, timeout = 20_000) {
+async function waitFor(cdp, expression, label, timeout = 20_000, interval = 200) {
   const deadline = Date.now() + timeout;
   for (;;) {
     if (await cdp.evaluate(expression)) return;
     if (Date.now() >= deadline) throw new Error(`timed out waiting for ${label}`);
-    await sleep(200);
+    await sleep(interval);
   }
 }
 
@@ -286,6 +285,19 @@ async function run() {
         dialogTitle: MODELS_TITLE,
         rowText: MODEL_LABELS.teratts,
       });
+
+      // The progress bar is driven by the backend's real progress event.
+      const progress = await waitFor(cdp, `(() => {
+        const dialog = ${dialogExpression(MODELS_TITLE)};
+        const row = [...(dialog?.querySelectorAll('tbody tr') ?? [])].find((tr) =>
+          (tr.innerText || '').includes(${JSON.stringify(MODEL_LABELS.teratts)}));
+        const bar = row?.querySelector('[role=progressbar]');
+        const percent = Number(bar?.getAttribute('aria-valuenow'));
+        return bar && percent > 0
+          && (row.innerText || '').includes('Скачивание: ${fixture.file.path}')
+          ? { percent } : null;
+      })()`, 'real download progress', 20_000, 25);
+
       await waitFor(
         cdp,
         `window.__TAURI_INTERNALS__.invoke('get_model_status', { force: true }).then((s) => s.assets.some((a) => a.id === 'teratts' && a.installed))`,
@@ -316,16 +328,13 @@ async function run() {
         installed_version: teratts.installed_version,
         installed_bytes: teratts.installed_bytes,
         files: ['manifest.json', fixture.file.path, 'install.json'],
+        progress,
       };
     });
 
     await step(state, 'ui-refresh-after-install', async (cdp) => {
-      // The bridge does not forward bundle_download_finished yet, so the
-      // dialog's real "check for updates" action is the refresh trigger.
-      await clickButton(cdp, 'Проверить обновления', { dialogTitle: MODELS_TITLE });
-      // The fixture serves only the TeraTTS channel, so the check reports a
-      // partial channel failure while still replacing the status in the DOM.
-      await waitFor(cdp, `(() => { const d = ${dialogExpression(MODELS_TITLE)}; return d && d.innerText.includes('Не удалось проверить обновления'); })()`, 'refresh message');
+      // The real bundle_download_finished event refreshes the inventory.
+      await waitFor(cdp, `(() => { const d = ${dialogExpression(MODELS_TITLE)}; return d && d.innerText.includes('Обновление: актуально'); })()`, 'event-driven refresh');
       const text = await dialogText(cdp, MODELS_TITLE);
       assert.ok(text.includes(`Версия: ${fixture.channel.bundle_version}`));
       assert.ok(text.includes(`Модель: ${fixture.manifest.model_id}`));
@@ -333,7 +342,7 @@ async function run() {
       assert.ok(text.includes('Обновление: актуально'));
       const metrics = await dialogMetrics(cdp, MODELS_TITLE);
       assert.deepEqual(metrics.overlaps, []);
-      return { check_message: 'Не удалось проверить обновления', overlaps: metrics.overlaps.length };
+      return { refresh: 'bundle_download_finished', overlaps: metrics.overlaps.length };
     });
 
     await step(state, 'reload-and-open-from-settings', async (cdp) => {

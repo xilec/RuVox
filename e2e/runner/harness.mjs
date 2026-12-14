@@ -18,28 +18,125 @@ const requiredUrl = (name) => {
 
 /**
  * Injected before the app loads: replaces Tauri's IPC with the test bridge.
- * Event-plugin commands stay local — the bridge proxies app commands only.
+ * Event-plugin commands stay local, but the bundle download events are
+ * polled from the bridge and replayed into those local listeners.
  */
 export function bridgeShimSource(
   bridgeUrl = requiredUrl('E2E_BRIDGE_URL'),
 ) {
+  // A fixture bundle finishes in milliseconds; one event per tick keeps its
+  // progress bar on screen long enough for the scenario to observe it.
+  const eventsIntervalMs = 40;
+  const dispatchIntervalMs = 120;
   return `
 window.__TAURI_INTERNALS__ = (() => {
   const callbacks = new Map();
+  // Event name -> callback ids. The bridge only proxies app commands.
+  const listeners = new Map();
   let nextCallback = 1;
   const transformCallback = (cb) => {
     const id = '__e2ecb' + nextCallback++;
     callbacks.set(id, cb);
     return id;
   };
-  const unregisterCallback = (id) => { callbacks.delete(id); };
+  const unregisterCallback = (id) => {
+    callbacks.delete(id);
+    for (const ids of listeners.values()) ids.delete(id);
+  };
   const runCallback = (id, payload) => {
     const cb = callbacks.get(id);
     if (cb) cb(payload);
   };
+  const register = (event, id) => {
+    if (!listeners.has(event)) listeners.set(event, new Set());
+    listeners.get(event).add(id);
+  };
+
+  const eventsUrl = ${JSON.stringify(bridgeUrl)} + '/events';
+  const cursorKey = 'e2e-bridge-events-cursor:' + eventsUrl;
+  // The backend queue outlives a page reload. Keep the read position in the
+  // tab so a fresh document does not replay the whole queue into new
+  // listeners (which would fire duplicate install notifications).
+  const readCursor = () => {
+    try {
+      const saved = sessionStorage.getItem(cursorKey);
+      const value = Number(saved);
+      return saved !== null && Number.isInteger(value) && value >= 0 ? value : 0;
+    } catch { return 0; }
+  };
+  const writeCursor = (value) => {
+    try { sessionStorage.setItem(cursorKey, String(value)); } catch {}
+  };
+  let cursor = readCursor();
+  let pending = [];
+  let stopped = false;
+  let timer = null;
+  let inFlight = false;
+
+  const schedule = (delay) => {
+    if (stopped || timer !== null) return;
+    timer = setTimeout(tick, delay);
+  };
+  const dispatch = (event) => {
+    const ids = listeners.get(event.name);
+    if (!ids) return;
+    for (const id of ids) {
+      runCallback(id, { event: event.name, payload: event.payload });
+    }
+  };
+  const stop = () => {
+    stopped = true;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    pending = [];
+  };
+  const poll = async () => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const response = await fetch(eventsUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cursor }),
+      });
+      if (response.ok) {
+        const page = await response.json();
+        const next = Number(page.next_cursor);
+        // Only move forward: a stale reply must never replay delivered events.
+        if (Number.isInteger(next) && next >= cursor) {
+          cursor = next;
+          writeCursor(cursor);
+          pending.push(...(Array.isArray(page.events) ? page.events : []));
+        }
+      }
+    } catch {
+      // Bridge not ready or page closing: keep the cursor and retry.
+    } finally {
+      inFlight = false;
+    }
+  };
+  async function tick() {
+    timer = null;
+    if (stopped) return;
+    if (pending.length > 0) {
+      dispatch(pending.shift());
+      schedule(${dispatchIntervalMs});
+      return;
+    }
+    await poll();
+    schedule(pending.length > 0 ? ${dispatchIntervalMs} : ${eventsIntervalMs});
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', stop);
+  }
+  schedule(0);
+
   return {
     invoke: async (cmd, args = {}) => {
-      if (cmd === 'plugin:event|listen') return args.handler;
+      if (cmd === 'plugin:event|listen') {
+        register(args.event, args.handler);
+        return args.handler;
+      }
       if (cmd === 'plugin:event|unlisten') {
         unregisterCallback(args.eventId);
         return null;
@@ -57,6 +154,7 @@ window.__TAURI_INTERNALS__ = (() => {
     unregisterCallback,
     runCallback,
     callbacks,
+    listeners,
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
   };
 })();
