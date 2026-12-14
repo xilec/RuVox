@@ -388,8 +388,6 @@ export const en: Record<MessageKey, string> = {
   'settings.accent.dictionary': 'dictionary',
   'settings.accent.unknown': 'could not check',
   'settings.accent.probing': 'checking…',
-  'settings.accent.description':
-    'For TeraTTSv2: the neural network places stress from the context, the dictionary knows one stress per word. The component is downloaded in "Models and voices".',
   'errors.accent.unknown_variant': 'Unknown accent component variant.',
   'errors.accent.path_unavailable': 'Could not resolve the accent component directory.',
   'settings.piper_voice.denis': 'Denis (male)',

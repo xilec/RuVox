@@ -391,8 +391,6 @@ export const ru = {
   'settings.accent.dictionary': 'словарь',
   'settings.accent.unknown': 'не удалось проверить',
   'settings.accent.probing': 'проверяю…',
-  'settings.accent.description':
-    'Для TeraTTSv2: нейросеть ставит ударения по контексту, словарь знает одно ударение на слово. Компонент скачивается в «Модели и голоса».',
   'errors.accent.unknown_variant': 'Неизвестный вариант акцентуатора.',
   'errors.accent.path_unavailable': 'Не удалось определить папку для акцентуатора.',
   'settings.piper_voice.denis': 'Денис (мужской)',

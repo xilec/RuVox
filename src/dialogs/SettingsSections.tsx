@@ -162,9 +162,6 @@ export function SettingsSections(props: SettingsSectionsProps) {
                       ? tt('settings.accent.dictionary')
                       : tt('settings.accent.unknown')}
               </Text>
-              <Text size="xs" c="dimmed">
-                {tt('settings.accent.description')}
-              </Text>
             </Stack>
           </SettingsRow>
 
