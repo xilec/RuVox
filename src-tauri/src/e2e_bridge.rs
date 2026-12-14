@@ -7,11 +7,13 @@
 
 #![cfg(feature = "e2e-bridge")]
 
+use std::collections::VecDeque;
 use std::io;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -80,6 +82,90 @@ fn bridge_port() -> Option<u16> {
     }
 }
 
+/// One backend event replayed to the harness. `seq` is process-wide and keeps
+/// increasing even when older entries leave the bounded queue.
+#[derive(Debug, Clone, Serialize)]
+struct RecordedEvent {
+    seq: u64,
+    name: String,
+    payload: Value,
+}
+
+#[derive(Default)]
+struct EventQueue {
+    last_seq: u64,
+    events: VecDeque<RecordedEvent>,
+}
+
+static EVENT_QUEUE: OnceLock<Mutex<EventQueue>> = OnceLock::new();
+
+fn event_queue() -> &'static Mutex<EventQueue> {
+    EVENT_QUEUE.get_or_init(|| Mutex::new(EventQueue::default()))
+}
+
+const FORWARDED_EVENTS: [&str; 3] = [
+    "bundle_download_started",
+    "bundle_download_progress",
+    "bundle_download_finished",
+];
+const MAX_QUEUED_EVENTS: usize = 4096;
+const MAX_EVENTS_PER_POLL: usize = 256;
+
+/// Called from the shared backend emitter (the call site is feature-gated).
+/// Only bundle download events belong to the harness surface; the payload is
+/// stored verbatim so the shim sees exactly what a real webview would.
+pub fn record_event(name: &str, payload: &Value) {
+    if !FORWARDED_EVENTS.contains(&name) {
+        return;
+    }
+    let mut queue = event_queue().lock().unwrap_or_else(|e| e.into_inner());
+    let seq = queue.last_seq + 1;
+    queue.last_seq = seq;
+    queue.events.push_back(RecordedEvent {
+        seq,
+        name: name.to_string(),
+        payload: payload.clone(),
+    });
+    while queue.events.len() > MAX_QUEUED_EVENTS {
+        queue.events.pop_front();
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct EventsRequest {
+    #[serde(default)]
+    cursor: u64,
+}
+
+/// Snapshot of events after `cursor`. `next_cursor` is the last returned seq,
+/// so a truncated page can be resumed without skipping the remainder.
+fn poll_events(cursor: u64) -> Value {
+    let queue = event_queue().lock().unwrap_or_else(|e| e.into_inner());
+    let events: Vec<&RecordedEvent> = queue
+        .events
+        .iter()
+        .filter(|event| event.seq > cursor)
+        .take(MAX_EVENTS_PER_POLL)
+        .collect();
+    let next_cursor = events.last().map_or(cursor, |event| event.seq);
+    json!({ "events": events, "next_cursor": next_cursor })
+}
+
+fn events_response(body: &[u8]) -> Vec<u8> {
+    match serde_json::from_slice::<EventsRequest>(body) {
+        Ok(request) => json_response("200 OK", &poll_events(request.cursor).to_string()),
+        Err(e) => json_response(
+            "400 Bad Request",
+            &error_body(&bridge_error(
+                "bridge.invalid_request",
+                vec![],
+                Some(e.to_string()),
+            ))
+            .to_string(),
+        ),
+    }
+}
+
 /// Start the listener on a background task. Safe to call from app setup: when
 /// either gate is off this returns without touching the network.
 pub fn start<R: Runtime>(app: AppHandle<R>) {
@@ -135,7 +221,9 @@ async fn handle_connection<R: Runtime>(mut stream: TcpStream, app: AppHandle<R>)
         }
     };
 
-    let header = String::from_utf8_lossy(&buf[..header_end - 4]);
+    // Owned: `buf` grows while reading the body, and `path` is used after
+    // that read to route the request to /invoke or /events.
+    let header = String::from_utf8_lossy(&buf[..header_end - 4]).into_owned();
     if !origin_allowed(&header) {
         let body = "forbidden origin";
         let response = format!(
@@ -160,7 +248,7 @@ async fn handle_connection<R: Runtime>(mut stream: TcpStream, app: AppHandle<R>)
         .next()
         .unwrap_or(0);
 
-    if method == "OPTIONS" && path == "/invoke" {
+    if method == "OPTIONS" && (path == "/invoke" || path == "/events") {
         stream
             .write_all(&http_response(
                 "204 No Content",
@@ -170,14 +258,15 @@ async fn handle_connection<R: Runtime>(mut stream: TcpStream, app: AppHandle<R>)
             .await?;
         return Ok(());
     }
-    if method != "POST" || path != "/invoke" {
-        let status = if path == "/invoke" {
+    let known_path = path == "/invoke" || path == "/events";
+    if method != "POST" || !known_path {
+        let status = if known_path {
             "405 Method Not Allowed"
         } else {
             "404 Not Found"
         };
         stream
-            .write_all(&text_response(status, "POST /invoke only"))
+            .write_all(&text_response(status, "POST /invoke or /events only"))
             .await?;
         return Ok(());
     }
@@ -202,23 +291,27 @@ async fn handle_connection<R: Runtime>(mut stream: TcpStream, app: AppHandle<R>)
         buf.extend_from_slice(&chunk[..n]);
     }
     let body = &buf[header_end..header_end + content_length.min(buf.len() - header_end)];
-    let response = match serde_json::from_slice::<InvokeRequest>(body) {
-        Ok(request) => {
-            let result = dispatch(&app, request).await;
-            let (status, payload) = match result {
-                Ok(value) => ("200 OK", value.to_string()),
-                Err(error) => ("400 Bad Request", error_body(&error).to_string()),
-            };
-            json_response(status, &payload)
-        }
-        Err(e) => {
-            let payload = error_body(&bridge_error(
-                "bridge.invalid_request",
-                vec![],
-                Some(e.to_string()),
-            ))
-            .to_string();
-            json_response("400 Bad Request", &payload)
+    let response = if path == "/events" {
+        events_response(body)
+    } else {
+        match serde_json::from_slice::<InvokeRequest>(body) {
+            Ok(request) => {
+                let result = dispatch(&app, request).await;
+                let (status, payload) = match result {
+                    Ok(value) => ("200 OK", value.to_string()),
+                    Err(error) => ("400 Bad Request", error_body(&error).to_string()),
+                };
+                json_response(status, &payload)
+            }
+            Err(e) => {
+                let payload = error_body(&bridge_error(
+                    "bridge.invalid_request",
+                    vec![],
+                    Some(e.to_string()),
+                ))
+                .to_string();
+                json_response("400 Bad Request", &payload)
+            }
         }
     };
     stream.write_all(&response).await?;
@@ -588,5 +681,252 @@ mod tests {
             serde_json::to_value(&error).expect("error serializes")["code"],
             "bridge.missing_argument"
         );
+    }
+
+    static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn reset_events() {
+        let mut queue = event_queue().lock().unwrap_or_else(|e| e.into_inner());
+        queue.events.clear();
+        queue.last_seq = 0;
+    }
+
+    fn replayed(value: &Value) -> &Vec<Value> {
+        value["events"].as_array().expect("events array")
+    }
+
+    async fn send_request(addr: std::net::SocketAddr, request: &str) -> String {
+        let mut client = TcpStream::connect(addr).await.expect("connect to bridge");
+        client
+            .write_all(request.as_bytes())
+            .await
+            .expect("send request");
+        let mut response = String::new();
+        client
+            .read_to_string(&mut response)
+            .await
+            .expect("read response");
+        response
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bundle_events_are_queued_in_order_with_original_payloads() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+
+        record_event(
+            "bundle_download_started",
+            &json!({ "engine": "order-test" }),
+        );
+        record_event(
+            "bundle_download_progress",
+            &json!({
+                "engine": "order-test",
+                "file": "model.onnx",
+                "file_idx": 0,
+                "total_files": 2,
+                "downloaded_bytes": 262144,
+                "total_bytes": 1048576
+            }),
+        );
+        record_event(
+            "bundle_download_finished",
+            &json!({ "engine": "order-test", "ok": true }),
+        );
+
+        let poll = poll_events(0);
+        let recorded = replayed(&poll);
+        assert_eq!(recorded.len(), 3);
+        assert_eq!(recorded[0]["seq"], 1);
+        assert_eq!(recorded[0]["name"], "bundle_download_started");
+        assert_eq!(recorded[0]["payload"]["engine"], "order-test");
+        assert_eq!(recorded[1]["seq"], 2);
+        assert_eq!(recorded[1]["name"], "bundle_download_progress");
+        assert_eq!(recorded[1]["payload"]["downloaded_bytes"], 262144);
+        assert_eq!(recorded[2]["seq"], 3);
+        assert_eq!(recorded[2]["name"], "bundle_download_finished");
+        assert!(
+            recorded[2]["payload"]["ok"]
+                .as_bool()
+                .expect("boolean ok flag")
+        );
+        assert_eq!(poll["next_cursor"], 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cursor_poll_returns_only_newer_events_and_idle_keeps_it() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+        for step in 1..=3 {
+            record_event(
+                "bundle_download_progress",
+                &json!({ "engine": "cursor-test", "step": step }),
+            );
+        }
+
+        let poll = poll_events(1);
+        assert_eq!(replayed(&poll).len(), 2);
+        assert_eq!(replayed(&poll)[0]["seq"], 2);
+        assert_eq!(replayed(&poll)[1]["seq"], 3);
+        assert_eq!(poll["next_cursor"], 3);
+
+        let idle = poll_events(3);
+        assert!(replayed(&idle).is_empty());
+        assert_eq!(idle["next_cursor"], 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn large_replay_is_paged_without_skipping_events() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+        for step in 0..260 {
+            record_event(
+                "bundle_download_progress",
+                &json!({ "engine": "page-test", "step": step }),
+            );
+        }
+
+        let first = poll_events(0);
+        assert_eq!(replayed(&first).len(), 256);
+        assert_eq!(first["next_cursor"], 256);
+        let cursor = first["next_cursor"].as_u64().expect("numeric cursor");
+        let second = poll_events(cursor);
+        assert_eq!(replayed(&second).len(), 4);
+        assert_eq!(replayed(&second)[0]["seq"], 257);
+        assert_eq!(replayed(&second)[3]["seq"], 260);
+        assert_eq!(second["next_cursor"], 260);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn overflow_drops_oldest_events() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+        for step in 0..MAX_QUEUED_EVENTS + 5 {
+            record_event(
+                "bundle_download_progress",
+                &json!({ "engine": "overflow-test", "step": step }),
+            );
+        }
+
+        let queue = event_queue().lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(queue.events.len(), MAX_QUEUED_EVENTS);
+        assert_eq!(queue.events.front().expect("oldest event").seq, 6);
+        assert_eq!(
+            queue.events.back().expect("newest event").seq,
+            (MAX_QUEUED_EVENTS + 5) as u64
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unrelated_backend_events_are_not_forwarded() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+        record_event("model_loading", &json!({ "engine": "teratts" }));
+        record_event("entry_updated", &json!({ "id": "entry-1" }));
+
+        let poll = poll_events(0);
+        assert!(replayed(&poll).is_empty());
+        assert_eq!(poll["next_cursor"], 0);
+    }
+
+    /// The wire contract the harness shim polls: POST /events with a cursor
+    /// returns JSON with unchanged event payloads and a resumable cursor.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_events_returns_json_snapshot() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+        let app = build_test_app();
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("ephemeral bridge port");
+        let addr = listener.local_addr().expect("bridge address");
+        let handle = app.app.handle().clone();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("client connects");
+            handle_connection(stream, handle)
+                .await
+                .expect("bridge serves");
+        });
+
+        let before = 0u64;
+        record_event(
+            "bundle_download_progress",
+            &json!({
+                "engine": "http-poll",
+                "file": "weights.onnx",
+                "file_idx": 0,
+                "total_files": 1,
+                "downloaded_bytes": 1024,
+                "total_bytes": 2048
+            }),
+        );
+        let body = format!(r#"{{"cursor":{before}}}"#);
+        let request = format!(
+            "POST /events HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let response = send_request(addr, &request).await;
+        server.await.expect("bridge task completes");
+
+        let (head, payload) = response.split_once("\r\n\r\n").expect("HTTP response");
+        assert!(head.starts_with("HTTP/1.1 200 OK"));
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("access-control-allow-origin: *")
+        );
+        let value: Value = serde_json::from_str(payload).expect("JSON body");
+        let matches: Vec<&Value> = replayed(&value)
+            .iter()
+            .filter(|event| event["payload"]["engine"] == "http-poll")
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["name"], "bundle_download_progress");
+        assert_eq!(matches[0]["payload"]["total_bytes"], 2048);
+        assert!(matches[0]["seq"].as_u64().expect("numeric seq") > before);
+        assert!(value["next_cursor"].as_u64().expect("numeric cursor") > before);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_events_preflight_and_origin_policy() {
+        let _guard = TEST_LOCK.lock().await;
+        let app = build_test_app();
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("ephemeral bridge port");
+        let addr = listener.local_addr().expect("bridge address");
+        let handle = app.app.handle().clone();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().await.expect("client connects");
+                handle_connection(stream, handle.clone())
+                    .await
+                    .expect("bridge serves");
+            }
+        });
+
+        let preflight = send_request(
+            addr,
+            "OPTIONS /events HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://127.0.0.1:1433\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n\r\n",
+        )
+        .await;
+        let (head, _) = preflight.split_once("\r\n\r\n").expect("HTTP response");
+        assert!(head.starts_with("HTTP/1.1 204 No Content"));
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("access-control-allow-methods: post, options")
+        );
+
+        let body = r#"{"cursor":0}"#;
+        let foreign = send_request(
+            addr,
+            &format!(
+                "POST /events HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            ),
+        )
+        .await;
+        server.await.expect("bridge task completes");
+        let (head, _) = foreign.split_once("\r\n\r\n").expect("HTTP response");
+        assert!(head.starts_with("HTTP/1.1 403 Forbidden"));
     }
 }

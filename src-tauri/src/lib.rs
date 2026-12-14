@@ -269,6 +269,8 @@ fn build_engine<R: Runtime>(
 
     let app_handle_for_emitter = app.clone();
     let emitter: tts::supervisor::Emitter = Arc::new(move |event_name, payload| {
+        #[cfg(feature = "e2e-bridge")]
+        crate::e2e_bridge::record_event(event_name, &payload);
         let _ = app_handle_for_emitter.emit(event_name, payload);
     });
 
@@ -1125,5 +1127,24 @@ mod tests {
         };
         assert_eq!(request.cmd, "get_config");
         assert!(e2e_bridge_compiled());
+    }
+
+    /// Without the bridge the emitter stays the single event path: no queue
+    /// tap is compiled in, and bundle events still reach their normal sink.
+    #[cfg(not(feature = "e2e-bridge"))]
+    #[test]
+    fn bundle_events_have_no_bridge_tap_without_the_feature() {
+        use crate::tts::supervisor::test_helpers::recording_emitter;
+
+        let (emitter, log) = recording_emitter();
+        emitter(
+            "bundle_download_started",
+            serde_json::json!({ "engine": "teratts" }),
+        );
+        let events = log.lock().expect("event log lock");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, "bundle_download_started");
+        assert_eq!(events[0].1["engine"], "teratts");
+        assert!(!e2e_bridge_compiled());
     }
 }
