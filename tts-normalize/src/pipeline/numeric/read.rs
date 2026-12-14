@@ -45,9 +45,7 @@ fn read_number(span: &Span, number: &Number, text: &str, units: bool) -> Option<
     if !units && (owns_measurement(span.trailing) || number.currency_prefix.is_some()) {
         return None;
     }
-    // The genitive a prefix forces needs a numeral head: a time or a dotted
-    // group cannot be declined, so it keeps its own case and reads «примерно».
-    let declinable = number.time.is_none() && !number.leading_dot && number.dot_groups.is_empty();
+    let declinable = number.has_declinable_head();
     let forced = match number.approx {
         Some(Approx::Tilde) if declinable => Some(Case::Genitive),
         _ => None,
@@ -794,7 +792,7 @@ fn read_date(date: Date, text: &str, start: usize) -> String {
     // before the nominative instead of the «около» a numeric body takes.
     match date.approx {
         Some(Approx::PlusMinus) => format!("плюс-минус {reading}"),
-        Some(_) => format!("примерно {reading}"),
+        Some(Approx::Tilde | Approx::Almost) => format!("примерно {reading}"),
         None => reading,
     }
 }

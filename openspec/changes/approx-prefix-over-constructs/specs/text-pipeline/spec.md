@@ -170,10 +170,10 @@ covered by one prose-Latin span.
 
 #### Scenario: An approximated time keeps its own case
 
-- GIVEN the inputs "~12:30" and "~0.5"
+- GIVEN the inputs "~12:30", "~0.5" and "~5-й"
 - WHEN the pipeline processes them with the reference profile
-- THEN they read as "примерно двенадцать часов тридцать минут" and "примерно
-  ноль точка пять", not as a genitive the construct cannot form
+- THEN they read as "примерно двенадцать часов тридцать минут", "примерно ноль
+  точка пять" and "примерно пятый", not as a genitive the construct cannot form
 
 #### Scenario: Range shares a scale word
 

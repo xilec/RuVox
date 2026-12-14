@@ -34,11 +34,11 @@ pattern, and only then is a span-level field worth the churn.
 
 ### D2. The genitive needs a declinable head
 
-`read_number` marks a number declinable when it has no time, no leading dot and
-no dot groups. A declinable number keeps today's behaviour; the rest read
-«примерно» with their own case. The word is chosen by the construct, not by the
-symbol: «около двенадцать часов» is ungrammatical, and «примерно» takes the
-nominative the reading already has.
+`Number::has_declinable_head` names the seam: a number with no time, no leading
+dot, no dot groups, no ordinal or version suffix and no mixed fraction keeps
+today's behaviour; the rest read «примерно» with their own case. The word is
+chosen by the construct, not by the symbol: «около двенадцать часов» is
+ungrammatical, and «примерно» takes the nominative the reading already has.
 
 ### D3. The two remaining shapes are recorded, not half-fixed
 

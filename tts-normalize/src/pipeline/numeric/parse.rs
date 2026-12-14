@@ -340,6 +340,19 @@ impl Number {
         self.dot_groups.len() == 1 && self.comma_frac.is_none() && self.time.is_none()
     }
 
+    /// Whether the reading has a numeral head an approximation prefix can put
+    /// in the genitive. A time, a dotted group, an ordinal or a mixed fraction
+    /// reads as a phrase of its own, so the prefix keeps its case and reads
+    /// «примерно» instead of forcing a case the phrase cannot form.
+    pub(crate) fn has_declinable_head(&self) -> bool {
+        self.time.is_none()
+            && !self.leading_dot
+            && self.dot_groups.is_empty()
+            && self.ordinal_suffix.is_none()
+            && self.version_suffix.is_none()
+            && self.half.is_none()
+    }
+
     /// Whether the number is a bare integer with no other shape.
     pub(crate) fn is_plain_integer(&self) -> bool {
         self.dot_groups.is_empty()
