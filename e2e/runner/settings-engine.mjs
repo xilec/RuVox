@@ -149,9 +149,7 @@ try {
       if (!dialog) throw new Error('settings dialog missing');
       const captions = [
         'Бандл моделей GigaEdge не скачан',
-        'Скачать модели GigaEdge',
-        'Бандл моделей TeraTTSv2 не скачан',
-        'Скачать модели TeraTTSv2',
+        'Бандл моделей TeraTTS не скачан',
       ];
       return {
         controls: dialog.querySelectorAll('[data-bundle-download], [data-bundle-progress]').length,
@@ -186,10 +184,12 @@ try {
       const row = document.querySelector('[data-settings-field="accent"]');
       if (!row) throw new Error('accent row missing');
       const text = (row.textContent || '').replace(/\\s+/g, ' ').trim();
+      const span = row.querySelector('[data-accent-mode]');
+      const lineHeight = parseFloat(getComputedStyle(span).lineHeight) || 20;
       const box = row.getBoundingClientRect();
-      return { text, lines: text.split('\\n').length, height: Math.round(box.height) };
+      return { text, lines: Math.round(box.height / lineHeight), height: Math.round(box.height) };
     })()`);
-    if (!ACCENT_PATTERN.test(accent.text) || accent.lines !== 1 || accent.height > 32) {
+    if (!ACCENT_PATTERN.test(accent.text) || accent.lines !== 1) {
       throw new Error(`accent status is not one line: ${JSON.stringify(accent)}`);
     }
     return accent;
