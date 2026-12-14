@@ -577,6 +577,21 @@ describe('SettingsModal code block narration', () => {
     expect(text).not.toContain('Бандл моделей GigaEdge не скачан');
     expect(text).not.toContain('Скачать модели GigaEdge');
     expect(text).toContain('Модели и голоса');
+    const openModels = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Открыть',
+    );
+    expect(openModels?.disabled, 'models entry point stays available').toBe(false);
+
+    const engineInput = document.querySelector<HTMLInputElement>('input[value="TeraTTSv2"]');
+    expect(engineInput, 'engine selector rendered').toBeTruthy();
+    await act(async () => {
+      engineInput!.click();
+      await Promise.resolve();
+    });
+    const gigaOption = Array.from(document.querySelectorAll('[role=option]')).find(
+      (option) => option.textContent === 'GigaEdge',
+    );
+    expect(gigaOption?.getAttribute('data-combobox-disabled'), 'unavailable engine stays disabled').toBe('true');
     expect(downloadGigaEdgeBundle).not.toHaveBeenCalled();
   });
 
