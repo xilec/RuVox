@@ -861,6 +861,21 @@ enum Letters {
     Allowed,
 }
 
+/// The thousand scale spelled as a bare lower-case "k" right after a number
+/// ("30k"). A token that continues with an identifier character is not one:
+/// "30kb" is a size and "30k2" is a code, so both keep their own reading.
+fn scale_run(text: &str, pos: usize) -> Option<Scale> {
+    let rest = text[pos..].strip_prefix('k')?;
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    Some(Scale::Thousand)
+}
+
 /// The ASCII Latin letter run starting at `pos`, with the end of the run.
 fn letter_run(text: &str, pos: usize) -> Option<(String, usize)> {
     let run: String = text[pos..]
@@ -917,9 +932,20 @@ fn parse_plain(
     let (mut number, number_end) = parse_number_tail(parser, int, sign)?;
 
     if let Some((mut right, right_end)) = parse_range_rhs(text, number_end) {
-        let (trailing, mut end) = parse_range_trailing(text, right_end, &right, expand_units)?;
-        // Under a prefix the right bound may carry a shared letter run
-        // ("~30–35k"); a bare range leaves it to the abbreviation phase.
+        let (mut trailing, mut end) = parse_range_trailing(text, right_end, &right, expand_units)?;
+        // A lower-case k glued to the right bound is the thousand scale,
+        // shared by the range ("30–35k"); it is claimed before any letter run.
+        if trailing.is_none() && right.is_plain_integer() {
+            if let Some(scale) = scale_run(text, end) {
+                trailing = Some(Trailing {
+                    kind: TrailingKind::Scale(scale),
+                    currency: None,
+                });
+                end += 1;
+            }
+        }
+        // Under a prefix the right bound may carry any other shared letter run
+        // ("~30–35B"); a bare range leaves it to the abbreviation phase.
         if trailing.is_none() && letters == Letters::Allowed {
             if let Some((run, run_end)) = letter_run(text, end) {
                 right.letters = Some(run);
@@ -949,6 +975,20 @@ fn parse_plain(
             end = year_end;
         }
     }
+    // A lower-case k glued to a plain integer is the thousand scale ("30k"):
+    // the abbreviation phase would spell it as a letter name, while the scale
+    // reads the count with a declined «тысяча». An upper-case K names a
+    // resolution standard ("4K") and stays with that phase.
+    if trailing.is_none() && number.is_plain_integer() {
+        if let Some(scale) = scale_run(text, end) {
+            trailing = Some(Trailing {
+                kind: TrailingKind::Scale(scale),
+                currency: None,
+            });
+            end += 1;
+        }
+    }
+
     // The approximation prefix is the one caller that reads a digit+letter
     // token itself, so it opens the letter run here.
     if trailing.is_none() && letters == Letters::Allowed {
@@ -1796,13 +1836,13 @@ mod tests {
     fn approximation_prefix_claims_ranges_and_letter_runs() {
         // A prefix owns the whole construct: a range stores the prefix in its
         // left bound, and a digit+letter token keeps the run on the number.
-        let range = scan("~30–35k токенов", true);
+        let range = scan("~30–35B токенов", true);
         assert_eq!(range.len(), 1);
         let Body::Range { left, right } = &range[0].body else {
             panic!("expected a range, got {:?}", range[0].body);
         };
         assert_eq!(left.approx, Some(Approx::Tilde));
-        assert_eq!(right.letters.as_deref(), Some("k"));
+        assert_eq!(right.letters.as_deref(), Some("B"));
 
         let token = scan("~3B", true);
         assert_eq!(token.len(), 1);
@@ -1812,11 +1852,23 @@ mod tests {
         assert_eq!(number.approx, Some(Approx::Tilde));
         assert_eq!(number.letters.as_deref(), Some("B"));
 
-        // Without a prefix the token belongs to the abbreviation layer, and a
+        // Without a prefix the run belongs to the abbreviation layer, and a
         // model name must not turn into a range.
-        assert!(scan("46k", true).is_empty());
+        assert!(scan("45B", true).is_empty());
         assert!(scan("Qwen4-35B-A3B", true).is_empty());
         // A digit glued to the run keeps the token whole.
         assert!(scan("~3B5", true).is_empty());
+    }
+
+    #[test]
+    fn thousand_scale_k_is_claimed_before_a_letter_run() {
+        let range = scan("30–35k токенов", true);
+        assert_eq!(range.len(), 1);
+        assert!(matches!(
+            range[0].trailing.map(|trailing| trailing.kind),
+            Some(TrailingKind::Scale(Scale::Thousand))
+        ));
+        // An upper-case K names a resolution standard, not the scale.
+        assert!(scan("4K", true).is_empty());
     }
 }

@@ -14,11 +14,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ### Fixed
 - **The approximation sign is spoken before a range and before a
   letter-suffixed number.** `~3B` reads «около трёх би», `~30k` — «около
-  тридцати кей», `~10–14 тыс.` — «примерно от десяти до четырнадцати тысяч»,
-  `~30–35k` keeps both bounds («примерно от тридцати до тридцати пяти кей»),
+  тридцати тысяч», `~10–14 тыс.` — «примерно от десяти до четырнадцати тысяч»,
+  `~30–35k` keeps both bounds («примерно от тридцати до тридцати пяти тысяч»),
   and a range's shared scale word («тыс.», «млн», «млрд») is no longer dropped.
-  A digit+letter token without a prefix keeps its reading (`46k` → «сорок
-  шесть кей»).
+  A digit+letter token without a prefix keeps its reading (`Qwen4-35B-A3B`).
+
+- **A count followed by `k` reads as thousands.** `30k` reads «тридцать тысяч»
+  instead of «тридцать кей», the noun agrees with the count (`1k` → «тысяча»,
+  `2k` → «две тысячи», `46k` → «сорок шесть тысяч»), and the scale works under
+  an approximation prefix and on a range (`~30k` → «около тридцати тысяч»,
+  `30–35k` → «от тридцати до тридцати пяти тысяч»). An upper-case `K` keeps
+  the letter name for a resolution standard (`4K` → «четыре кей»).
 
 
 - **The active engine can download its missing bundle on first run.** An
