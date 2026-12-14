@@ -15,6 +15,9 @@ import { finishScenario, openScenario, step } from './harness.mjs';
 
 const env = (name, fallback = '') => process.env[name] ?? fallback;
 const CHANNEL_BASE = env('E2E_CHANNEL_BASE');
+const BRIDGE_BASE = env('E2E_BRIDGE_URL');
+const APP_URL = env('E2E_APP_URL');
+const CDP_BASE = env('E2E_CDP_URL');
 const DATA_DIR = env('E2E_DATA_DIR', env('RUVOX_DATA_DIR'));
 
 const SETTINGS_TITLE = 'Настройки';
@@ -145,6 +148,28 @@ export async function readFixture(channelBase = CHANNEL_BASE) {
   return { channel, manifest, manifestBytes, file, payload, channelUrl };
 }
 
+/** Wait for the real bridge before CDP navigation: a Chrome page that mounts
+ *  before the backend listens would queue commands against a dead endpoint. */
+export async function waitForBridge(base, timeoutMs = 10_000) {
+  if (!base) throw new Error('E2E_BRIDGE_URL is required');
+  const url = `${base.replace(/\/$/, '')}/invoke`;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cmd: 'get_config', args: {} }),
+      });
+      if (response.ok) return;
+    } catch {
+      // Not listening yet; retry below.
+    }
+    if (Date.now() >= deadline) throw new Error(`bridge is not reachable at ${url}`);
+    await sleep(100);
+  }
+}
+
 async function exists(file) {
   try {
     await stat(file);
@@ -155,7 +180,19 @@ async function exists(file) {
 }
 
 async function run() {
-  if (!DATA_DIR) throw new Error('E2E_DATA_DIR (or RUVOX_DATA_DIR) is required');
+  // All four endpoints are task-specific; falling back to the harness
+  // defaults (1420/9222/17890) would drive another task's services.
+  for (const [name, value] of Object.entries({
+    E2E_APP_URL: APP_URL,
+    E2E_CDP_URL: CDP_BASE,
+    E2E_BRIDGE_URL: BRIDGE_BASE,
+    E2E_CHANNEL_BASE: CHANNEL_BASE,
+    E2E_DATA_DIR: DATA_DIR,
+  })) {
+    if (!value) throw new Error(`${name} is required for this scenario`);
+  }
+  // The harness waits for the frontend and CDP; the bridge is ours to check.
+  await waitForBridge(BRIDGE_BASE);
   const fixture = await readFixture();
   const state = await openScenario('models-dialog');
 
