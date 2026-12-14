@@ -84,7 +84,7 @@ jobs:
       # job, which needs both platforms' signatures — this job only uploads
       # its own signature as a workflow artifact.
       - name: Upload NSIS updater signature for the manifest job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: updater-windows-sig
           path: target/release/bundle/nsis/*_x64-setup.exe.sig
@@ -98,7 +98,7 @@ jobs:
 
       - name: Draft release
         if: ${{ !inputs.dry_run }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
@@ -221,7 +221,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Upload AppImage updater signature for the manifest job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: updater-linux-sig
           path: target/release/bundle/appimage/*.AppImage.sig
@@ -231,7 +231,7 @@ jobs:
 
       - name: Attach Linux artifacts to the draft release
         if: ${{ !inputs.dry_run }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
@@ -252,7 +252,7 @@ jobs:
     if: ${{ !inputs.dry_run }}
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: updater-*-sig
           merge-multiple: true
@@ -291,7 +291,7 @@ jobs:
           cat latest.json
 
       - name: Attach the manifest to the draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
