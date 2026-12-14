@@ -141,6 +141,21 @@ window.__TAURI_INTERNALS__ = (() => {
         unregisterCallback(args.eventId);
         return null;
       }
+      // The clipboard plugin has no Rust command to proxy. A scenario seeds
+      // this value through CDP; the app still runs its real Add flow and the
+      // real backend receives the resulting add_text_entry command.
+      if (cmd === 'plugin:clipboard-manager|read_text') {
+        const text = typeof window.__E2E_CLIPBOARD_TEXT__ === 'string'
+          ? window.__E2E_CLIPBOARD_TEXT__ : '';
+        if (!text) {
+          throw { type: 'internal', code: 'clipboard.empty', params: [], message: 'E2E clipboard is empty' };
+        }
+        return text;
+      }
+      if (cmd === 'plugin:clipboard-manager|write_text') {
+        window.__E2E_CLIPBOARD_TEXT__ = String(args.value ?? args.text ?? '');
+        return null;
+      }
       const response = await fetch(${JSON.stringify(bridgeUrl)} + '/invoke', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -163,7 +178,14 @@ window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
 };
 Object.defineProperty(navigator, 'clipboard', {
   configurable: true,
-  value: { read: async () => [], readText: async () => '', writeText: async () => {} },
+  value: {
+    read: async () => {
+      const html = window.__E2E_CLIPBOARD_HTML__;
+      return html ? [{ types: ['text/html'], getData: (type) => type === 'text/html' ? html : '' }] : [];
+    },
+    readText: async () => window.__E2E_CLIPBOARD_TEXT__ ?? '',
+    writeText: async (text) => { window.__E2E_CLIPBOARD_TEXT__ = String(text); },
+  },
 });
 `;
 }

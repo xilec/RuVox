@@ -10,6 +10,7 @@ This directory holds the foundation for browser-driven E2E tests of RuVox (issue
 - `runner/models-dialog.mjs` — opens «Модели и голоса» from Settings, checks the rows against the local channel, installs the TeraTTS fixture bundle and verifies the files and UI refresh.
 - `runner/models-dialog.test.mjs` — `node --test` checks for the fixture-derived expectations.
 - `runner/settings-engine.mjs` — S3 scenario: Settings → «Движок и голос» with unavailable engines; checks disabled options, absence of inline downloads, the models entry point, the one-line accent status and layout overlaps.
+- `runner/use-cases.mjs` — six scenario groups sharing one app/browser session: clipboard add + paste, preview format/edit/synthesize, dictionary quick-add, queue search/metadata/context menu, playback controls and hotkeys, URL import, settings search/save/reset. See [COVERAGE.md](COVERAGE.md) for the user-guide coverage table.
 
 ## Endpoints
 
@@ -34,6 +35,7 @@ Ports are allocated per task so concurrent runs never share a service. Scenarios
 | `preview-scroll.mjs` | 1432 | 9226 | 17894 | — |
 | `models-dialog.mjs` | 1433 | 9225 | 17893 | 17903 |
 | `settings-engine.mjs` | 1434 | 9227 | 17895 | — |
+| `use-cases.mjs` (starts its own services) | 1436 | 9228 | 17896 | 17906 (import page 17907) |
 
 ## Models dialog scenario
 

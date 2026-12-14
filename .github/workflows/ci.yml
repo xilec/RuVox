@@ -310,6 +310,21 @@ jobs:
         with:
           node-version: 24
       - run: pnpm test:e2e:unit
+      # Live scenarios and the gallery are evidence, not a gate: the suite
+      # needs a bridge-enabled app and a browser, which this job does not
+      # build. Steps upload whatever `artifacts/e2e/**` a caller produced.
+      - name: Render E2E gallery
+        if: always()
+        env:
+          E2E_ARTIFACTS: artifacts/e2e
+        run: node e2e/runner/gallery.mjs
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-evidence
+          path: artifacts/e2e/**
+          if-no-files-found: ignore
 
   ttsd:
     name: ttsd (ruff + pytest)
