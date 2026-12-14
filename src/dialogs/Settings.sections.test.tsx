@@ -102,6 +102,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     text_format: 'plain',
     max_cache_size_mb: 500,
     code_block_mode: 'brief',
+    image_mode: 'describe',
     import_asset_mode: 'hardlink',
     english_reading: 'auto',
     reading_width: 'narrow',
@@ -303,6 +304,7 @@ describe('SettingsModal sections', () => {
       engine: ['models', 'engine', 'accent', 'voice', 'sample_rate'],
       reading: [
         'code_block_mode',
+        'image_mode',
         'english_reading',
         'preview_dialog_enabled',
         'reading_width',
@@ -325,7 +327,7 @@ describe('SettingsModal sections', () => {
 
     // No control is reachable from two sections, none is missing.
     expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(24);
+    expect(seen).toHaveLength(25);
   });
 
   it('submits the same config patch for the same edits', async () => {
@@ -349,6 +351,7 @@ describe('SettingsModal sections', () => {
       hide_to_tray_on_close: true,
       max_cache_size_mb: 500,
       code_block_mode: 'brief',
+      image_mode: 'describe',
       import_asset_mode: 'hardlink',
       english_reading: 'auto',
       reading_width: 'narrow',

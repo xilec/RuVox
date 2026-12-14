@@ -4,6 +4,7 @@ pub mod code_blocks;
 pub mod compat;
 pub mod emphasis;
 pub mod english;
+pub mod images;
 pub mod numbers;
 pub mod symbols;
 pub mod tables;

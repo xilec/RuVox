@@ -30,6 +30,7 @@ const DEFAULTS: SettingsFormValues = {
   max_cache_size_mb: 500,
   import_asset_mode: 'hardlink',
   code_block_mode: 'brief',
+  image_mode: 'describe',
   english_reading: 'auto',
   reading_width: 'narrow',
   reading_scale: 100,

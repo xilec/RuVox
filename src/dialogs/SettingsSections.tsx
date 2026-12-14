@@ -225,6 +225,25 @@ export function SettingsSections(props: SettingsSectionsProps) {
             </Stack>
           </SettingsRow>
 
+          <SettingsRow field="image_mode" query={query}>
+            <Stack gap={4}>
+              <Text size="sm">{label('settings.image_mode.label')}</Text>
+              <SegmentedControl
+                name="image_mode"
+                value={form.values.image_mode}
+                onChange={(value) => form.setFieldValue('image_mode', value)}
+                data={[
+                  { label: tt('settings.image_mode.skip'), value: 'skip' },
+                  { label: tt('settings.image_mode.describe'), value: 'describe' },
+                  { label: tt('settings.image_mode.describe_link'), value: 'describe_link' },
+                ]}
+              />
+              <Text size="xs" c="dimmed">
+                {tt('settings.image_mode.description')}
+              </Text>
+            </Stack>
+          </SettingsRow>
+
           <SettingsRow field="english_reading" query={query}>
             <Stack gap={4}>
               <Text size="sm">{label('settings.english_reading.label')}</Text>

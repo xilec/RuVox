@@ -80,6 +80,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   is read instead of reaching the engine; a surviving `|` is a word boundary and
   a number before a Greek letter (`2π`) is spoken.
 
+### Added
+- **Markdown images gain a narration mode.** A new «Озвучка картинок»
+  setting under «Чтение текста» chooses «Пропускать», «Описание» (default)
+  or «Описание и ссылка»; doubled spaces in an image alt or title no longer
+  leak the address.
+
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
 ### Added

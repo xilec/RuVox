@@ -90,6 +90,7 @@ export interface GenerationParams {
   model: ModelParams | null;
   app_version: string;
   code_block_mode: string | null;
+  image_mode: string | null;
   normalized_text_sha256: string | null;
   audio_codec: string | null;
   audio_bytes: number | null;
@@ -213,6 +214,8 @@ export interface UIConfig {
   max_cache_size_mb: number;
   /** Code block narration: "brief" (default) | "read". */
   code_block_mode: string;
+  /** Image narration: "skip" | "describe" (default) | "describe_link". */
+  image_mode: string;
   /** How Latin prose is read: "auto" (default) | "native" | "narrated".
    *  Resolved against the engine capability on the backend; the stored value
    *  is the listener's preference and is never rewritten by an engine switch. */

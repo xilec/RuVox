@@ -21,6 +21,7 @@ export interface SettingsFormValues {
   max_cache_size_mb: number;
   import_asset_mode: ImportAssetMode;
   code_block_mode: string;
+  image_mode: string;
   english_reading: string;
   reading_width: ReadingWidth;
   reading_scale: number;
@@ -66,6 +67,7 @@ export type SettingsRowId =
   | 'voice'
   | 'sample_rate'
   | 'code_block_mode'
+  | 'image_mode'
   | 'english_reading'
   | 'preview_dialog_enabled'
   | 'reading_width'
@@ -149,6 +151,12 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     section: 'reading',
     labelKeys: ['settings.code_block.label'],
     synonyms: ['code', 'код', 'code block', 'блок кода'],
+  },
+  {
+    id: 'image_mode',
+    section: 'reading',
+    labelKeys: ['settings.image_mode.label'],
+    synonyms: ['image', 'изображение', 'картинка', 'alt', 'ссылка'],
   },
   {
     id: 'english_reading',
@@ -311,6 +319,7 @@ export const SECTION_OF: Record<SettingsField, SettingsSectionId> = {
   speaker: 'engine',
   sample_rate: 'engine',
   code_block_mode: 'reading',
+  image_mode: 'reading',
   english_reading: 'reading',
   preview_dialog_enabled: 'reading',
   reading_width: 'reading',

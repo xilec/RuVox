@@ -625,6 +625,7 @@ impl StorageService {
         // values, out-of-range scales) resolve to values the pipeline and the
         // viewer understand.
         config.code_block_mode = UIConfig::canonical_code_block_mode(&config.code_block_mode);
+        config.image_mode = UIConfig::canonical_image_mode(&config.image_mode);
         config.english_reading = UIConfig::canonical_english_reading(&config.english_reading);
         config.reading_width = UIConfig::canonical_reading_width(&config.reading_width).to_owned();
         config.reading_scale = UIConfig::clamp_reading_scale(config.reading_scale);
@@ -1099,6 +1100,7 @@ mod tests {
             model: None,
             app_version: "0.4.0".to_string(),
             code_block_mode: Some("read".to_string()),
+            image_mode: Some("skip".to_string()),
             normalized_text_sha256: None,
             audio_codec: Some("Ogg Opus".to_string()),
             audio_bytes: Some(1000),
@@ -1209,6 +1211,7 @@ mod tests {
         assert_eq!(cfg.speaker, "aidar");
         assert_eq!(cfg.sample_rate, 24000);
         assert_eq!(cfg.code_block_mode, "brief");
+        assert_eq!(cfg.image_mode, "describe");
         assert_eq!(cfg.english_reading, "auto");
         assert_eq!(cfg.reading_width, "narrow");
         assert_eq!(cfg.reading_scale, 100);
@@ -1263,6 +1266,42 @@ mod tests {
 
         let svc = StorageService::with_cache_dir(cache).unwrap();
         assert_eq!(svc.load_config().unwrap().code_block_mode, "brief");
+    }
+
+    #[test]
+    fn config_without_image_mode_key_defaults_to_describe() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        write_config_file(&cache, r#"{"speaker": "xenia"}"#);
+
+        let svc = StorageService::with_cache_dir(cache).unwrap();
+        assert_eq!(svc.load_config().unwrap().image_mode, "describe");
+    }
+
+    #[test]
+    fn persisted_image_mode_round_trips() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        write_config_file(&cache, r#"{"image_mode": "describe_link"}"#);
+
+        let svc = StorageService::with_cache_dir(cache).unwrap();
+        let cfg = svc.load_config().unwrap();
+        assert_eq!(cfg.image_mode, "describe_link");
+        svc.save_config(&cfg).unwrap();
+        assert_eq!(svc.load_config().unwrap().image_mode, "describe_link");
+    }
+
+    #[test]
+    fn unknown_image_mode_falls_back_to_describe() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().to_path_buf();
+        fs::create_dir_all(cache.join("audio")).unwrap();
+        write_config_file(&cache, r#"{"image_mode": "silent"}"#);
+
+        let svc = StorageService::with_cache_dir(cache).unwrap();
+        assert_eq!(svc.load_config().unwrap().image_mode, "describe");
     }
 
     #[test]
@@ -1466,6 +1505,7 @@ mod tests {
             model: None,
             app_version: "0.4.0".to_string(),
             code_block_mode: Some("read".to_string()),
+            image_mode: Some("describe_link".to_string()),
             normalized_text_sha256: None,
             audio_codec: Some("Ogg Opus".to_string()),
             audio_bytes: Some(1000),
@@ -1509,6 +1549,7 @@ mod tests {
         let entries = svc.get_all_entries();
         let snap = entries[0].generation.as_ref().expect("snapshot kept");
         assert_eq!(snap.code_block_mode.as_deref(), Some("read"));
+        assert_eq!(snap.image_mode, None);
         assert_eq!(snap.engine, "silero_native");
 
         // Any entry rewrite persists the snapshot without the legacy field.

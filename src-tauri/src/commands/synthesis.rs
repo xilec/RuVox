@@ -105,28 +105,41 @@ pub(super) fn engine_failure_reason(error: &TtsError, kind: EngineKind) -> Strin
     }
 }
 
+/// Normalized text plus the text-shaping modes captured in the same critical
+/// section that produced it.
+#[derive(Debug)]
+pub(super) struct NormalizedText {
+    pub text: String,
+    pub mapping: CharMapping,
+    pub spans: Vec<Span>,
+    pub code_block_mode: String,
+    pub image_mode: String,
+}
+
 /// Shared core for [`run_normalization`] and [`preview_normalization`]: runs
 /// the CPU-bound pipeline on a blocking thread. Also returns the code block
-/// narration mode captured in the same critical section that produced the
-/// text, so the generation snapshot can record the mode actually applied
-/// (a config change racing a synthesis cannot falsify it). The raw
+/// and image narration modes captured in the same critical section that
+/// produced the text, so the generation snapshot can record the modes actually
+/// applied (a config change racing a synthesis cannot falsify them). The raw
 /// `JoinError` is returned so each caller maps a pipeline panic to its own
 /// error type.
 pub(super) async fn run_pipeline_normalization(
     pipeline: Arc<Mutex<TTSPipeline>>,
     text: String,
     profile: &'static TextProfile,
-) -> Result<(String, CharMapping, Vec<Span>, String), tokio::task::JoinError> {
+) -> Result<NormalizedText, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let mut p = pipeline.lock();
         let processed = p.process_for_engine(&text, profile);
         let code_block_mode = p.code_block_mode().as_config_str().to_string();
-        (
-            processed.text,
-            processed.mapping,
-            processed.spans,
+        let image_mode = p.image_mode().as_config_str().to_string();
+        NormalizedText {
+            text: processed.text,
+            mapping: processed.mapping,
+            spans: processed.spans,
             code_block_mode,
-        )
+            image_mode,
+        }
     })
     .await
 }
@@ -136,16 +149,15 @@ pub(super) async fn run_normalization(
     pipeline: Arc<Mutex<TTSPipeline>>,
     original_text: String,
     profile: &'static TextProfile,
-) -> Result<(String, CharMapping, Vec<Span>, String), SynthesisError> {
-    let (normalized, mapping, spans, code_block_mode) =
-        run_pipeline_normalization(pipeline, original_text, profile)
-            .await
-            .map_err(|e| SynthesisError::PipelinePanic(e.to_string()))?;
+) -> Result<NormalizedText, SynthesisError> {
+    let normalized = run_pipeline_normalization(pipeline, original_text, profile)
+        .await
+        .map_err(|e| SynthesisError::PipelinePanic(e.to_string()))?;
 
-    if normalized.is_empty() {
+    if normalized.text.is_empty() {
         return Err(SynthesisError::EmptyText);
     }
-    Ok((normalized, mapping, spans, code_block_mode))
+    Ok(normalized)
 }
 
 /// Phase 2: mark entry as `Processing` and emit `entry_updated`.
@@ -403,6 +415,7 @@ async fn build_generation_snapshot(
     storage: &StorageService,
     voice: &str,
     code_block_mode: &str,
+    image_mode: &str,
     normalized: &str,
     sample_rate: Option<u32>,
     audio_filename: &str,
@@ -427,6 +440,7 @@ async fn build_generation_snapshot(
         model,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         code_block_mode: Some(code_block_mode.to_string()),
+        image_mode: Some(image_mode.to_string()),
         normalized_text_sha256: normalized_sha,
         audio_codec: audio_codec_for(audio_filename).map(str::to_string),
         audio_bytes,
@@ -769,12 +783,19 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
             };
 
             let result: Result<(), SynthesisError> = async {
-                let (normalized, mapping, spans, applied_code_block_mode) = run_normalization(
+                let normalized = run_normalization(
                     Arc::clone(&pipeline),
                     entry.original_text.clone(),
                     tts.text_profile(),
                 )
                 .await?;
+                let NormalizedText {
+                    text: normalized,
+                    mapping,
+                    spans,
+                    code_block_mode: applied_code_block_mode,
+                    image_mode: applied_image_mode,
+                } = normalized;
                 mark_processing(&storage, &app, &entry_id, &normalized);
                 // The run's sink, shared with the engine call and the
                 // encoder; the card renders its stage and estimate.
@@ -823,6 +844,7 @@ pub(crate) fn spawn_synthesis<R: Runtime + 'static>(
                     &storage,
                     &outcome.voice,
                     &applied_code_block_mode,
+                    &applied_image_mode,
                     &normalized_for_snapshot,
                     sample_rate,
                     &audio_filename,

@@ -123,6 +123,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     text_format: 'plain',
     max_cache_size_mb: 500,
     code_block_mode: 'brief',
+    image_mode: 'describe',
     import_asset_mode: 'hardlink',
     english_reading: 'auto',
     reading_width: 'narrow',
@@ -310,6 +311,38 @@ describe('SettingsModal code block narration', () => {
 
     const patch = updateConfig.mock.calls[0][0];
     expect(patch.code_block_mode).toBe('brief');
+  });
+
+  it('renders the saved image mode as the selected segment', async () => {
+    getConfig.mockResolvedValue(makeConfig({ image_mode: 'skip' }));
+    await renderDialog();
+    await openSection('reading');
+
+    expect(activeSegment('image_mode', ['skip', 'describe', 'describe_link'])).toBe('skip');
+  });
+
+  it('submits the picked image mode in the config patch', async () => {
+    await renderDialog();
+    await openSection('reading');
+
+    const segment = document.querySelector<HTMLInputElement>('input[value="describe_link"]');
+    expect(segment, 'segment rendered').toBeTruthy();
+    await act(async () => {
+      segment!.click();
+      await Promise.resolve();
+    });
+    await clickSave();
+
+    const patch = updateConfig.mock.calls[0][0];
+    expect(patch.image_mode).toBe('describe_link');
+  });
+
+  it('keeps the saved image mode in the patch when untouched', async () => {
+    await renderDialog();
+    await clickSave();
+
+    const patch = updateConfig.mock.calls[0][0];
+    expect(patch.image_mode).toBe('describe');
   });
 
   it('keeps the saved resource import mode in the patch', async () => {

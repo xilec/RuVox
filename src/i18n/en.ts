@@ -108,6 +108,10 @@ export const en: Record<MessageKey, string> = {
   'generation.code_block': 'Code blocks',
   'generation.code_block.read': 'read',
   'generation.code_block.brief': 'brief',
+  'generation.image_mode': 'Images',
+  'generation.image_mode.skip': 'skip',
+  'generation.image_mode.describe': 'description',
+  'generation.image_mode.describe_link': 'description and link',
   'generation.asset_mode': 'Resources',
   'generation.asset_mode.hardlink': 'Hard link',
   'generation.asset_mode.copy': 'Copy',
@@ -403,6 +407,12 @@ export const en: Record<MessageKey, string> = {
   'settings.code_block.read': 'Read fully',
   'settings.code_block.description':
     '"Brief" replaces a code block with a "here follows a code example in <language>" sentence, "Read fully" speaks the code out',
+  'settings.image_mode.label': 'Image narration',
+  'settings.image_mode.skip': 'Skip',
+  'settings.image_mode.describe': 'Describe',
+  'settings.image_mode.describe_link': 'Describe and link',
+  'settings.image_mode.description':
+    '"Skip" leaves images out; "Describe" reads "Image described as: <alt>"; "Describe and link" also reads the address',
   'settings.english_reading.label': 'English text',
   'settings.english_reading.auto': 'Auto',
   'settings.english_reading.native': 'Native',

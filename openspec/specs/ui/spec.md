@@ -748,7 +748,7 @@ The system SHALL provide a modal Settings dialog (`src/dialogs/Settings.tsx`) bu
 
 The engine section SHALL disable unavailable engine options but SHALL NOT render their availability reasons or inline bundle download actions. Within Settings, bundle installation, updates and deletion SHALL be handled only by the «Модели и голоса» dialog opened from that section; the separate first-run bundle prompt keeps its own download action.
 
-Settings SHALL be grouped into seven sections in this order: «Движок и голос» (engine, the engine-specific voice, sample rate, the models dialog entry and the coerced-engine alert), «Чтение текста» (code block narration, English text with its fallback hint, the preview-dialog toggle and the reading width/scale controls), «Уведомления» (`notify_on_ready`, `notify_on_error`), «Хранилище» (`max_cache_size_mb`, the data folder with its reveal action and «Очистить кэш…»), «Интерфейс» (`hide_to_tray_on_close`, theme, language), «Словарь» (the entry count and the button opening the nested dictionary editor) and «О программе» (version, the update check when the updater is supported, and the logs folder with its reveal action). Every control SHALL live in exactly one section, and switching sections SHALL not change any form value.
+Settings SHALL be grouped into seven sections in this order: «Движок и голос» (engine, the engine-specific voice, sample rate, the models dialog entry and the coerced-engine alert), «Чтение текста» (code block narration, image narration, English text with its fallback hint, the preview-dialog toggle and the reading width/scale controls), «Уведомления» (`notify_on_ready`, `notify_on_error`), «Хранилище» (`max_cache_size_mb`, the data folder with its reveal action and «Очистить кэш…»), «Интерфейс» (`hide_to_tray_on_close`, theme, language), «Словарь» (the entry count and the button opening the nested dictionary editor) and «О программе» (version, the update check when the updater is supported, and the logs folder with its reveal action). Every control SHALL live in exactly one section, and switching sections SHALL not change any form value.
 
 Above the section nav the dialog SHALL show a search field filtering the settings rows by their labels. The index SHALL cover both the RU and EN catalogs — a Russian query finds a setting while the UI runs in English and vice versa — plus a small synonym map, case- and ё-insensitively, and SHALL contain only the rows the dialog actually renders in the current environment (for example, the update check when the updater is supported, the data and logs folder rows when their paths are available), so Enter always lands on a visible row. Sections without a matching row SHALL be hidden from the nav, and a query with no matches SHALL show a localized no-results state instead of rows.
 
@@ -765,6 +765,12 @@ Below about 700 px the section nav SHALL collapse into a `Select` above the cont
 The nested models dialog, the cleanup dialog and the dictionary editor SHALL keep working; closing a nested dialog SHALL leave the dialog on the section it was opened from, and the cleanup dialog's `closeOnEscape` gating SHALL stay unchanged.
 
 The «Чтение текста» section SHALL expose a `Узко | Широко` `SegmentedControl` bound to `UIConfig.reading_width` (`"narrow"` / `"wide"`) and a `[ − ] N% [ + ]` stepper bound to `UIConfig.reading_scale` with the same ladder and reset action as the viewer header's reading controls, initialized from the loaded config and included in the submitted `UIConfigPatch`.
+
+The «Чтение текста» section SHALL expose an «Озвучка картинок»
+`SegmentedControl` bound to `UIConfig.image_mode` with the options
+«Пропускать» (`skip`), «Описание» (`describe`) and «Описание и ссылка»
+(`describe_link`), initialized from the loaded config and included in the
+submitted `UIConfigPatch`; a hint SHALL state what each mode reads.
 
 The English text selector SHALL read the active engine's capability from `commands.getAvailableEngines()` (`reads_latin_natively`), never from a hardcoded engine name. All three choices SHALL stay selectable on every engine — the preference is engine-independent — and when the selected engine cannot read Latin natively while the choice is «Нативно», the dialog SHALL show a hint stating that the engine will read English in Russian while the stored choice stays «Нативно».
 
@@ -931,13 +937,18 @@ A "Очистить кэш…" button SHALL open a nested `CleanupCacheModal` wi
 - **WHEN** the nested dialog is closed
 - **THEN** the Settings dialog is still on that section, and the cleanup dialog keeps its `closeOnEscape` gating
 
+#### Scenario: Save persists the image narration mode
+- **GIVEN** the Settings dialog is open with the saved config `image_mode: "describe"` and the user picks «Пропускать»
+- **WHEN** the user clicks "Сохранить"
+- **THEN** the submitted `UIConfigPatch` contains `image_mode: "skip"`
+
 ### Requirement: Recording parameters dialog (Piper retired)
 The queue context menu item "Параметры записи…" — and a double-click on the
 queue item, gated the same way — SHALL open a read-only dialog showing the
 entry's ingestion source ("Источник": буфер обмена / файл / ссылка) as the
 first row, followed by the generation snapshot: engine, voice, sample rate,
 model identity (name and checksum when available), app version, the code-block
-narration mode used, normalized-text checksum, audio codec and size, the
+narration mode used, the image narration mode used, normalized-text checksum, audio codec and size, the
 measured stage costs when the snapshot carries them, duration, generation
 timestamp, and the generation number (`generation_count`). The item SHALL be
 disabled for entries that have neither a snapshot nor a generation timestamp
@@ -996,6 +1007,11 @@ renders as a clock (`1:00`), never as «60 с».
 - GIVEN a pending entry with no audio
 - WHEN the user opens the context menu for the entry
 - THEN "Параметры записи…" is disabled
+
+#### Scenario: Dialog shows the image narration mode
+- **GIVEN** a ready entry whose snapshot records `image_mode: "describe_link"`
+- **WHEN** the user opens "Параметры записи…" for the entry
+- **THEN** the dialog shows the localized image narration mode «Описание и ссылка»
 
 ### Requirement: First-run model bundle prompt (Piper retired)
 On startup, when the persisted `UIConfig.engine` is an engine that needs a

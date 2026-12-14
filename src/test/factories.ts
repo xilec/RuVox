@@ -42,6 +42,7 @@ export function makeGenerationParams(
     model: null,
     app_version: '0.5.0',
     code_block_mode: null,
+    image_mode: null,
     normalized_text_sha256: null,
     audio_codec: 'Ogg Opus',
     audio_bytes: null,

@@ -19,6 +19,7 @@ use crate::pipeline::normalizers::code::CodeIdentifierNormalizer;
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
 use crate::pipeline::normalizers::compat;
 use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
+use crate::pipeline::normalizers::images::{self, ImageMode};
 use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
 use crate::pipeline::normalizers::urls::{URLPathNormalizer, is_known_tld};
@@ -190,12 +191,6 @@ fn re_md_footnote_reference() -> &'static Regex {
 fn re_md_reference_link() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"\[([^\]]+)\]\[[^\]]*\]").expect("valid regex"))
-}
-
-/// An image: `![alt](url)` keeps its alt text and loses the address.
-fn re_md_image() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"!\[([^\]]*)\]\([^)]+\)").expect("valid regex"))
 }
 
 /// Block math: `$$ ... $$`. The delimiters are structure, the formula is read.
@@ -563,6 +558,8 @@ pub struct TTSPipeline {
     abbrev_normalizer: AbbreviationNormalizer,
     symbol_normalizer: SymbolNormalizer,
     code_block_handler: CodeBlockHandler,
+    /// How Markdown images are narrated (the `image_mode` config value).
+    image_mode: ImageMode,
     code_normalizer: CodeIdentifierNormalizer,
     /// User-authored pronunciation overrides (change `user-dictionary`).
     /// Single home for the map; lookup sites receive it by reference.
@@ -589,6 +586,8 @@ impl TTSPipeline {
             // (brief); production code always sets the mode explicitly from
             // config, so this default only shows up in tests.
             code_block_handler: CodeBlockHandler::new(),
+            // Matches the `image_mode` config default (describe).
+            image_mode: ImageMode::Describe,
             code_normalizer: CodeIdentifierNormalizer::new(),
             user_dictionary: UserDictionary::default(),
             mark_stress: false,
@@ -621,6 +620,17 @@ impl TTSPipeline {
     /// whenever `update_config` changes `code_block_mode`.
     pub fn set_code_block_mode(&mut self, mode: CodeBlockMode) {
         self.code_block_handler.set_mode(mode);
+    }
+
+    /// Current image narration mode (mirrors the `image_mode` config value).
+    pub fn image_mode(&self) -> ImageMode {
+        self.image_mode
+    }
+
+    /// Set the image narration mode. Driven by config: at startup and whenever
+    /// `update_config` changes `image_mode`.
+    pub fn set_image_mode(&mut self, mode: ImageMode) {
+        self.image_mode = mode;
     }
 
     /// Replace the user dictionary. Driven by the dictionary commands after
@@ -1165,7 +1175,7 @@ impl TTSPipeline {
                 .take_while(|c| c.is_whitespace())
                 .count();
             let total = mapping.char_map.len();
-            let end_idx = total - trailing_chars;
+            let end_idx = (total - trailing_chars).max(leading_chars);
             let new_char_map = mapping.char_map[leading_chars..end_idx].to_vec();
             let final_mapping = CharMapping {
                 original: mapping.original,
@@ -1549,22 +1559,19 @@ impl TTSPipeline {
         text_group: usize,
     ) {
         let snapshot = tracked.text().to_string();
-        let mut ranges: Vec<(usize, usize, bool)> = Vec::with_capacity(8);
+        let mut ranges: Vec<(usize, usize, String)> = Vec::with_capacity(16);
         for caps in pattern.captures_iter(&snapshot) {
             let whole = caps.get(0).expect("whole match");
             let text = caps.get(text_group).expect("text capture");
-            let prefix_glued = !snapshot[..whole.start()]
+            let prefix_glued = snapshot[..whole.start()]
                 .chars()
                 .next_back()
-                .is_some_and(char::is_whitespace);
-            ranges.push((whole.start(), text.start(), prefix_glued));
-            ranges.push((text.end(), whole.end(), false));
+                .is_some_and(|c| !c.is_whitespace());
+            let prefix = if prefix_glued { " " } else { "" };
+            ranges.push((whole.start(), text.start(), prefix.to_string()));
+            ranges.push((text.end(), whole.end(), String::new()));
         }
-        ranges.sort_unstable_by_key(|range| std::cmp::Reverse(range.0));
-        for (start, end, glued) in ranges {
-            let replacement = if glued { " " } else { "" };
-            tracked.replace_byte_range(start, end, replacement);
-        }
+        tracked.replace_byte_ranges_around_replacements(ranges);
     }
 
     fn process_markdown_tracked(&self, tracked: &mut TrackedText, expand_digits: bool) {
@@ -1614,7 +1621,7 @@ impl TTSPipeline {
         tracked.sub(re_md_reference_definition(), |_| String::new());
         tracked.sub(re_md_footnote_reference(), |_| String::new());
         self.strip_markdown_markers(tracked, re_md_reference_link(), 1);
-        self.strip_markdown_markers(tracked, re_md_image(), 1);
+        images::normalize(tracked, self.image_mode);
 
         // Math delimiters are structure and the formula between them is read.
         // Only the delimiters are removed: replacing the whole span with its
@@ -1653,42 +1660,36 @@ impl TTSPipeline {
         // skips regions already marked as replaced.
         {
             let snapshot = tracked.text().to_string();
-            // Collect byte ranges of the "[" prefix and "](url)" suffix for each link,
-            // in reverse document order so splicing later ranges first doesn't shift
-            // the byte offsets of earlier ones.
-            let mut link_ranges: Vec<(usize, usize, usize, usize)> = re_md_link_full()
+            // Collect the "[" prefix and the "](url "title")" suffix of every link.
+            // The batch helper removes the parts of each range that do not overlap
+            // a replacement, so a doubled space in the title no longer keeps the
+            // whole suffix alive.
+            let link_ranges: Vec<(usize, usize, String)> = re_md_link_full()
                 .captures_iter(&snapshot)
-                .map(|caps| {
+                .flat_map(|caps| {
                     let full_m = caps.get(0).unwrap();
                     let text_m = caps.get(1).unwrap();
                     // "[" is a 1-byte ASCII char.
                     let bracket_start = full_m.start();
-                    let bracket_end = bracket_start + 1; // just "["
-                    // "](url)" starts right after the link text.
-                    let suffix_start = text_m.end(); // byte after last char of link text
+                    let bracket_end = bracket_start + 1;
+                    let suffix_start = text_m.end();
                     let suffix_end = full_m.end();
-                    (bracket_start, bracket_end, suffix_start, suffix_end)
+                    // A glued link brackets a word boundary (`CVE.[12]`); removing
+                    // the bracket without a separator would merge the link text
+                    // with the preceding token and hide the number from the
+                    // numbers phase.
+                    let needs_separator = snapshot[..bracket_start]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| !c.is_whitespace());
+                    let prefix = if needs_separator { " " } else { "" };
+                    [
+                        (bracket_start, bracket_end, prefix.to_string()),
+                        (suffix_start, suffix_end, String::new()),
+                    ]
                 })
                 .collect();
-            link_ranges.reverse();
-            for (bracket_start, bracket_end, suffix_start, suffix_end) in link_ranges {
-                // Remove "](url)" first (higher byte offset, so reverse order is correct).
-                tracked.replace_byte_range(suffix_start, suffix_end, "");
-                // A glued link brackets a word boundary (`CVE.[12]`); removing
-                // the bracket without a separator would merge the link text
-                // with the preceding token and hide the number from the
-                // numbers phase. A space before the link text keeps the words
-                // apart without disturbing links already preceded by one.
-                let needs_separator = !snapshot[..bracket_start]
-                    .chars()
-                    .next_back()
-                    .is_some_and(char::is_whitespace);
-                tracked.replace_byte_range(
-                    bracket_start,
-                    bracket_end,
-                    if needs_separator { " " } else { "" },
-                );
-            }
+            tracked.replace_byte_ranges_around_replacements(link_ranges);
         }
 
         // Numbered lists: "1. " → "первое: ". Gated with the digit phases: the

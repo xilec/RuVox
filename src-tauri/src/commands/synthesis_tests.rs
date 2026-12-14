@@ -95,14 +95,14 @@ fn stage_timings_records_a_save_only_for_a_command_side_encode() {
 #[tokio::test]
 async fn run_normalization_returns_normalized_text_and_mapping() {
     let pipeline = Arc::new(Mutex::new(TTSPipeline::new()));
-    let (normalized, _mapping, _spans, _mode) = run_normalization(
+    let normalized = run_normalization(
         pipeline,
         "Привет мир".to_string(),
         &crate::tts::profiles::SILERO_PROFILE,
     )
     .await
     .unwrap();
-    assert!(!normalized.is_empty());
+    assert!(!normalized.text.is_empty());
 }
 
 #[tokio::test]
@@ -330,6 +330,7 @@ fn fake_generation() -> GenerationParams {
         model: None,
         app_version: "test".to_string(),
         code_block_mode: Some("read".to_string()),
+        image_mode: Some("describe".to_string()),
         normalized_text_sha256: None,
         audio_codec: Some("Ogg Opus".to_string()),
         audio_bytes: None,

@@ -336,6 +336,62 @@ impl TrackedText {
         }
     }
 
+    /// Queue byte-range replacements, splitting each range around the
+    /// replacement text already committed by earlier phases.
+    ///
+    /// A range that overlaps a committed replacement is not skipped whole: the
+    /// parts outside the replacement are removed and the replacement stays in
+    /// place. The first surviving part of an input range carries `to`; the
+    /// remaining parts are removed. This is what lets a Markdown marker removal
+    /// survive a whitespace collapse inside the construct it unwraps.
+    ///
+    /// The ranges must be disjoint and refer to the current text before any
+    /// pending replacement, like [`Self::replace_byte_range`].
+    pub fn replace_byte_ranges_around_replacements(&mut self, ranges: Vec<(usize, usize, String)>) {
+        if ranges.is_empty() {
+            return;
+        }
+        if self.offset_entries.is_empty() {
+            self.replace_byte_ranges(ranges);
+            return;
+        }
+        let entries = self.replacement_byte_ranges();
+        let mut segments: Vec<(usize, usize, String)> = Vec::with_capacity(ranges.len());
+        for (start, end, to) in ranges {
+            if start >= end {
+                segments.push((start, end, to));
+                continue;
+            }
+            let mut cursor = start;
+            let mut text = Some(to);
+            for &(entry_start, entry_end) in &entries {
+                if entry_end <= cursor {
+                    continue;
+                }
+                if entry_start >= end {
+                    break;
+                }
+                let segment_end = entry_start.min(end);
+                if segment_end > cursor {
+                    let replacement = text.take().unwrap_or_default();
+                    segments.push((cursor, segment_end, replacement));
+                }
+                cursor = cursor.max(entry_end);
+                if cursor >= end {
+                    break;
+                }
+            }
+            if cursor < end {
+                let replacement = text.take().unwrap_or_default();
+                segments.push((cursor, end, replacement));
+            }
+        }
+        segments.sort_by_key(|segment| segment.0);
+        for (start, end, to) in segments {
+            self.replace_byte_range(start, end, &to);
+        }
+    }
+
     /// Regex substitution with a callback, tracking positions for `CharMapping`.
     ///
     /// Matches that overlap already-replaced regions are skipped — exactly
@@ -625,6 +681,38 @@ impl TrackedText {
             });
             i < self.offset_entries.len() && self.offset_entries[i].orig_start < orig_end
         }
+    }
+
+    /// Current-text byte ranges occupied by committed replacement text,
+    /// ascending. Used by [`Self::replace_byte_ranges_around_replacements`].
+    fn replacement_byte_ranges(&self) -> Vec<(usize, usize)> {
+        let mut ranges = Vec::with_capacity(self.offset_entries.len());
+        let mut char_pos = 0usize;
+        let mut chars = self.current.char_indices().peekable();
+        for i in 0..self.offset_entries.len() {
+            let start = self.entry_current_start(i).max(0) as usize;
+            while char_pos < start {
+                if chars.next().is_none() {
+                    break;
+                }
+                char_pos += 1;
+            }
+            let start_byte = chars
+                .peek()
+                .map(|(byte, _)| *byte)
+                .unwrap_or(self.current.len());
+            let mut end_byte = start_byte;
+            let end = self.entry_current_end(i).max(0) as usize;
+            while char_pos < end {
+                let Some((byte, ch)) = chars.next() else {
+                    break;
+                };
+                end_byte = byte + ch.len_utf8();
+                char_pos += 1;
+            }
+            ranges.push((start_byte, end_byte));
+        }
+        ranges
     }
 
     /// Convert a codepoint position in the current text to the corresponding

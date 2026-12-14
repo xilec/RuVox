@@ -12,6 +12,7 @@ import { GenerationParamsDialog } from './GenerationParamsDialog';
 const SNAPSHOT = makeGenerationParams({
   model: { name: 'silero_v5_ru', sha256: 'ab12'.repeat(8) },
   code_block_mode: 'read',
+  image_mode: 'describe_link',
   normalized_text_sha256: 'cd34'.repeat(8),
   audio_bytes: 1536 * 1024,
 });
@@ -90,6 +91,7 @@ describe('GenerationParamsDialog', () => {
           audio_codec: null,
           audio_bytes: null,
           code_block_mode: null,
+          image_mode: null,
           normalized_text_sha256: null,
         },
       }),
@@ -98,8 +100,15 @@ describe('GenerationParamsDialog', () => {
     const body = document.body.textContent ?? '';
     expect(body).not.toContain('silero_v5_ru');
     // Every nulled row shows the placeholder: source, sample rate, model,
-    // code-block mode, asset mode, text checksum, and the audio row.
-    expect(body.split('—').length - 1).toBe(7);
+    // code-block mode, image mode, asset mode, text checksum, and the audio row.
+    expect(body.split('—').length - 1).toBe(8);
+  });
+
+  it('renders the image narration mode from the snapshot', () => {
+    render(makeEntry({ generation: makeGenerationParams({ image_mode: 'describe_link' }) }));
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('Картинки');
+    expect(body).toContain('описание и ссылка');
   });
 
   it('renders the hardlink mode and its fallback count', () => {
