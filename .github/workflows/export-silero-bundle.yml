@@ -28,13 +28,13 @@ jobs:
     # which is exactly what mirror throttling makes slow.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -60,7 +60,7 @@ jobs:
           find bundle -maxdepth 1 -type f -exec cp {} release-files/ \;
 
       - name: Upload release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: "silero-models-${{ inputs.model }}"
           name: "Silero ONNX bundle (${{ inputs.model }})"
