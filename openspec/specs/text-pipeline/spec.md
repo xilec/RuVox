@@ -940,10 +940,18 @@ consumed together with a range as well: "~" and "≈" read "примерно о�
 genitive ("~10–14 тыс." → "примерно от десяти до четырнадцати тысяч"). The
 prefix SHALL be consumed together with a number whose digits are glued to a
 Latin letter run, read as the number in the prefix's case followed by the
-letters' names ("~3B" → "около трёх би", "≈3B" → "примерно три би", "~30k" →
-"около тридцати кей"). A Latin letter run glued to a number without an
-approximation prefix SHALL stay with the abbreviation layer ("46k" → "сорок
-шесть кей").
+letters' names ("~3B" → "около трёх би", "≈3B" → "примерно три би"). A
+lower-case "k" glued to a plain integer SHALL read as the thousand scale
+instead of a letter name: the count takes the correctly declined
+"тысяча/тысячи/тысяч" ("30k" → "тридцать тысяч", "1k" → "тысяча", "46k" →
+"сорок шесть тысяч"). The scale SHALL be claimed with or without an
+approximation prefix and for a range whose right bound carries it ("~30k" →
+"около тридцати тысяч", "30–35k токенов" → "от тридцати до тридцати пяти
+тысяч токенов"). An upper-case "K" keeps the letter name, because it names a
+resolution standard ("4K" → "четыре кей"), and any other Latin letter run
+glued to a number without an approximation prefix SHALL stay with the
+abbreviation layer ("Qwen4-35B-A3B" → "квен четыре-тридцать пять би-эй три
+би").
 
 A range or percentage construct whose context is English (the Numbers rule) SHALL
 be read in English on the narrated route: a range reads "<left> to <right>"
@@ -1035,22 +1043,21 @@ covered by one prose-Latin span.
 - GIVEN the inputs "~10–14 тыс. токенов" and "~30–35k токенов"
 - WHEN the pipeline processes them with the reference profile
 - THEN they read as "примерно от десяти до четырнадцати тысяч токенов" and
-  "примерно от тридцати до тридцати пяти кей токенов", and no "~" remains in
-  the output
+  "примерно от тридцати до тридцати пяти тысяч токенов", and no "~" remains
+  in the output
 
 #### Scenario: Approximated number with a letter run
 
 - GIVEN the inputs "~3B", "~30k" and "≈3B"
 - WHEN the pipeline processes them with the reference profile
-- THEN they read as "около трёх би", "около тридцати кей" and "примерно три
-  би", and no approximation symbol or raw digit remains in the output
+- THEN they read as "около трёх би", "около тридцати тысяч" and "примерно
+  три би", and no approximation symbol or raw digit remains in the output
 
 #### Scenario: A letter run without a prefix stays with the abbreviation layer
 
-- GIVEN the inputs "46k" and "Qwen4-35B-A3B"
-- WHEN the pipeline processes them with the reference profile
-- THEN they read as "сорок шесть кей" and "квен четыре-тридцать пять би-эй три
-  би"
+- GIVEN the input "Qwen4-35B-A3B"
+- WHEN the pipeline processes it with the reference profile
+- THEN it reads as "квен четыре-тридцать пять би-эй три би"
 
 #### Scenario: Range shares a scale word
 
@@ -1071,6 +1078,25 @@ covered by one prose-Latin span.
 - WHEN the pipeline processes it
 - THEN the range reads "тен ту твенти пёрсэнт" and neither bound is a Russian
   numeral
+
+#### Scenario: Letter k reads as the thousand scale
+
+- GIVEN the inputs "30k подписчиков", "1k" and "46k"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "тридцать тысяч подписчиков", "тысяча" and "сорок шесть
+  тысяч"
+
+#### Scenario: Uppercase K keeps the letter name
+
+- GIVEN the input "4K видео"
+- WHEN the pipeline processes it with the reference profile
+- THEN it reads as "четыре кей видео"
+
+#### Scenario: A range with the thousand scale reads both bounds
+
+- GIVEN the input "30–35k токенов"
+- WHEN the pipeline processes it with the reference profile
+- THEN the range reads "от тридцати до тридцати пяти тысяч токенов"
 
 #### Scenario: English-context range is spelled on the native route
 
