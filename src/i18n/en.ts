@@ -264,20 +264,6 @@ export const en: Record<MessageKey, string> = {
   'settings.coerced_alert': 'The saved engine is unavailable — the default engine was selected; download its model in Models and voices.',
   'settings.availability.probing_python': 'Checking for the Python stack…',
   'settings.availability.probing_bundle': 'Checking for the model bundle…',
-  'settings.engine.reason_silero_native': 'Silero (native): {0}',
-  'settings.engine.reason_teratts': 'TeraTTSv2: {0}',
-  'settings.engine.reason_gigaedge': 'GigaEdge: {0}',
-  'settings.bundle.downloading': 'Downloading models: {0} ({1}%)',
-  'settings.bundle.download_button': 'Download Silero models (~230 MB)',
-  'settings.bundle.download_teratts': 'Download TeraTTS models (~410 MB)',
-  'settings.bundle.download_gigaedge': 'Download GigaEdge models (~220 MB)',
-  'settings.bundle.finished.title': 'Model bundle downloaded',
-  'settings.bundle.finished.message':
-    'The "Silero (native)" engine is now available.',
-  'settings.bundle.finished.message_teratts':
-    'The "TeraTTSv2" engine is now available.',
-  'settings.bundle.finished.message_gigaedge':
-    'The "GigaEdge" engine is now available.',
   'settings.teratts_voice.label': 'TeraTTSv2 voice',
   'settings.teratts_voice.description':
     'Voices from the installed bundle; ru_m5 is the default.',
