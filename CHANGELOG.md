@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 
 ### Fixed
+- **A range with a shared letter suffix reads both bounds.** `30–35B токенов`
+  reads «от тридцати до тридцати пяти би токенов» instead of leaving the left
+  bound as raw digits, while a compound token such as `4-35B-A3B` keeps its
+  reading.
+
 - **The approximation sign is spoken before a range and before a
   letter-suffixed number.** `~3B` reads «около трёх би», `~30k` — «около
   тридцати кей», `~10–14 тыс.` — «примерно от десяти до четырнадцати тысяч»,
