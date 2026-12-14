@@ -17,7 +17,6 @@ const requiredUrl = (name) => {
 };
 
 /**
-/**
  * Injected before the app loads: replaces Tauri's IPC with the test bridge.
  * Event-plugin commands stay local, but the bundle download events are
  * polled from the bridge and replayed into those local listeners.

@@ -41,7 +41,12 @@ function shimHarness(responses = []) {
     },
     clearTimeout: (id) => timers.delete(id),
   };
-  const load = () => vm.runInNewContext(bridgeShimSource('http://127.0.0.1:17890'), sandbox);
+  const load = () => {
+    // A new document drops the previous shim's pending timers and listeners.
+    timers.clear();
+    pageEvents.clear();
+    vm.runInNewContext(bridgeShimSource('http://127.0.0.1:17890'), sandbox);
+  };
   load();
   const tick = async () => {
     const next = timers.entries().next().value;
@@ -230,13 +235,29 @@ test('bridge shim keeps its cursor on idle, failed and stale polls', async () =>
   assert.deepEqual(h.calls.map((call) => JSON.parse(call.init.body).cursor), [0, 7, 7, 7]);
 });
 
-test('bridge shim resumes the cursor after a page reload', async () => {
-  const h = shimHarness([{ events: [], next_cursor: 3 }]);
+test('bridge shim resumes the cursor after a page reload without replaying events', async () => {
+  const h = shimHarness([{
+    events: [{ seq: 1, name: 'bundle_download_finished', payload: { ok: true } }],
+    next_cursor: 1,
+  }]);
+  const first = h.internals();
+  const before = [];
+  const firstId = first.transformCallback(() => before.push('finished'));
+  await first.invoke('plugin:event|listen', { event: 'bundle_download_finished', handler: firstId });
   await h.tick();
-  assert.equal([...h.storage.values()][0], '3');
+  await h.tick();
+  assert.deepEqual(before, ['finished']);
+  assert.equal([...h.storage.values()][0], '1');
+
   h.load();
+  const second = h.internals();
+  const after = [];
+  const secondId = second.transformCallback(() => after.push('finished'));
+  await second.invoke('plugin:event|listen', { event: 'bundle_download_finished', handler: secondId });
   await h.tick();
-  assert.deepEqual(JSON.parse(h.calls[1].init.body), { cursor: 3 });
+  assert.deepEqual(JSON.parse(h.calls[1].init.body), { cursor: 1 });
+  await h.tick();
+  assert.deepEqual(after, [], 'a reload must not redeliver already dispatched events');
 });
 
 test('bridge shim stops polling on pagehide', async () => {
