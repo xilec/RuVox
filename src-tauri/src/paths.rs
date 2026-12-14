@@ -16,6 +16,30 @@
 
 use std::path::PathBuf;
 
+/// Per-run data-root override for E2E tests (`RUVOX_DATA_DIR`).
+///
+/// All per-user state resolves through [`data_root`]: config, history, audio,
+/// model bundles, logs and previews move together into the fresh directory an
+/// E2E run provides. Unset (the normal case) every path stays exactly where it
+/// was; this is not a new layer to configure, just one override at the source.
+pub(crate) fn env_data_root() -> Option<PathBuf> {
+    std::env::var_os("RUVOX_DATA_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Directory holding rotated log files under the E2E override. `None` means
+/// the caller should use Tauri's platform log dir.
+pub fn log_root() -> Option<PathBuf> {
+    env_data_root().map(|root| root.join("logs"))
+}
+
+/// Directory holding ephemeral pronunciation previews under the E2E override.
+/// `None` means the caller should use Tauri's platform cache dir.
+pub fn preview_root() -> Option<PathBuf> {
+    env_data_root().map(|root| root.join("preview"))
+}
+
 /// App data dir name on Windows — MUST equal `identifier` in
 /// `tauri.conf.json`; the NSIS uninstaller deletes exactly this dir.
 #[cfg(any(windows, test))]
@@ -23,6 +47,9 @@ const WINDOWS_DATA_DIR_NAME: &str = "com.ruvox.app";
 
 /// Root for `history.json` and `audio/` (the per-user data root).
 pub fn data_root() -> Option<PathBuf> {
+    if let Some(root) = env_data_root() {
+        return Some(root);
+    }
     #[cfg(windows)]
     {
         Some(dirs::data_local_dir()?.join(WINDOWS_DATA_DIR_NAME))
@@ -39,6 +66,9 @@ pub fn data_root() -> Option<PathBuf> {
 /// splitting config into Roaming would buy nothing (no cache-cleaner hazard)
 /// and would touch the NSIS uninstaller contract.
 pub fn config_root() -> Option<PathBuf> {
+    if env_data_root().is_some() {
+        return data_root();
+    }
     #[cfg(windows)]
     {
         data_root()
@@ -53,6 +83,11 @@ pub fn config_root() -> Option<PathBuf> {
 /// `xdg-data-config-layout` used on Linux. `None` on Windows, which never had
 /// a volatile-cache layout to migrate away from.
 pub fn legacy_cache_root() -> Option<PathBuf> {
+    // An isolated E2E profile must never inherit the real user's history:
+    // migration would pull old data into the fresh run's directory.
+    if env_data_root().is_some() {
+        return None;
+    }
     #[cfg(windows)]
     {
         None
@@ -65,18 +100,7 @@ pub fn legacy_cache_root() -> Option<PathBuf> {
 
 /// Root for TTS model downloads (silero-native, TeraTTSv2 and GigaEdge bundles).
 pub fn voices_root() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        Some(
-            dirs::data_local_dir()?
-                .join(WINDOWS_DATA_DIR_NAME)
-                .join("voices"),
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        Some(dirs::data_local_dir()?.join("ruvox").join("voices"))
-    }
+    Some(data_root()?.join("voices"))
 }
 
 /// User dictionary file (change `user-dictionary`): config root, alongside

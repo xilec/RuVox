@@ -4,6 +4,8 @@
     // Utility scripts for external tools (KWin scripting, screenshots) —
     // used by shell, invisible to knip's static analysis.
     "scripts/**",
+    // E2E runner scripts are launched by node/CI, not imported by the app.
+    "e2e/**",
     // Agent-skill helper scripts (normalization-audit scans): run by hand
     // from a skill, not imported by the app or the test suite.
     ".agents/**"

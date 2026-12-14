@@ -2130,9 +2130,12 @@ pub async fn get_cache_dir(state: State<'_, AppState>) -> CmdResult<String> {
 /// manager so the user can grab logs for a support request.
 #[tauri::command]
 pub async fn get_log_dir<R: Runtime>(app: AppHandle<R>) -> CmdResult<String> {
-    let dir = app.path().app_log_dir().map_err(|e| {
-        CommandError::internal("logs.dir_resolve_failed", vec![]).with_message(e.to_string())
-    })?;
+    let dir = match crate::paths::log_root() {
+        Some(dir) => dir,
+        None => app.path().app_log_dir().map_err(|e| {
+            CommandError::internal("logs.dir_resolve_failed", vec![]).with_message(e.to_string())
+        })?,
+    };
     // The logger creates the dir lazily on first write; create it now so the
     // frontend can reveal a real path even before any log line is flushed.
     // Run on a blocking thread so this async command does not park the

@@ -1,6 +1,8 @@
 pub mod audio;
 pub mod commands;
 pub mod dictionary;
+#[cfg(feature = "e2e-bridge")]
+pub mod e2e_bridge;
 pub mod import;
 pub mod paths;
 pub mod pipeline;
@@ -9,6 +11,12 @@ pub mod state;
 pub mod storage;
 pub mod tray;
 pub mod tts;
+
+/// Whether the test-only bridge is compiled into this binary (gate probe for
+/// the cfg-based tests below). Deliberately not a `const fn`.
+pub fn e2e_bridge_compiled() -> bool {
+    cfg!(feature = "e2e-bridge")
+}
 
 #[cfg(test)]
 mod test_support;
@@ -766,8 +774,15 @@ fn logging_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .ok()
         .and_then(|v| v.parse::<log::LevelFilter>().ok())
         .unwrap_or(log::LevelFilter::Info);
-
-    let mut targets = vec![Target::new(TargetKind::LogDir { file_name: None })];
+    // E2E runs point RUVOX_DATA_DIR at a fresh profile; their log files must
+    // follow it instead of landing in the developer's real log dir.
+    let mut targets = match crate::paths::log_root() {
+        Some(path) => vec![Target::new(TargetKind::Folder {
+            path,
+            file_name: None,
+        })],
+        None => vec![Target::new(TargetKind::LogDir { file_name: None })],
+    };
     if cfg!(debug_assertions) {
         targets.push(Target::new(TargetKind::Stdout));
     }
@@ -858,7 +873,10 @@ pub fn run() {
             // and exit instead of panicking (issue #223).
             let storage = Arc::new(match StorageService::new() {
                 Ok(service) => service,
-                Err(e) => show_startup_storage_error(e, app.path().app_log_dir().ok()),
+                Err(e) => show_startup_storage_error(
+                    e,
+                    crate::paths::log_root().or_else(|| app.path().app_log_dir().ok()),
+                ),
             });
             // An unreadable config falls back to the factory default (off):
             // no tray icon and close-to-quit, the same behavior the close gate
@@ -876,12 +894,15 @@ pub fn run() {
             // #349): the app cache dir keeps them out of user data, and the
             // command deletes each file as soon as it is read. Resolved here
             // so the startup sweep below and the managed state share one path.
-            let preview_dir = app.path().app_cache_dir().unwrap_or_else(|e| {
-                tracing::warn!(
-                    "preview: app cache dir unavailable ({e}); falling back to the data dir"
-                );
-                storage.data_dir().join("preview-cache")
-            });
+            let preview_dir = match crate::paths::preview_root() {
+                Some(dir) => dir,
+                None => app.path().app_cache_dir().unwrap_or_else(|e| {
+                    tracing::warn!(
+                        "preview: app cache dir unavailable ({e}); falling back to the data dir"
+                    );
+                    storage.data_dir().join("preview-cache")
+                }),
+            };
             spawn_audio_migration_and_cleanup(Arc::clone(&storage), preview_dir.clone());
             // Plays preview WAVs outside the webview's media stack (issue
             // #349). The directory is the same `<cache>/preview` the sweep
@@ -965,6 +986,11 @@ pub fn run() {
                 preview_lock,
             });
 
+            // Test-only bridge: compiled out unless the feature is on, and
+            // inert unless RUVOX_E2E_BRIDGE_PORT is set.
+            #[cfg(feature = "e2e-bridge")]
+            crate::e2e_bridge::start(app.handle().clone());
+
             // Startup channel check is intentionally fire-and-forget and
             // throttled by the module's 24-hour cache. An offline machine
             // keeps working from the installed bundle and Settings shows the
@@ -1044,7 +1070,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{hide_into_tray, should_hide_to_tray};
+    use super::{e2e_bridge_compiled, hide_into_tray, should_hide_to_tray};
     use crate::test_support::build_test_app;
 
     /// The window is hidden into the tray only when the setting is on *and* a
@@ -1079,5 +1105,25 @@ mod tests {
         config.hide_to_tray_on_close = false;
         storage.save_config(&config).unwrap();
         assert!(!should_hide_to_tray(&handle));
+    }
+
+    /// Without the feature the bridge module does not exist: even naming
+    /// `crate::e2e_bridge` here would be a compile error in this build.
+    #[cfg(not(feature = "e2e-bridge"))]
+    #[test]
+    fn e2e_bridge_symbols_are_absent_without_the_feature() {
+        assert!(!e2e_bridge_compiled());
+    }
+
+    /// With the feature on, the bridge module and its dispatcher are present.
+    #[cfg(feature = "e2e-bridge")]
+    #[test]
+    fn e2e_bridge_symbols_are_present_with_the_feature() {
+        let request = crate::e2e_bridge::InvokeRequest {
+            cmd: "get_config".into(),
+            args: serde_json::Value::Null,
+        };
+        assert_eq!(request.cmd, "get_config");
+        assert!(e2e_bridge_compiled());
     }
 }

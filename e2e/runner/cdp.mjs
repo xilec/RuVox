@@ -1,0 +1,73 @@
+// Minimal CDP client for the E2E runner. Node 24 provides global WebSocket.
+// Only the commands the runner uses are wrapped; no external dependency.
+import { writeFile } from 'node:fs/promises';
+
+export class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.events = [];
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && this.pending.has(message.id)) {
+        const { resolve, reject } = this.pending.get(message.id);
+        this.pending.delete(message.id);
+        if (message.error) reject(new Error(JSON.stringify(message.error)));
+        else resolve(message.result);
+      } else if (message.method) {
+        this.events.push(message);
+      }
+    });
+  }
+
+  static async attach(cdpBase, url) {
+    const target = await fetch(
+      `${cdpBase}/json/new?${encodeURIComponent(url)}`,
+      { method: 'PUT' },
+    ).then((r) => r.json());
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+    return new Cdp(ws);
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evaluate(expression) {
+    const result = await this.send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.text);
+    }
+    return result.result.value;
+  }
+
+  async screenshot(path) {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(path, Buffer.from(data, 'base64'));
+  }
+
+  async waitForReady() {
+    for (let i = 0; i < 100; i++) {
+      if ((await this.evaluate('document.readyState')) === 'complete') return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('page did not become ready');
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
