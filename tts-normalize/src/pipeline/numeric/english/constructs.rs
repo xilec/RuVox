@@ -45,6 +45,12 @@ fn read_number(span: &Span, number: &Number, expand_units: bool) -> Option<Strin
     if number.is_plain_integer() && trailing.is_none() && number.currency_prefix.is_none() {
         return None;
     }
+    // A glued letter run ("3B") has no wording in this reader: the Russian
+    // reading names the letters, so the construct stays with it instead of
+    // silently dropping them.
+    if number.letters.is_some() {
+        return None;
+    }
     // Comma decimals, slash fractions and pre-release versions keep the
     // Russian reading: their wording is out of scope for this change.
     if number.comma_frac.is_some()
@@ -166,6 +172,15 @@ fn date_words(date: Date) -> Option<String> {
 }
 
 fn read_range(span: &Span, left: &Number, right: &Number) -> Option<String> {
+    // A prefix and a glued letter run belong to the Russian reading, which
+    // speaks both; this reader would drop them.
+    if left.approx.is_some()
+        || right.approx.is_some()
+        || left.letters.is_some()
+        || right.letters.is_some()
+    {
+        return None;
+    }
     let left_words = bound_words(left)?;
     let right_words = bound_words(right)?;
     let mut words = format!("{left_words} to {right_words}");

@@ -83,6 +83,12 @@ fn read_number(span: &Span, number: &Number, text: &str, units: bool) -> Option<
         reading.push_str(&noun);
     }
 
+    if let Some(letters) = &number.letters {
+        // A glued letter run keeps its own names: "3B" reads «три би».
+        reading.push(' ');
+        reading.push_str(&letter_readings(letters)?);
+    }
+
     if let Some(approx) = number.approx {
         let prefix = match approx {
             Approx::Tilde => "около",
@@ -100,6 +106,18 @@ fn read_number(span: &Span, number: &Number, text: &str, units: bool) -> Option<
         reading = format!("{prefix} {reading}");
     }
     Some(reading)
+}
+
+/// The names of a glued Latin letter run, one word per letter ("3B" → «би»).
+///
+/// The table is the one the abbreviation and code-identifier normalizers read,
+/// so a letter sounds the same in prose, in an abbreviation and in a number.
+fn letter_readings(run: &str) -> Option<String> {
+    let names: Option<Vec<&'static str>> = run
+        .chars()
+        .map(crate::pipeline::normalizers::english::letter_name)
+        .collect();
+    Some(names?.join(" "))
 }
 
 fn owns_measurement(trailing: Option<Trailing>) -> bool {
@@ -853,17 +871,25 @@ fn read_range(
     if year_range && !(plain_bounds && is_year(l) && is_year(r)) {
         return None;
     }
+    // A prefix on the range lives in its left bound and is spoken once. A
+    // range reads «примерно от … до …»: «около» governs a single quantity and
+    // cannot open a range.
+    let prefix = match left.approx {
+        Some(Approx::PlusMinus) => "плюс-минус ",
+        Some(Approx::Tilde | Approx::Almost) => "примерно ",
+        None => "",
+    };
 
     if plain_bounds && is_year(l) && is_year(r) {
         if year_range {
             return Some(format!(
-                "с {} по {} год",
+                "{prefix}с {} по {} год",
                 morphology::ordinal(l, Gender::Masculine, Case::Genitive),
                 morphology::ordinal(r, Gender::Masculine, Case::Accusative)
             ));
         }
         return Some(format!(
-            "от {} до {}",
+            "{prefix}от {} до {}",
             morphology::ordinal(l, Gender::Masculine, Case::Genitive),
             morphology::ordinal(r, Gender::Masculine, Case::Genitive)
         ));
@@ -872,7 +898,7 @@ fn read_range(
     if plain_bounds && span.trailing.is_none() && r == l + 1 {
         let gender = lexicon::noun_gender(&next_word(text, span.end));
         return Some(format!(
-            "{}-{}",
+            "{prefix}{}-{}",
             morphology::count(l, gender, Case::Nominative),
             morphology::count(r, gender, Case::Nominative)
         ));
@@ -881,7 +907,16 @@ fn read_range(
     if !units && owns_measurement(span.trailing) {
         return None;
     }
-    let mut out = format!("от {} до {}", bound_genitive(left)?, bound_genitive(right)?);
+    let mut out = format!(
+        "{prefix}от {} до {}",
+        bound_genitive(left)?,
+        bound_genitive(right)?
+    );
+    if let Some(letters) = &right.letters {
+        // A letter run glued to the right bound is shared by the range.
+        out.push(' ');
+        out.push_str(&letter_readings(letters)?);
+    }
     if let Some(trailing) = span.trailing {
         match trailing.kind {
             TrailingKind::Percent => out.push_str(" процентов"),
@@ -900,6 +935,14 @@ fn read_range(
             TrailingKind::Currency(currency) => {
                 out.push(' ');
                 out.push_str(currency.forms().2);
+            }
+            TrailingKind::Scale(scale) => {
+                out.push(' ');
+                out.push_str(scale.forms().2);
+                if let Some(currency) = trailing.currency {
+                    out.push(' ');
+                    out.push_str(currency.forms().2);
+                }
             }
             _ => {}
         }

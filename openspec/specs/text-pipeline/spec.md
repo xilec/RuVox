@@ -912,14 +912,14 @@ in 1000–2199 SHALL use the ordinal genitive ("от двухтысячного 
 тысячи двадцать четвёртого"). A year range followed by "годы", "гг.", "год",
 "годах" or "годов" SHALL read "с <ordinal genitive> по <ordinal accusative>
 год" ("1812–1814 годы" → "с тысяча восемьсот двенадцатого по тысяча
-восемьсот четырнадцатый год").
-integers and whose right bound is the left bound plus one, with nothing attached
-after it, SHALL keep
-the hyphenated pair reading with both bounds as cardinals ("2-3 раза" →
-"два-три раза"). A range may share one trailing unit, percentage or currency;
-it SHALL be read in the plural genitive ("от пяти до десяти килограммов", "от
-десяти до двадцати процентов"), and a fixed unit SHALL keep its own form. A
-fractional bound SHALL read as a fractional numeral ("от полутора до двух").
+восемьсот четырнадцатый год"). A range whose bounds are plain integers and
+whose right bound is the left bound plus one, with nothing attached after it,
+SHALL keep the hyphenated pair reading with both bounds as cardinals ("2-3
+раза" → "два-три раза"). A range may share one trailing unit, percentage,
+currency or scale word; it SHALL be read in the plural genitive ("от пяти до
+десяти килограммов", "от десяти до двадцати процентов", "от десяти до
+четырнадцати тысяч"), and a fixed unit SHALL keep its own form. A fractional
+bound SHALL read as a fractional numeral ("от полутора до двух").
 
 The layer SHALL read percentages `N%` with or without a space as number words
 plus the correctly declined "процент/процента/процентов". A decimal
@@ -932,9 +932,18 @@ number after a genitive trigger — "от", "до", "с", "со", "из", "ок�
 5 %" read their bounds in the genitive.
 
 The layer SHALL read approximation prefixes and suffixes together with the
-number: "~" → "около" plus the genitive ("около пяти"), "≈" → "примерно"
-("примерно пять"), "±" → "плюс-минус" ("плюс-минус пять"), and a trailing "+"
-→ "и больше" ("пять и больше").
+construct that follows them: "~" → "около" plus the genitive ("около пяти"),
+"≈" → "примерно" ("примерно пять"), "±" → "плюс-минус" ("плюс-минус пять"),
+and a trailing "+" → "и больше" ("пять и больше"). The prefix SHALL be
+consumed together with a range as well: "~" and "≈" read "примерно от <X> до
+<Y>", "±" reads "плюс-минус от <X> до <Y>", and both bounds stay in the
+genitive ("~10–14 тыс." → "примерно от десяти до четырнадцати тысяч"). The
+prefix SHALL be consumed together with a number whose digits are glued to a
+Latin letter run, read as the number in the prefix's case followed by the
+letters' names ("~3B" → "около трёх би", "≈3B" → "примерно три би", "~30k" →
+"около тридцати кей"). A Latin letter run glued to a number without an
+approximation prefix SHALL stay with the abbreviation layer ("46k" → "сорок
+шесть кей").
 
 A range or percentage construct whose context is English (the Numbers rule) SHALL
 be read in English on the narrated route: a range reads "<left> to <right>"
@@ -1020,6 +1029,34 @@ covered by one prose-Latin span.
 - WHEN the pipeline processes them with the reference profile
 - THEN they read as "около пяти минут", "примерно пять минут", "плюс-минус
   пять" and "пять и больше"
+
+#### Scenario: Approximated range
+
+- GIVEN the inputs "~10–14 тыс. токенов" and "~30–35k токенов"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "примерно от десяти до четырнадцати тысяч токенов" and
+  "примерно от тридцати до тридцати пяти кей токенов", and no "~" remains in
+  the output
+
+#### Scenario: Approximated number with a letter run
+
+- GIVEN the inputs "~3B", "~30k" and "≈3B"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "около трёх би", "около тридцати кей" and "примерно три
+  би", and no approximation symbol or raw digit remains in the output
+
+#### Scenario: A letter run without a prefix stays with the abbreviation layer
+
+- GIVEN the inputs "46k" and "Qwen4-35B-A3B"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "сорок шесть кей" and "квен четыре-тридцать пять би-эй три
+  би"
+
+#### Scenario: Range shares a scale word
+
+- GIVEN the input "10–14 тыс."
+- WHEN the pipeline processes it with the reference profile
+- THEN the range reads "от десяти до четырнадцати тысяч"
 
 #### Scenario: Genitive trigger makes the bound genitive
 
