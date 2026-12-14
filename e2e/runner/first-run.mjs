@@ -5,13 +5,9 @@
 // success is asserted from real backend state plus the files on disk under
 // the isolated RUVOX_DATA_DIR.
 //
-// LIMITATION: the S1 bridge does not forward backend Tauri events to the
-// browser yet. The event shim below records the frontend's local event
-// listeners so this runner can deliver progress and terminal events into the
-// UI. Progress payloads are computed from the fixture's real manifest; the
-// terminal event is emitted only after `get_available_engines` reports the
-// real bundle as installed. Delete this workaround once the bridge forwards
-// events, keeping the backend and disk assertions unchanged.
+// Bundle download progress and the terminal notification are observed from
+// the real backend bundle_download_* events replayed by the harness shim.
+// Backend-state and on-disk assertions remain independent of the UI.
 //
 // Run from the Nix dev shell:
 //   node e2e/runner/first-run.mjs
@@ -125,11 +121,6 @@ try {
   assert.equal(initialConfig.engine, 'teratts', 'fresh profile must use the default engine');
 
   state = await openScenario('first-run');
-  // Both scripts are registered on the same CDP session and run in order on
-  // every new document: the harness shim first, then the event recorder.
-  await state.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: eventShimSource() });
-  await state.cdp.send('Page.reload', { ignoreCache: true });
-  await state.cdp.waitForReady();
 
   await cdpWait(
     state.cdp,
@@ -173,21 +164,8 @@ try {
     const clicked = await clickButton(cdp, 'Скачать (~410 МБ)');
     assert.ok(clicked, 'download button was not found');
 
-    // Synthetic progress UI (see header): payloads come from the real fixture
-    // manifest, not from a guessed UI state.
-    const half = Math.floor(payload.size / 2);
-    const emitted = await cdp.evaluate(`(() => {
-      const emit = window.__e2eEmit;
-      if (typeof emit !== 'function') return 0;
-      emit('bundle_download_started', { engine: 'teratts' });
-      emit('bundle_download_progress', {
-        engine: 'teratts', file: ${JSON.stringify(payload.path)},
-        file_idx: 0, total_files: 1,
-        downloaded_bytes: ${half}, total_bytes: ${payload.size}, skipped: false,
-      });
-      return 2;
-    })()`);
-    assert.equal(emitted, 2, 'event shim is missing from the page');
+    // The progress bar is driven by the backend's real progress event; its
+    // file path comes from the manifest the app actually downloaded.
 
     const progress = await cdpWait(cdp, `(() => {
       const dialog = Array.from(document.querySelectorAll('[role=dialog]')).find((d) =>
@@ -195,23 +173,19 @@ try {
       const bar = dialog?.querySelector('[role=progressbar]');
       if (!bar) return null;
       return { percent: Number(bar.getAttribute('aria-valuenow')) };
-    })()`, 'download progress UI', 15_000);
-    assert.ok(progress.percent > 0 && progress.percent < 100, 'progress bar did not move');
-    return { click: 'Скачать (~410 МБ)', syntheticEvents: emitted, progress };
+    })()`, 'download progress UI', 15_000, 25);
+    assert.ok(progress.percent > 0 && progress.percent <= 100, 'progress bar did not move');
+    return { click: 'Скачать (~410 МБ)', progress };
   });
 
-  // The real command was started by the click above. Only real backend state
-  // may unlock the terminal UI event.
+  // The real command was started by the click above; the terminal event and
+  // engine activation come from the backend, not from the runner.
   const engines = await waitUntil('real download in backend', async () => {
     const actual = await invoke('get_available_engines');
     return actual?.teratts?.available === true ? actual : null;
   }, 180_000);
 
   await step(state, 'download-success-ui', async (cdp) => {
-    const emitted = await cdp.evaluate(
-      "window.__e2eEmit('bundle_download_finished', { engine: 'teratts', ok: true })",
-    );
-    assert.equal(emitted, 1, 'terminal event shim is missing');
     const success = await cdpWait(cdp, `(() => {
       const dialogOpen = Array.from(document.querySelectorAll('[role=dialog]')).some((d) =>
         (d.textContent || '').includes('Движок по умолчанию — TeraTTSv2'));
@@ -223,7 +197,7 @@ try {
     })()`, 'success notification', 15_000);
     const config = await invoke('get_config');
     assert.equal(config.engine, 'teratts', 'bundle activation did not persist');
-    return { syntheticEvents: emitted, success, persistedEngine: config.engine };
+    return { success, persistedEngine: config.engine };
   });
 
   await step(state, 'bundle-on-disk', async () => {
@@ -311,8 +285,8 @@ async function waitUntil(label, check, timeoutMs = 60_000, intervalMs = 250) {
   throw new Error(`${label} timed out after ${timeoutMs} ms${lastError ? `: ${lastError.message}` : ''}`);
 }
 
-async function cdpWait(cdp, expression, label, timeoutMs = 30_000) {
-  return waitUntil(label, () => cdp.evaluate(expression), timeoutMs, 200);
+async function cdpWait(cdp, expression, label, timeoutMs = 30_000, intervalMs = 200) {
+  return waitUntil(label, () => cdp.evaluate(expression), timeoutMs, intervalMs);
 }
 
 async function invoke(cmd, args = {}) {
@@ -401,36 +375,6 @@ async function appBinary() {
     throw new Error(`cargo build failed (exit ${code}); see tmp/e2e/first-run/logs/build.log`);
   }
   return binary;
-}
-
-function eventShimSource() {
-  // Keep Tauri events local (foundation behaviour) but expose a recorder to
-  // the runner. Real event forwarding is a separate follow-up task.
-  return `(() => {
-  const internals = window.__TAURI_INTERNALS__;
-  const originalInvoke = internals.invoke;
-  const listeners = new Map();
-  window.__e2eEmit = (event, payload) => {
-    const ids = listeners.get(event) || [];
-    for (const id of ids) internals.runCallback(id, { event, payload });
-    return ids.length;
-  };
-  internals.invoke = async (cmd, args = {}) => {
-    if (cmd === 'plugin:event|listen') {
-      const ids = listeners.get(args.event) || [];
-      ids.push(args.handler);
-      listeners.set(args.event, ids);
-      return args.handler;
-    }
-    if (cmd === 'plugin:event|unlisten') {
-      for (const [event, ids] of listeners) {
-        listeners.set(event, ids.filter((id) => id !== args.eventId));
-      }
-      return null;
-    }
-    return originalInvoke(cmd, args);
-  };
-})();`;
 }
 
 function promptMetricsExpression() {

@@ -8,6 +8,60 @@ import { bridgeShimSource, openScenario, step } from './harness.mjs';
 import { Cdp } from './cdp.mjs';
 import { assertMirrored, buildLongText } from './preview-scroll.mjs';
 import { startChannelServer } from '../fixtures/channel-server.mjs';
+
+// Drives the shim's poll loop with a fake timer so cursor handling is
+// deterministic: each tick runs the one timer the shim currently has.
+function shimHarness(responses = []) {
+  const calls = [];
+  const timers = new Map();
+  const pageEvents = new Map();
+  const storage = new Map();
+  let nextTimer = 1;
+  let nextResponse = 0;
+  const sandbox = {
+    window: { addEventListener: (type, fn) => pageEvents.set(type, fn) },
+    navigator: {},
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, String(value)),
+    },
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      if (url.endsWith('/events')) {
+        const response = responses[nextResponse++] ?? { events: [], next_cursor: 0 };
+        if (response instanceof Error) throw response;
+        return { ok: true, json: async () => response };
+      }
+      return { ok: true, json: async () => ({ engine: 'teratts' }) };
+    },
+    setTimeout: (fn, ms) => {
+      const id = nextTimer++;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  };
+  const load = () => vm.runInNewContext(bridgeShimSource('http://127.0.0.1:17890'), sandbox);
+  load();
+  const tick = async () => {
+    const next = timers.entries().next().value;
+    if (!next) return false;
+    timers.delete(next[0]);
+    await next[1].fn();
+    return true;
+  };
+  return {
+    sandbox,
+    internals: () => sandbox.window.__TAURI_INTERNALS__,
+    calls,
+    tick,
+    timers,
+    pageEvents,
+    storage,
+    load,
+  };
+}
+
 test('channel fixture serves a verified manifest and payload', async () => {
   const { server, base, fixtures } = await startChannelServer();
   try {
@@ -71,6 +125,8 @@ test('bridge shim routes app invokes and keeps Tauri events local', async () => 
       calls.push({ url, init });
       return { ok: true, json: async () => ({ engine: 'teratts' }) };
     },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
   };
   vm.runInNewContext(bridgeShimSource('http://127.0.0.1:17890'), sandbox);
 
@@ -97,6 +153,127 @@ test('preview-scroll fixture produces a long, technical source', () => {
   assert.match(text, /getUserData\(\)/);
   assert.match(text, /https:\/\/example\.org/);
   assert.ok(text.length > 1000);
+});
+
+
+test('bridge shim polls events into the matching local listeners', async () => {
+  const h = shimHarness([{
+    events: [
+      { seq: 1, name: 'bundle_download_started', payload: { engine: 'teratts' } },
+      {
+        seq: 2,
+        name: 'bundle_download_progress',
+        payload: { engine: 'teratts', file: 'models/a.bin', downloaded_bytes: 8, total_bytes: 16 },
+      },
+    ],
+    next_cursor: 2,
+  }]);
+  const internals = h.internals();
+  const seen = [];
+  const started = internals.transformCallback((event) => seen.push(['started', event]));
+  const progress = internals.transformCallback((event) => seen.push(['progress', event]));
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_started', handler: started });
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_progress', handler: progress });
+  assert.equal(h.calls.length, 0, 'listen must not call the bridge');
+
+  assert.equal(await h.tick(), true);
+  assert.ok(h.calls[0].url.endsWith('/events'));
+  assert.deepEqual(JSON.parse(h.calls[0].init.body), { cursor: 0 });
+  assert.equal(seen.length, 0, 'events wait for their dispatch tick');
+  await h.tick();
+  await h.tick();
+  assert.deepEqual(seen.map((entry) => entry[0]), ['started', 'progress']);
+  assert.deepEqual(JSON.parse(JSON.stringify(seen[0][1])), {
+    event: 'bundle_download_started',
+    payload: { engine: 'teratts' },
+  });
+  assert.equal(seen[1][1].payload.file, 'models/a.bin');
+
+  await h.tick();
+  assert.deepEqual(JSON.parse(h.calls[1].init.body), { cursor: 2 });
+});
+
+test('bridge shim pages large responses without replaying delivered events', async () => {
+  const h = shimHarness([
+    {
+      events: [
+        { seq: 1, name: 'bundle_download_progress', payload: { step: 1 } },
+        { seq: 2, name: 'bundle_download_progress', payload: { step: 2 } },
+      ],
+      next_cursor: 2,
+    },
+    { events: [{ seq: 3, name: 'bundle_download_progress', payload: { step: 3 } }], next_cursor: 3 },
+  ]);
+  const internals = h.internals();
+  const seen = [];
+  const id = internals.transformCallback((event) => seen.push(event.payload.step));
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_progress', handler: id });
+
+  for (let i = 0; i < 6; i++) await h.tick();
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.deepEqual(h.calls.map((call) => JSON.parse(call.init.body).cursor), [0, 2, 3]);
+});
+
+test('bridge shim keeps its cursor on idle, failed and stale polls', async () => {
+  const h = shimHarness([
+    { events: [], next_cursor: 7 },
+    new Error('bridge not listening'),
+    { events: [{ seq: 5, name: 'bundle_download_finished', payload: { ok: true } }], next_cursor: 4 },
+  ]);
+  const internals = h.internals();
+  const seen = [];
+  const id = internals.transformCallback(() => seen.push('finished'));
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_finished', handler: id });
+
+  for (let i = 0; i < 4; i++) await h.tick();
+  assert.deepEqual(seen, [], 'a stale reply must not redeliver events');
+  assert.deepEqual(h.calls.map((call) => JSON.parse(call.init.body).cursor), [0, 7, 7, 7]);
+});
+
+test('bridge shim resumes the cursor after a page reload', async () => {
+  const h = shimHarness([{ events: [], next_cursor: 3 }]);
+  await h.tick();
+  assert.equal([...h.storage.values()][0], '3');
+  h.load();
+  await h.tick();
+  assert.deepEqual(JSON.parse(h.calls[1].init.body), { cursor: 3 });
+});
+
+test('bridge shim stops polling on pagehide', async () => {
+  const h = shimHarness();
+  await h.tick();
+  const before = h.calls.length;
+  h.pageEvents.get('pagehide')();
+  assert.equal(h.timers.size, 0);
+  assert.equal(await h.tick(), false);
+  assert.equal(h.calls.length, before);
+});
+
+test('bridge shim unlisten removes only the target callback', async () => {
+  const h = shimHarness([{
+    events: [{ seq: 1, name: 'bundle_download_started', payload: { engine: 'teratts' } }],
+    next_cursor: 1,
+  }]);
+  const internals = h.internals();
+  const kept = [];
+  const dropped = [];
+  const keptId = internals.transformCallback((event) => kept.push(event));
+  const droppedId = internals.transformCallback((event) => dropped.push(event));
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_started', handler: keptId });
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_started', handler: droppedId });
+  await internals.invoke('plugin:event|unlisten', {
+    event: 'bundle_download_started',
+    eventId: droppedId,
+  });
+  assert.equal(internals.listeners.get('bundle_download_started').size, 1);
+  await h.tick();
+  await h.tick();
+  assert.equal(kept.length, 1);
+  assert.equal(dropped.length, 0);
+  h.sandbox.window.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener(
+    'bundle_download_started', keptId,
+  );
+  assert.equal(internals.callbacks.has(keptId), false);
 });
 
 test('preview-scroll checks the receiver by relative position', () => {
