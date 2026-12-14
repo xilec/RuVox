@@ -1489,3 +1489,117 @@ fn sweep_stale_previews_removes_only_old_files() {
         0
     );
 }
+
+fn local_bundle_channel() -> &'static str {
+    static CHANNEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CHANNEL.get_or_init(|| {
+        use sha2::Digest;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let asset = b"small model payload";
+        let manifest = serde_json::json!({
+            "format_version": 1,
+            "bundle_version": 1,
+            "model_id": "test",
+            "model_version": "1",
+            "upstream_repo": "test/repo",
+            "upstream_revision": "abc",
+            "opset": 19,
+            "sample_rate": 44_100,
+            "created_at_utc": "2026-01-01T00:00:00Z",
+            "voices": [{ "id": "ru_m5", "language": "ru" }],
+            "files": [{
+                "path": "models/a.bin",
+                "asset": "models__a.bin",
+                "size": asset.len(),
+                "sha256": format!("{:x}", sha2::Sha256::digest(asset)),
+            }],
+        })
+        .to_string()
+        .into_bytes();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let channel = serde_json::json!({
+            "format_version": 1,
+            "asset": "teratts",
+            "bundle_version": "1",
+            "manifest_url": format!("{base}/manifest.json"),
+            "manifest_sha256": crate::tts::model_lifecycle::sha256_bytes(&manifest),
+            "size_bytes": manifest.len(),
+        })
+        .to_string()
+        .into_bytes();
+
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else {
+                    return;
+                };
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]);
+                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                let body: &[u8] = match path {
+                    "/channels/teratts.json" => &channel,
+                    "/manifest.json" => &manifest,
+                    "/models__a.bin" => asset,
+                    _ => b"not found",
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(body);
+            }
+        });
+        std::mem::forget(server);
+        base
+    })
+}
+
+fn assert_bundle_installed(t: &crate::test_support::TestApp) {
+    assert!(t.bundle_dir().join("manifest.json").is_file());
+    assert_eq!(
+        std::fs::read(t.bundle_dir().join("models/a.bin")).unwrap(),
+        b"small model payload"
+    );
+}
+
+#[tokio::test]
+async fn active_engine_can_download_its_missing_bundle() {
+    use crate::test_support::build_test_app_with_kind;
+
+    let base = local_bundle_channel();
+    // SAFETY: both tests in this module set the same value; no other test here
+    // resolves a channel URL concurrently.
+    unsafe {
+        std::env::set_var("RUVOX_MODEL_CHANNEL_BASE", format!("{base}/channels"));
+    }
+    let t = build_test_app_with_kind(EngineKind::TeraTts);
+    let result = super::download_teratts_bundle(t.state()).await;
+    unsafe { std::env::remove_var("RUVOX_MODEL_CHANNEL_BASE") };
+
+    result.expect("first-run install of the active engine's missing bundle succeeds");
+    assert_bundle_installed(&t);
+}
+
+#[tokio::test]
+async fn active_engine_can_install_its_missing_bundle_from_the_inventory() {
+    use crate::test_support::build_test_app_with_kind;
+
+    let base = local_bundle_channel();
+    // SAFETY: both tests in this module set the same value; no other test here
+    // resolves a channel URL concurrently.
+    unsafe {
+        std::env::set_var("RUVOX_MODEL_CHANNEL_BASE", format!("{base}/channels"));
+    }
+    let t = build_test_app_with_kind(EngineKind::TeraTts);
+    let result = super::install_model_asset(t.state(), "teratts".to_string()).await;
+    unsafe { std::env::remove_var("RUVOX_MODEL_CHANNEL_BASE") };
+
+    result.expect("inventory install of the active engine's missing bundle succeeds");
+    assert_bundle_installed(&t);
+}
