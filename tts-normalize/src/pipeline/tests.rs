@@ -2667,6 +2667,29 @@ fn doubled_spaces_in_an_image_title_are_trimmed() {
 }
 
 #[test]
+fn an_angle_bracket_destination_is_unwrapped() {
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_image_mode(ImageMode::DescribeLink);
+    let out = pipeline.process_text("![схема](<https://example.com/a.png>)");
+    assert!(
+        out.starts_with("Картинка с описанием: схема. Ссылка: "),
+        "unexpected describe_link output: {out}"
+    );
+    assert!(
+        !out.contains('<') && !out.contains('>'),
+        "angle brackets survived: {out}"
+    );
+    assert!(!out.contains("https://"), "raw URL survived: {out}");
+}
+
+#[test]
+fn an_image_with_an_empty_destination_still_reads() {
+    let mut pipeline = TTSPipeline::new();
+    assert_eq!(pipeline.process_text("![]()"), "Картинка без описания");
+    assert_eq!(pipeline.process_text("![]( )"), "Картинка без описания");
+}
+
+#[test]
 fn pipeline_whitespace_only_input() {
     let mut p = TTSPipeline::new();
     assert_eq!(p.process_text("   "), "");
