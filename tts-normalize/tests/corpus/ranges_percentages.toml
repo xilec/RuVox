@@ -455,3 +455,27 @@ status = "locked"
 input = "models 30–35B tokens"
 expected = "моделс от тридцати до тридцати пяти би токенс"
 note = "a shared letter run has no English wording, so its bounds read in the Russian register on both routes"
+
+[[case]]
+id = "ranges_percentages/approx-date"
+subcategory = "approximation"
+status = "locked"
+input = "~10.05.2026"
+expected = "примерно десятое мая две тысячи двадцать шестого года"
+note = "a date cannot take the genitive the prefix forces on a number, so it reads «примерно» before the nominative"
+
+[[case]]
+id = "ranges_percentages/approx-time"
+subcategory = "approximation"
+status = "locked"
+input = "~12:30"
+expected = "примерно двенадцать часов тридцать минут"
+note = "a time keeps its own case under a prefix"
+
+[[case]]
+id = "ranges_percentages/approx-dotted-number"
+subcategory = "approximation"
+status = "locked"
+input = "~10.05"
+expected = "примерно десять точка ноль пять"
+note = "dotted groups are read one by one and are not declined, so the prefix reads «примерно»"

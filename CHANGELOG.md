@@ -16,7 +16,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   reads «от тридцати до тридцати пяти би токенов» instead of leaving the left
   bound as raw digits, while a compound token such as `4-35B-A3B` keeps its
   reading.
-
+- **An approximation sign is spoken before a date, a time and a dotted
+  number.** `~10.05.2026` reads «примерно десятое мая две тысячи двадцать
+  шестого года», `~12:30` — «примерно двенадцать часов тридцать минут», and
+  `~10.05` — «примерно десять точка ноль пять»: a construct that cannot form the
+  prefix's genitive keeps its own case instead of taking a case it has none of.
 - **The approximation sign is spoken before a range and before a
   letter-suffixed number.** `~3B` reads «около трёх би», `~30k` — «около
   тридцати кей», `~10–14 тыс.` — «примерно от десяти до четырнадцати тысяч»,

@@ -360,6 +360,8 @@ pub(crate) struct Date {
     pub day: u32,
     pub month: u32,
     pub year: Option<u32>,
+    /// The approximation prefix the date was read with, rendered before it.
+    pub approx: Option<Approx>,
 }
 
 /// The trailing construct the number owns.
@@ -543,6 +545,12 @@ fn parse_approx(text: &str, pos: usize, approx: Approx, expand_units: bool) -> O
         Body::Range { mut left, right } => {
             left.approx = Some(approx);
             Body::Range { left, right }
+        }
+        // A date keeps its own case, so the prefix reads «примерно» and the
+        // date is not forced into the genitive the numeric bodies take.
+        Body::Date(mut date) => {
+            date.approx = Some(approx);
+            Body::Date(date)
         }
         _ => return None,
     };
@@ -1212,6 +1220,7 @@ fn classify_date(first: &str, second: &str, third: &str) -> Option<Date> {
         day,
         month,
         year: Some(year),
+        approx: None,
     })
 }
 
@@ -1253,7 +1262,12 @@ fn parse_month_date(text: &str, pos: usize) -> Option<Span> {
     Some(Span {
         start: pos,
         end,
-        body: Body::Date(Date { day, month, year }),
+        body: Body::Date(Date {
+            day,
+            month,
+            year,
+            approx: None,
+        }),
         trailing: None,
     })
 }
