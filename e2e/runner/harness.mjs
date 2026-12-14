@@ -2,17 +2,26 @@
 // screenshot steps and layout metrics.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { release as osRelease } from 'node:os';
 import path from 'node:path';
 import { Cdp } from './cdp.mjs';
 
 const env = (name, fallback) => process.env[name] ?? fallback;
+// Several tasks run their own app, CDP endpoint and bridge at the same time.
+// A silent default would drive another task's services, so every scenario
+// must name its own endpoints explicitly.
+const requiredUrl = (name) => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required; set the task-specific URL`);
+  return value;
+};
 
 /**
  * Injected before the app loads: replaces Tauri's IPC with the test bridge.
  * Event-plugin commands stay local — the bridge proxies app commands only.
  */
 export function bridgeShimSource(
-  bridgeUrl = env('E2E_BRIDGE_URL', 'http://127.0.0.1:17890'),
+  bridgeUrl = requiredUrl('E2E_BRIDGE_URL'),
 ) {
   return `
 window.__TAURI_INTERNALS__ = (() => {
@@ -62,9 +71,9 @@ Object.defineProperty(navigator, 'clipboard', {
 }
 
 export async function openScenario(name) {
-  const cdpBase = env('E2E_CDP_URL', 'http://127.0.0.1:9222');
-  const appUrl = env('E2E_APP_URL', 'http://127.0.0.1:1420');
-  const bridgeUrl = env('E2E_BRIDGE_URL', 'http://127.0.0.1:17890');
+  const cdpBase = requiredUrl('E2E_CDP_URL');
+  const appUrl = requiredUrl('E2E_APP_URL');
+  const bridgeUrl = requiredUrl('E2E_BRIDGE_URL');
   const artifactRoot = env('E2E_ARTIFACTS', 'artifacts/e2e/local');
   const dir = path.join(artifactRoot, name);
   await mkdir(dir, { recursive: true });
@@ -85,6 +94,7 @@ export async function openScenario(name) {
   await cdp.send('Page.reload', { ignoreCache: true });
   await cdp.waitForReady();
 
+  const version = await cdp.send('Browser.getVersion');
   const manifest = {
     scenario: name,
     started_at: new Date().toISOString(),
@@ -92,6 +102,8 @@ export async function openScenario(name) {
     bridge_url: bridgeUrl,
     commit: env('E2E_COMMIT', 'unknown'),
     browser: 'chrome-cdp',
+    browser_version: version.product.split('/').at(-1) ?? version.product,
+    os: `${process.platform} ${osRelease()}`,
     viewport: await cdp.evaluate(
       '({ width: window.innerWidth, height: window.innerHeight })',
     ),
@@ -111,6 +123,7 @@ export async function step(state, name, action) {
   } catch (error) {
     result = `error: ${error.message}`;
   }
+  await waitForDialogTransition(state.cdp);
   await state.cdp.screenshot(png);
   const bytes = await readFile(png);
   state.manifest.steps.push({
@@ -124,6 +137,30 @@ export async function step(state, name, action) {
   });
   if (result !== 'ok') throw new Error(`${name}: ${result}`);
   return detail;
+}
+// Mantine fades a modal in and out. A screenshot taken mid-transition
+// shows a half-transparent dialog, so hold it until visible dialogs settle.
+export const dialogSettledExpression = (timeoutMs = 2000) => `(async () => {
+  const deadline = Date.now() + ${timeoutMs};
+  const unsettled = () => Array.from(document.querySelectorAll(
+    '[role="dialog"], .mantine-Modal-dropdown'
+  )).filter((el) => {
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    // A dialog at opacity 0 is not painted yet or is already closing;
+    // either way it cannot produce a half-transparent capture.
+    return rect.width > 0 && rect.height > 0
+      && style.display !== 'none' && style.visibility !== 'hidden'
+      && style.opacity !== '0' && style.opacity !== '1';
+  });
+  while (unsettled().length > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return unsettled().length === 0;
+})()`;
+
+export async function waitForDialogTransition(cdp, timeoutMs = 2000) {
+  return cdp.evaluate(dialogSettledExpression(timeoutMs));
 }
 
 export async function layoutMetrics(cdp) {
@@ -177,7 +214,7 @@ export async function finishScenario(state) {
     path.join(state.dir, 'manifest.json'),
     `${JSON.stringify(state.manifest, null, 2)}\n`,
   );
-  state.cdp.close();
+  await state.cdp.close();
   return state.manifest;
 }
 

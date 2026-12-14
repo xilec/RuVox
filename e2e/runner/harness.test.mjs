@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { bridgeShimSource } from './harness.mjs';
+import { bridgeShimSource, openScenario, step } from './harness.mjs';
+import { Cdp } from './cdp.mjs';
 import { assertMirrored, buildLongText } from './preview-scroll.mjs';
 import { startChannelServer } from '../fixtures/channel-server.mjs';
 test('channel fixture serves a verified manifest and payload', async () => {
@@ -114,4 +115,121 @@ test('preview-scroll checks the receiver by relative position', () => {
     () => assertMirrored({ scrollTop: 0, range: 0 }, target, 'flat'),
     /overflow/,
   );
+});
+
+test('harness requires explicit task endpoints', async () => {
+  const names = ['E2E_APP_URL', 'E2E_CDP_URL', 'E2E_BRIDGE_URL'];
+  const saved = names.map((name) => process.env[name]);
+  try {
+    for (const name of names) delete process.env[name];
+    await assert.rejects(openScenario('no-endpoints'), /E2E_CDP_URL is required/);
+    assert.throws(() => bridgeShimSource(), /E2E_BRIDGE_URL is required/);
+  } finally {
+    for (const [index, name] of names.entries()) {
+      if (saved[index] === undefined) delete process.env[name];
+      else process.env[name] = saved[index];
+    }
+  }
+});
+
+test('cdp deletes the tab created by /json/new', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWebSocket = globalThis.WebSocket;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init?.method });
+    if (url.includes('/json/new')) {
+      return {
+        json: async () => ({
+          id: 'tab-42',
+          webSocketDebuggerUrl: 'ws://127.0.0.1:9224/devtools/page/tab-42',
+        }),
+      };
+    }
+    return { ok: true };
+  };
+  globalThis.WebSocket = class {
+    constructor() {
+      this.closed = false;
+      setTimeout(() => this.onOpen?.(), 0);
+    }
+    addEventListener(type, listener) {
+      if (type === 'open') this.onOpen = listener;
+    }
+    close() {
+      this.closed = true;
+    }
+    send() {}
+  };
+  try {
+    const cdp = await Cdp.attach(
+      'http://127.0.0.1:9224', 'http://127.0.0.1:1430',
+    );
+    assert.equal(cdp.targetId, 'tab-42');
+    await cdp.close();
+    assert.deepEqual(calls.map((call) => call.url), [
+      'http://127.0.0.1:9224/json/new?http%3A%2F%2F127.0.0.1%3A1430',
+      'http://127.0.0.1:9224/json/close/tab-42',
+    ]);
+    assert.equal(cdp.ws.closed, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.WebSocket = originalWebSocket;
+  }
+});
+
+test('step waits for modal transitions before the screenshot', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ruvox-step-'));
+  const calls = [];
+  const cdp = {
+    evaluate: async (expression) => {
+      const dialog = expression.includes('mantine-Modal-dropdown');
+      calls.push(dialog ? 'dialog' : 'metrics');
+      return dialog ? true : { boxes: [], overlaps: [] };
+    },
+    screenshot: async (file) => {
+      calls.push('screenshot');
+      await writeFile(file, Buffer.from('png'));
+    },
+  };
+  const state = { cdp, dir, manifest: { steps: [] } };
+  assert.deepEqual(await step(state, 'dialog', () => ({ opened: true })), {
+    opened: true,
+  });
+  assert.deepEqual(calls, ['metrics', 'dialog', 'screenshot']);
+});
+
+test('manifest records browser version and OS', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ruvox-manifest-'));
+  const originalFetch = globalThis.fetch;
+  const originalAttach = Cdp.attach;
+  const saved = ['E2E_CDP_URL', 'E2E_APP_URL', 'E2E_BRIDGE_URL', 'E2E_ARTIFACTS']
+    .map((name) => process.env[name]);
+  globalThis.fetch = async () => ({ ok: true });
+  Cdp.attach = async () => ({
+    send: async (method) => method === 'Browser.getVersion'
+      ? { product: 'HeadlessChrome/140.0.0.0' }
+      : {},
+    evaluate: async (expression) => expression.includes('document.readyState')
+      ? 'complete'
+      : { width: 800, height: 600 },
+    waitForReady: async () => {},
+  });
+  process.env.E2E_CDP_URL = 'http://127.0.0.1:9226';
+  process.env.E2E_APP_URL = 'http://127.0.0.1:1432';
+  process.env.E2E_BRIDGE_URL = 'http://127.0.0.1:17894';
+  process.env.E2E_ARTIFACTS = root;
+  try {
+    const { manifest } = await openScenario('preview-scroll');
+    assert.equal(manifest.browser_version, '140.0.0.0');
+    assert.match(manifest.os, /^(linux|darwin|win32) /);
+    assert.equal(manifest.app_url, 'http://127.0.0.1:1432');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Cdp.attach = originalAttach;
+    for (const [index, name] of ['E2E_CDP_URL', 'E2E_APP_URL', 'E2E_BRIDGE_URL', 'E2E_ARTIFACTS'].entries()) {
+      if (saved[index] === undefined) delete process.env[name];
+      else process.env[name] = saved[index];
+    }
+  }
 });

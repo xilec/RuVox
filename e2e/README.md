@@ -4,26 +4,40 @@ This directory holds the foundation for browser-driven E2E tests of RuVox (issue
 
 - `fixtures/channel-server.mjs` — serves a local model channel and a tiny verified TeraTTS bundle, so tests never download the real 410 MB bundle. Run it to get a base URL and pass it to the app as `RUVOX_MODEL_CHANNEL_BASE=<base>/channels`.
 - `runner/cdp.mjs` — minimal Chrome DevTools Protocol client (Node 24 global `WebSocket`, no npm dependency).
-- `runner/harness.mjs` — opens a page, injects the bridge shim, captures step screenshots, DOM layout metrics and `manifest.json`.
+- `runner/harness.mjs` — opens a page, injects the bridge shim, waits for modal transitions before capturing step screenshots, and records DOM layout metrics plus `manifest.json` (commit, browser version, OS, steps).
 - `runner/smoke.mjs` — minimal scenario that proves `get_config` crosses the bridge into the real backend.
 - `runner/preview-scroll.mjs` — scenario for the normalization preview: opens a long text, enables synchronized scrolling, sends wheel events through CDP (including two in one frame), checks the other pane by relative position, and exercises a late echo; records before/after screenshots and `manifest.json`.
 - `runner/models-dialog.mjs` — opens «Модели и голоса» from Settings, checks the rows against the local channel, installs the TeraTTS fixture bundle and verifies the files and UI refresh.
 - `runner/models-dialog.test.mjs` — `node --test` checks for the fixture-derived expectations.
 - `runner/settings-engine.mjs` — S3 scenario: Settings → «Движок и голос» with unavailable engines; checks disabled options, absence of inline downloads, the models entry point, the one-line accent status and layout overlaps.
 
-## Environment
+## Endpoints
 
-- `E2E_CDP_URL` — Chrome remote debugging endpoint, default `http://127.0.0.1:9222`.
-- `E2E_APP_URL` — frontend under test, default `http://127.0.0.1:1420` (the Vite/Tauri `devUrl`).
-- `E2E_BRIDGE_URL` — Tauri test bridge, default `http://127.0.0.1:17890`.
+`E2E_CDP_URL`, `E2E_APP_URL` and `E2E_BRIDGE_URL` are required for every scenario. There is no fallback to `1420`/`9222`/`17890`: those are development-server defaults, and silently using them would drive another task's app, browser or bridge. Set all three to the task-specific endpoints of the services you prepared.
+
+- `E2E_CDP_URL` — Chrome remote debugging endpoint.
+- `E2E_APP_URL` — frontend under test (Vite dev server or static server).
+- `E2E_BRIDGE_URL` — Tauri test bridge (`RUVOX_E2E_BRIDGE_PORT` on the app).
 - `E2E_ARTIFACTS` — artifact root, default `artifacts/e2e/local`.
 - `E2E_COMMIT` — commit label written into `manifest.json`.
-- `E2E_CHANNEL_BASE` — base URL of `fixtures/channel-server.mjs` (e.g. `http://127.0.0.1:17903`); passed to the app as `RUVOX_MODEL_CHANNEL_BASE=<base>/channels`.
+- `E2E_CHANNEL_BASE` — base URL of `fixtures/channel-server.mjs`; passed to the app as `RUVOX_MODEL_CHANNEL_BASE=<base>/channels`.
 - `E2E_DATA_DIR` — the isolated `RUVOX_DATA_DIR` the app was started with; the scenario checks installed files under `<dir>/voices/teratts`.
+
+## Ports per scenario
+
+Ports are allocated per task so concurrent runs never share a service. Scenarios that launch services themselves use their own ports; for the harness-only scenarios, start the services on the listed ports and pass their URLs explicitly. No port is hardcoded in the harness.
+
+| Scenario | Frontend | Chrome CDP | Bridge | Channel fixture |
+| --- | --- | --- | --- | --- |
+| `smoke.mjs` (`smoke-bridge`) | 1430 | 9224 | 17892 | — |
+| `first-run.mjs` (starts its own services; `E2E_*_PORT` overrides) | 1431 | 9223 | 17891 | 14321 |
+| `preview-scroll.mjs` | 1432 | 9226 | 17894 | — |
+| `models-dialog.mjs` | 1433 | 9225 | 17893 | 17903 |
+| `settings-engine.mjs` | 1434 | 9227 | 17895 | — |
 
 ## Models dialog scenario
 
-Ports for this task: Vite `1433`, Chrome CDP `9225`, bridge `17893`, channel fixture `17903`. Start the channel server, run the frontend and the app with an isolated data dir and the channel override, then execute:
+Start the channel server, run the frontend and the app with an isolated data dir and the channel override, then execute:
 
 ```bash
 E2E_CDP_URL=http://127.0.0.1:9225 \
@@ -37,6 +51,21 @@ node e2e/runner/models-dialog.mjs
 
 The bridge does not forward `bundle_download_*` events yet, so the scenario never synthesizes a success event: it waits for the real `get_model_status` backend state, verifies the downloaded files, and refreshes the dialog with the real "check for updates" action plus a page reload.
 
-Launch Chrome with `--remote-debugging-port=9222`, run the frontend at `http://127.0.0.1:1420` (e.g. `nix develop -c pnpm tauri dev` or a static server on that port), start the app with the `e2e-bridge` feature and `RUVOX_E2E_BRIDGE_PORT=17890`, then run `node e2e/runner/smoke.mjs`. The shim registers Tauri event listeners locally so the UI can mount; backend-emitted events are not forwarded by the bridge yet.
+## Smoke scenario
+
+Launch Chrome with `--remote-debugging-port=9224`, run the frontend at `http://127.0.0.1:1430` (e.g. a Vite server started with `pnpm dev -- --port 1430 --strictPort`), start the app with the `e2e-bridge` feature and `RUVOX_E2E_BRIDGE_PORT=17892`, then run:
+
+```bash
+E2E_CDP_URL=http://127.0.0.1:9224 \
+E2E_APP_URL=http://127.0.0.1:1430 \
+E2E_BRIDGE_URL=http://127.0.0.1:17892 \
+node e2e/runner/smoke.mjs
+```
+
+The shim registers Tauri event listeners locally so the UI can mount; backend-emitted events are not forwarded by the bridge yet.
+
+## Unit checks
+
+`pnpm test:e2e:unit` runs every `e2e/runner/*.test.mjs` with `node --test`. CI runs it on Node 24 (the global `WebSocket` used by live scenarios); no browser is started for these tests.
 
 Screenshots are diagnostic artifacts for human review, not a pixel-diff gate.
