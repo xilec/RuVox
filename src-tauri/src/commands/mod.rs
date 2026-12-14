@@ -1542,7 +1542,6 @@ fn bundle_update_blocked(installed: bool, active: bool) -> bool {
 /// Install or update one bundle from its channel. Falls back to the pinned
 /// release when no channel is available (initial install on an offline
 /// machine); the downloaded manifest still verifies every file.
-
 async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool) -> CmdResult<()> {
     let Some(bundle_dir) = bundle_dir(state, asset) else {
         return Err(CommandError::internal(
