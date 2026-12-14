@@ -7,10 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [Unreleased]
 
 ### Fixed
-- **First-run engine UI is readable and its bundle installs.** Availability
-  reasons no longer overlap the engine selector and download buttons, the
-  active engine's missing bundle can be downloaded on first run, and the
-  preview panes keep their relative positions with synchronized scrolling on.
+- **The active engine can download its missing bundle on first run.** An
+  installed active bundle is still protected from replacement.
+
+- **Synchronized preview scrolling keeps up with consecutive scroll events.**
+  Echo protection no longer drops a second scroll in the same frame.
 
 - **Letterlike letters and math superscripts read as words.** `ℝ`, `ℕ`, `ℤ`,
   `ℂ`, `ℚ`, `ℍ`, `ℙ` and super/subscripts (`ⁿ`, `²`, `₁`, `⁻¹`, `10⁻³`) read

@@ -742,7 +742,7 @@ describe('PreviewDialog synchronized scrolling', () => {
     host.remove();
   });
 
-  it('mirrors consecutive scrolls in one frame and ignores the echo', async () => {
+  async function panesWithSync(): Promise<readonly [HTMLPreElement, HTMLPreElement]> {
     act(() => {
       root.render(
         <MantineProvider>
@@ -763,13 +763,16 @@ describe('PreviewDialog synchronized scrolling', () => {
     Object.defineProperty(left, 'clientHeight', { configurable: true, value: 1000 });
     Object.defineProperty(right, 'scrollHeight', { configurable: true, value: 1600 });
     Object.defineProperty(right, 'clientHeight', { configurable: true, value: 1000 });
-
     const checkboxLabel = Array.from(document.querySelectorAll('label')).find((l) =>
       l.textContent?.includes('Синхронный скроллинг'),
     );
     expect(checkboxLabel, 'sync checkbox rendered').toBeTruthy();
     act(() => checkboxLabel!.click());
+    return [left, right];
+  }
 
+  it('mirrors consecutive scrolls in one frame and ignores the echo', async () => {
+    const [left, right] = await panesWithSync();
     act(() => {
       left.scrollTop = 500;
       left.dispatchEvent(new Event('scroll'));
@@ -780,8 +783,39 @@ describe('PreviewDialog synchronized scrolling', () => {
     });
     expect(right.scrollTop).toBeCloseTo(480, 0);
 
-    act(() => { right.dispatchEvent(new Event('scroll')); });
+    act(() => {
+      right.dispatchEvent(new Event('scroll'));
+    });
     expect(left.scrollTop).toBe(800);
   });
+
+  it('mirrors consecutive scrolls from the normalized pane too', async () => {
+    const [left, right] = await panesWithSync();
+    act(() => {
+      right.scrollTop = 300;
+      right.dispatchEvent(new Event('scroll'));
+      right.scrollTop = 600;
+      right.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBeCloseTo(1000, 0);
+    act(() => {
+      left.dispatchEvent(new Event('scroll'));
+    });
+    expect(right.scrollTop).toBe(600);
+  });
+
+  it('resyncs when the receiver moved before the echo arrived', async () => {
+    const [left, right] = await panesWithSync();
+    act(() => {
+      left.scrollTop = 500;
+      left.dispatchEvent(new Event('scroll'));
+      // The receiver was scrolled elsewhere before its echo event arrived:
+      // the stale marker must not swallow that genuine scroll.
+      right.scrollTop = 900;
+      right.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBeCloseTo(1500, 0);
+  });
 });
+
 

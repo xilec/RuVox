@@ -1533,10 +1533,10 @@ pub async fn get_model_status(state: State<'_, AppState>, force: bool) -> CmdRes
     ))
 }
 
-/// Only an update may replace files the active engine has loaded. An initial
-/// install of a missing bundle and an idempotent repeated download are safe.
-fn bundle_update_blocked(force_channel: bool, installed: bool, active: bool) -> bool {
-    force_channel && installed && active
+/// An installed bundle of the active engine must not be replaced by any
+/// install path: an update and a repeated download both swap the directory.
+fn bundle_update_blocked(installed: bool, active: bool) -> bool {
+    installed && active
 }
 
 /// Install or update one bundle from its channel. Falls back to the pinned
@@ -1550,21 +1550,16 @@ async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool
             vec![asset.to_string()],
         ));
     };
+    let installed = model_lifecycle::inspect_bundle(asset, &bundle_dir).installed;
+    // The first-run install of the active engine's missing bundle is allowed;
+    // once installed, no path may replace files that engine has loaded.
+    if bundle_update_blocked(installed, state.engine_switcher.kind().as_str() == asset) {
+        return Err(CommandError::internal("bundle.in_use", vec![]));
+    }
     let _guard = state
         .bundle_download_lock
         .try_lock()
         .map_err(|_| CommandError::internal("bundle.download_in_progress", vec![]))?;
-    let installed = model_lifecycle::inspect_bundle(asset, &bundle_dir).installed;
-    // Only an update replaces files the active engine may have loaded. The
-    // initial install of the active engine's missing bundle is the first-run
-    // path; a repeated download is idempotent and must stay a no-op too.
-    if bundle_update_blocked(
-        force_channel,
-        installed,
-        state.engine_switcher.kind().as_str() == asset,
-    ) {
-        return Err(CommandError::internal("bundle.in_use", vec![]));
-    }
 
     let snapshot = model_lifecycle::channels(force_channel).await;
     let channel = snapshot.channels.get(asset);
