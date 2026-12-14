@@ -945,12 +945,18 @@ fn parse_plain(
                 end += 1;
             }
         }
-        // Under a prefix the right bound may carry any other shared letter run
-        // ("~30–35B"); a bare range leaves it to the abbreviation phase.
-        if trailing.is_none() && letters == Letters::Allowed {
+        // A range shares its letter run ("30–35B", "~30–35B"): without a
+        // prefix only plain bounds claim one, so the left bound is read too.
+        // A compound token ("4-35B-A3B") keeps the abbreviation layer.
+        let plain_pair = number.is_plain_integer() && right.is_plain_integer();
+        if trailing.is_none() && (letters == Letters::Allowed || plain_pair) {
             if let Some((run, run_end)) = letter_run(text, end) {
-                right.letters = Some(run);
-                end = run_end;
+                // Only the prefix case may take a run that a dash continues:
+                // the token is a compound name, not a range with a suffix.
+                if letters == Letters::Allowed || !text[run_end..].starts_with('-') {
+                    right.letters = Some(run);
+                    end = run_end;
+                }
             }
         }
         if trailing.is_none() && text[end..].chars().next().is_some_and(char::is_alphabetic) {
@@ -1894,5 +1900,18 @@ mod tests {
             Some(TrailingKind::Unit(_))
         ));
         assert!(scan("30k2", true).is_empty());
+    }
+
+    #[test]
+    fn a_range_shares_its_letter_run_without_a_prefix() {
+        let range = scan("30–35B", true);
+        assert_eq!(range.len(), 1);
+        let Body::Range { right, .. } = &range[0].body else {
+            panic!("expected a range, got {:?}", range[0].body);
+        };
+        assert_eq!(right.letters.as_deref(), Some("B"));
+        // A compound token whose run a dash continues keeps the abbreviation
+        // layer instead of becoming a range with a letter suffix.
+        assert!(scan("4-35B-A3B", true).is_empty());
     }
 }

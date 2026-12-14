@@ -439,3 +439,11 @@ status = "locked"
 input = "4K видео"
 expected = "четыре кей видео"
 note = "regression guard: an upper-case K names a resolution standard, not the thousand scale"
+
+[[case]]
+id = "ranges_percentages/range-letter-run-without-prefix"
+subcategory = "range"
+status = "locked"
+input = "30–35B токенов"
+expected = "от тридцати до тридцати пяти би токенов"
+note = "both bounds are read: a shared letter run no longer leaves the left bound as digits"
