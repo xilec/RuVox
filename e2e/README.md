@@ -8,6 +8,7 @@ This directory holds the foundation for browser-driven E2E tests of RuVox (issue
 - `runner/smoke.mjs` — minimal scenario that proves `get_config` crosses the bridge into the real backend.
 - `runner/models-dialog.mjs` — opens «Модели и голоса» from Settings, checks the rows against the local channel, installs the TeraTTS fixture bundle and verifies the files and UI refresh.
 - `runner/models-dialog.test.mjs` — `node --test` checks for the fixture-derived expectations.
+- `runner/settings-engine.mjs` — S3 scenario: Settings → «Движок и голос» with unavailable engines; checks disabled options, absence of inline downloads, the models entry point, the one-line accent status and layout overlaps.
 
 ## Environment
 
