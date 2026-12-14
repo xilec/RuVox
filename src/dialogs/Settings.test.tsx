@@ -781,6 +781,9 @@ describe('SettingsModal accentuation row', () => {
     getAccentStatus.mockResolvedValue({ installed: false, variant: null, bytes: 0 });
     await renderDialog();
     await vi.waitFor(() => expect(mode()).toBe('словарь'));
+    expect(
+      document.querySelector('[data-settings-field="accent"]')?.textContent,
+    ).toBe('Акцентуация: словарь');
   });
 
   it('reports a failed probe instead of claiming the dictionary mode', async () => {

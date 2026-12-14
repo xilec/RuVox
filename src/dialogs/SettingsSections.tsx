@@ -149,11 +149,9 @@ export function SettingsSections(props: SettingsSectionsProps) {
           </SettingsRow>
 
           <SettingsRow field="accent" query={query}>
-            <Stack gap={4}>
-              <Text size="sm" fw={500}>
-                {label('settings.accent.label')}
-              </Text>
-              <Text size="sm" data-accent-mode fw={500}>
+            <Text size="sm">
+              {label('settings.accent.label')}:{' '}
+              <Text component="span" data-accent-mode fw={500}>
                 {props.accentMode === null
                   ? tt('settings.accent.probing')
                   : props.accentMode === 'neural'
@@ -162,7 +160,7 @@ export function SettingsSections(props: SettingsSectionsProps) {
                       ? tt('settings.accent.dictionary')
                       : tt('settings.accent.unknown')}
               </Text>
-            </Stack>
+            </Text>
           </SettingsRow>
 
           <SettingsRow field="voice" query={query}>
