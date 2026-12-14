@@ -20,6 +20,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   A digit+letter token without a prefix keeps its reading (`46k` → «сорок
   шесть кей»).
 
+- **A count followed by `k` reads as thousands.** `30k` reads «тридцать тысяч»
+  instead of «тридцать кей», the noun agrees with the count (`1k` → «тысяча»,
+  `2k` → «две тысячи», `46k` → «сорок шесть тысяч»), and the scale works under
+  an approximation prefix and on a range (`~30k` → «около тридцати тысяч»,
+  `30–35k` → «от тридцати до тридцати пяти тысяч»). An upper-case `K` keeps
+  the letter name for a resolution standard (`4K` → «четыре кей»); the `~30k`
+  and `~30–35k` examples above read as thousands now.
+
 
 - **The active engine can download its missing bundle on first run.** An
   installed active bundle is still protected from replacement.

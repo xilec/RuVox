@@ -317,8 +317,8 @@ id = "ranges_percentages/approx-letter-run-scale"
 subcategory = "approx"
 status = "locked"
 input = "~30k токенов"
-expected = "около тридцати кей токенов"
-note = "k is a letter name, not a scale word; only the prefix case changes"
+expected = "около тридцати тысяч токенов"
+note = "a lower-case k glued to the count is the thousand scale, so the prefix case reads the declined noun"
 
 [[case]]
 id = "ranges_percentages/approx-almost-letter-run"
@@ -341,8 +341,8 @@ id = "ranges_percentages/approx-range-letter-run"
 subcategory = "approx"
 status = "locked"
 input = "~30–35k токенов"
-expected = "примерно от тридцати до тридцати пяти кей токенов"
-note = "both bounds are read: the left one used to stay as raw digits"
+expected = "примерно от тридцати до тридцати пяти тысяч токенов"
+note = "both bounds are read and the shared k is spoken as the thousand scale"
 
 [[case]]
 id = "ranges_percentages/approx-range-pair"
@@ -365,8 +365,8 @@ id = "ranges_percentages/letter-run-without-prefix"
 subcategory = "approx"
 status = "locked"
 input = "46k"
-expected = "сорок шесть кей"
-note = "regression guard: a bare digit+letter token stays with the abbreviation layer"
+expected = "сорок шесть тысяч"
+note = "the thousand scale is claimed without a prefix too; the abbreviation layer keeps other letter runs"
 
 [[case]]
 id = "ranges_percentages/model-name-range-shape"
@@ -399,3 +399,43 @@ status = "locked"
 input = "~2020–2024 годы"
 expected = "примерно с две тысячи двадцатого по две тысячи двадцать четвёртый год"
 note = "the year-range arm speaks the prefix too"
+
+[[case]]
+id = "ranges_percentages/thousand-scale-k"
+subcategory = "scale"
+status = "locked"
+input = "30k подписчиков"
+expected = "тридцать тысяч подписчиков"
+note = "a lower-case k glued to a count reads the declined тысяча instead of a letter name"
+
+[[case]]
+id = "ranges_percentages/thousand-scale-k-one"
+subcategory = "scale"
+status = "locked"
+input = "1k"
+expected = "тысяча"
+note = "a lone scale word keeps its case and drops the leading one"
+
+[[case]]
+id = "ranges_percentages/thousand-scale-k-two"
+subcategory = "scale"
+status = "locked"
+input = "2k подписчиков"
+expected = "две тысячи подписчиков"
+note = "the scale noun agrees with the feminine count"
+
+[[case]]
+id = "ranges_percentages/thousand-scale-k-range"
+subcategory = "scale"
+status = "locked"
+input = "30–35k токенов"
+expected = "от тридцати до тридцати пяти тысяч токенов"
+note = "a range whose right bound carries the scale reads both bounds"
+
+[[case]]
+id = "ranges_percentages/uppercase-k-letter-name"
+subcategory = "scale"
+status = "locked"
+input = "4K видео"
+expected = "четыре кей видео"
+note = "regression guard: an upper-case K names a resolution standard, not the thousand scale"
