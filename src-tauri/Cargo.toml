@@ -20,6 +20,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # stay out of release/dev binaries.
 test-helpers = []
 
+# Test-only HTTP bridge to the real Tauri commands (issue #454). The module
+# is cfg-gated, so neither dev nor release binaries carry it by default.
+e2e-bridge = []
+
 # Integration tests that depend on the test_helpers module. Cargo skips them
 # unless the corresponding feature is enabled (CI passes --all-features).
 [[test]]

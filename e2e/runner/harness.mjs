@@ -1,0 +1,163 @@
+// Shared harness for E2E scenarios: CDP page, real IPC bridge shim,
+// screenshot steps and layout metrics.
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Cdp } from './cdp.mjs';
+
+const env = (name, fallback) => process.env[name] ?? fallback;
+
+/**
+ * Injected before the app loads: replaces Tauri's IPC with the test bridge.
+ * Event-plugin commands stay local — the bridge proxies app commands only.
+ */
+export function bridgeShimSource(
+  bridgeUrl = env('E2E_BRIDGE_URL', 'http://127.0.0.1:17890'),
+) {
+  return `
+window.__TAURI_INTERNALS__ = (() => {
+  const callbacks = new Map();
+  let nextCallback = 1;
+  const transformCallback = (cb) => {
+    const id = '__e2ecb' + nextCallback++;
+    callbacks.set(id, cb);
+    return id;
+  };
+  const unregisterCallback = (id) => { callbacks.delete(id); };
+  const runCallback = (id, payload) => {
+    const cb = callbacks.get(id);
+    if (cb) cb(payload);
+  };
+  return {
+    invoke: async (cmd, args = {}) => {
+      if (cmd === 'plugin:event|listen') return args.handler;
+      if (cmd === 'plugin:event|unlisten') {
+        unregisterCallback(args.eventId);
+        return null;
+      }
+      const response = await fetch(${JSON.stringify(bridgeUrl)} + '/invoke', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cmd, args }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw body;
+      return body;
+    },
+    transformCallback,
+    unregisterCallback,
+    runCallback,
+    callbacks,
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+  };
+})();
+window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+  unregisterListener: (_event, id) => window.__TAURI_INTERNALS__.unregisterCallback(id),
+};
+Object.defineProperty(navigator, 'clipboard', {
+  configurable: true,
+  value: { read: async () => [], readText: async () => '', writeText: async () => {} },
+});
+`;
+}
+
+export async function openScenario(name) {
+  const cdpBase = env('E2E_CDP_URL', 'http://127.0.0.1:9222');
+  const appUrl = env('E2E_APP_URL', 'http://127.0.0.1:1420');
+  const bridgeUrl = env('E2E_BRIDGE_URL', 'http://127.0.0.1:17890');
+  const artifactRoot = env('E2E_ARTIFACTS', 'artifacts/e2e/local');
+  const dir = path.join(artifactRoot, name);
+  await mkdir(dir, { recursive: true });
+
+  const cdp = await Cdp.attach(cdpBase, appUrl);
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+
+  // The registration and the reload MUST be on the same CDP session: a second
+  // runner call would lose the injected script before the page loads.
+  const bridgeSource = bridgeShimSource(bridgeUrl);
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: bridgeSource });
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await cdp.waitForReady();
+
+  const manifest = {
+    scenario: name,
+    started_at: new Date().toISOString(),
+    app_url: appUrl,
+    bridge_url: bridgeUrl,
+    commit: env('E2E_COMMIT', 'unknown'),
+    browser: 'chrome-cdp',
+    viewport: await cdp.evaluate(
+      '({ width: window.innerWidth, height: window.innerHeight })',
+    ),
+    steps: [],
+  };
+  return { cdp, dir, manifest };
+}
+
+export async function step(state, name, action) {
+  const index = state.manifest.steps.length + 1;
+  const png = path.join(state.dir, `${String(index).padStart(2, '0')}-${name}.png`);
+  const metrics = await layoutMetrics(state.cdp);
+  let result = 'ok';
+  let detail = null;
+  try {
+    detail = (await action(state.cdp)) ?? null;
+  } catch (error) {
+    result = `error: ${error.message}`;
+  }
+  await state.cdp.screenshot(png);
+  const bytes = await readFile(png);
+  state.manifest.steps.push({
+    index,
+    name,
+    result,
+    detail,
+    screenshot: path.basename(png),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    metrics,
+  });
+  if (result !== 'ok') throw new Error(`${name}: ${result}`);
+  return detail;
+}
+
+export async function layoutMetrics(cdp) {
+  return cdp.evaluate(`(() => {
+    const nodes = Array.from(document.querySelectorAll(
+      '[data-settings-field], [data-accent-mode], [role=option], button'
+    ));
+    const boxes = nodes.slice(0, 80).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        text: (el.textContent || '').trim().slice(0, 60),
+        x: Math.round(r.x), y: Math.round(r.y),
+        w: Math.round(r.width), h: Math.round(r.height),
+      };
+    });
+    const overlaps = [];
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+        const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+        if (ix > 2 && iy > 2 && a.text && b.text) {
+          overlaps.push([a.text, b.text, ix * iy]);
+        }
+      }
+    }
+    return { boxes, overlaps: overlaps.slice(0, 20) };
+  })()`);
+}
+
+export async function finishScenario(state) {
+  state.manifest.finished_at = new Date().toISOString();
+  state.manifest.result = state.manifest.steps.every((s) => s.result === 'ok')
+    ? 'pass'
+    : 'fail';
+  await writeFile(
+    path.join(state.dir, 'manifest.json'),
+    `${JSON.stringify(state.manifest, null, 2)}\n`,
+  );
+  state.cdp.close();
+  return state.manifest;
+}

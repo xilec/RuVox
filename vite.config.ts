@@ -24,6 +24,8 @@ export default defineConfig(() => ({
       "**/tmp/**",
       "**/.agents/**",
       "**/target/**",
+      // E2E harness tests run under node --test, not vitest.
+      "**/e2e/**",
     ],
   },
 
