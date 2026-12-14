@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { bridgeShimSource } from './harness.mjs';
+import { assertMirrored, buildLongText } from './preview-scroll.mjs';
 import { startChannelServer } from '../fixtures/channel-server.mjs';
 test('channel fixture serves a verified manifest and payload', async () => {
   const { server, base, fixtures } = await startChannelServer();
@@ -88,4 +89,29 @@ test('bridge shim routes app invokes and keeps Tauri events local', async () => 
   assert.equal(config.engine, 'teratts');
   assert.equal(calls[0].url, 'http://127.0.0.1:17890/invoke');
   assert.deepEqual(JSON.parse(calls[0].init.body), { cmd: 'get_config', args: {} });
+});
+test('preview-scroll fixture produces a long, technical source', () => {
+  const text = buildLongText(8);
+  assert.equal(text.split('\n').length, 8);
+  assert.match(text, /getUserData\(\)/);
+  assert.match(text, /https:\/\/example\.org/);
+  assert.ok(text.length > 1000);
+});
+
+test('preview-scroll checks the receiver by relative position', () => {
+  const source = { scrollTop: 500, range: 1000 };
+  const target = { scrollTop: 800, range: 1600 };
+  const mirror = assertMirrored(source, target, 'fixture');
+  assert.equal(mirror.expected, 800);
+  assert.equal(mirror.error, 0);
+  assert.equal(mirror.sourceRatio, 0.5);
+  assert.equal(mirror.targetRatio, 0.5);
+  assert.throws(
+    () => assertMirrored(source, { scrollTop: 400, range: 1600 }, 'drifted'),
+    /drifted/,
+  );
+  assert.throws(
+    () => assertMirrored({ scrollTop: 0, range: 0 }, target, 'flat'),
+    /overflow/,
+  );
 });
