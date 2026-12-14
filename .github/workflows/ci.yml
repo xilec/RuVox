@@ -281,6 +281,10 @@ jobs:
       - run: cargo test --manifest-path tts-contract/Cargo.toml
       - run: cargo test --manifest-path tts-engine/Cargo.toml
       - run: cargo test --manifest-path tts-normalize/Cargo.toml
+      # The perf lock measures wall time, so it runs in release: the same 1 MB
+      # pass takes 12-33 s in debug on these runners against ~2 s in release,
+      # so a debug budget measures the runner's load, not the pipeline.
+      - run: cargo test --manifest-path tts-normalize/Cargo.toml --release --test perf
       - run: cargo test --manifest-path teratts/Cargo.toml
       - run: cargo test --manifest-path gigaedge/Cargo.toml
 
