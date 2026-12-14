@@ -1533,9 +1533,16 @@ pub async fn get_model_status(state: State<'_, AppState>, force: bool) -> CmdRes
     ))
 }
 
+/// Only an update may replace files the active engine has loaded. An initial
+/// install of a missing bundle and an idempotent repeated download are safe.
+fn bundle_update_blocked(force_channel: bool, installed: bool, active: bool) -> bool {
+    force_channel && installed && active
+}
+
 /// Install or update one bundle from its channel. Falls back to the pinned
 /// release when no channel is available (initial install on an offline
 /// machine); the downloaded manifest still verifies every file.
+
 async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool) -> CmdResult<()> {
     let Some(bundle_dir) = bundle_dir(state, asset) else {
         return Err(CommandError::internal(
@@ -1543,20 +1550,27 @@ async fn install_bundle_inner(state: &AppState, asset: &str, force_channel: bool
             vec![asset.to_string()],
         ));
     };
-    if state.engine_switcher.kind().as_str() == asset {
-        return Err(CommandError::internal("bundle.in_use", vec![]));
-    }
     let _guard = state
         .bundle_download_lock
         .try_lock()
         .map_err(|_| CommandError::internal("bundle.download_in_progress", vec![]))?;
+    let installed = model_lifecycle::inspect_bundle(asset, &bundle_dir).installed;
+    // Only an update replaces files the active engine may have loaded. The
+    // initial install of the active engine's missing bundle is the first-run
+    // path; a repeated download is idempotent and must stay a no-op too.
+    if bundle_update_blocked(
+        force_channel,
+        installed,
+        state.engine_switcher.kind().as_str() == asset,
+    ) {
+        return Err(CommandError::internal("bundle.in_use", vec![]));
+    }
 
     let snapshot = model_lifecycle::channels(force_channel).await;
     let channel = snapshot.channels.get(asset);
     // Initial install may use the pinned release when no channel is reachable.
     // An update must not: falling back would silently replace a newer bundle
     // with the version pinned in this app build.
-    let installed = model_lifecycle::inspect_bundle(asset, &bundle_dir).installed;
     let manifest_url = if let Some(channel) = channel {
         channel.manifest_url.clone()
     } else if installed {
@@ -1665,8 +1679,9 @@ fn bundle_install_error(e: TtsError) -> CommandError {
     }
 }
 
-/// Install or update a model bundle. The active engine's bundle is protected
-/// with `bundle.in_use`; the UI asks the user to switch engines first.
+/// Install or update a model bundle. An installed bundle of the active engine
+/// cannot be updated — the UI asks the user to switch engines first — but its
+/// initial install (first run) is allowed.
 #[tauri::command]
 pub async fn install_model_asset(state: State<'_, AppState>, asset: String) -> CmdResult<()> {
     install_bundle_inner(&state, &asset, true).await

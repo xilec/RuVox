@@ -156,7 +156,7 @@ export function SettingsSections(props: SettingsSectionsProps) {
               onChange={(value) => value && props.onEngineChange(value as EngineKind)}
             />
             {!props.availability.silero.available && props.availability.silero.reason && (
-              <Text size="xs" c="dimmed" mt={-8}>
+              <Text size="xs" c="dimmed" mt="xs">
                 {tt('settings.engine.reason_silero', [
                   formatError(props.availability.silero.reason),
                 ])}
@@ -168,7 +168,7 @@ export function SettingsSections(props: SettingsSectionsProps) {
               const download =
                 props.bundleDownload?.engine === row.engine ? props.bundleDownload : null;
               return (
-                <Stack key={row.engine} gap={4} mt={-8} data-bundle-row={row.engine}>
+                <Stack key={row.engine} gap={4} mt="xs" data-bundle-row={row.engine}>
                   <Text size="xs" c="dimmed">
                     {tt(row.reasonKey, [formatError(state.reason)])}
                   </Text>

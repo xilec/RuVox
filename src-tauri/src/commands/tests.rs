@@ -29,6 +29,14 @@ fn bundle_row_offers_deletion_for_a_corrupt_directory_but_not_the_active_bundle(
     assert!(!active.deletable);
 }
 
+#[test]
+fn active_bundle_only_blocks_updates_not_initial_install() {
+    assert!(bundle_update_blocked(true, true, true));
+    assert!(!bundle_update_blocked(true, false, true));
+    assert!(!bundle_update_blocked(false, true, true));
+    assert!(!bundle_update_blocked(true, true, false));
+}
+
 // ── apply_config_patch ──────────────────────────────────────────────────
 
 #[test]
