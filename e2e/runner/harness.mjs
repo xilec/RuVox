@@ -69,6 +69,8 @@ export async function openScenario(name) {
   const dir = path.join(artifactRoot, name);
   await mkdir(dir, { recursive: true });
 
+  await waitForService("app frontend", appUrl);
+  await waitForService("CDP endpoint", `${cdpBase}/json/version`);
   const cdp = await Cdp.attach(cdpBase, appUrl);
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
@@ -160,4 +162,16 @@ export async function finishScenario(state) {
   );
   state.cdp.close();
   return state.manifest;
+}
+
+async function waitForService(label, url) {
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // Not listening yet; retry below.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`${label} is not reachable at ${url}; start it first and check the port`);
 }
