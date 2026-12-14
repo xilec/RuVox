@@ -100,3 +100,6 @@ src-tauri/resources/mpv-linux/*
 # Claude Code agent worktrees (per-session, never committed)
 .claude/worktrees/
 .claude/*.lock
+
+# E2E screenshots and manifests are local artifacts, never committed.
+/artifacts/
