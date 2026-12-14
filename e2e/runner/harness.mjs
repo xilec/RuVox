@@ -125,19 +125,30 @@ export async function layoutMetrics(cdp) {
   return cdp.evaluate(`(() => {
     const nodes = Array.from(document.querySelectorAll(
       '[data-settings-field], [data-accent-mode], [role=option], button'
-    ));
-    const boxes = nodes.slice(0, 80).map((el) => {
+    )).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0
+        && getComputedStyle(el).visibility !== 'hidden';
+    }).slice(0, 80);
+    const boxes = nodes.map((el, index) => {
       const r = el.getBoundingClientRect();
       return {
+        index,
         text: (el.textContent || '').trim().slice(0, 60),
         x: Math.round(r.x), y: Math.round(r.y),
         w: Math.round(r.width), h: Math.round(r.height),
+        // A label wrapping its own control is not a layout defect: only
+        // unrelated boxes intersecting each other count as an overlap.
+        descendants: nodes
+          .filter((other) => other !== el && el.contains(other))
+          .map((other) => nodes.indexOf(other)),
       };
     });
     const overlaps = [];
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         const a = boxes[i], b = boxes[j];
+        if (a.descendants.includes(b.index) || b.descendants.includes(a.index)) continue;
         const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
         const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
         if (ix > 2 && iy > 2 && a.text && b.text) {
@@ -145,7 +156,10 @@ export async function layoutMetrics(cdp) {
         }
       }
     }
-    return { boxes, overlaps: overlaps.slice(0, 20) };
+    return {
+      boxes: boxes.map(({ index, descendants, ...box }) => box),
+      overlaps: overlaps.slice(0, 20),
+    };
   })()`);
 }
 
