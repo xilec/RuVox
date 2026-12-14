@@ -107,14 +107,18 @@ async function runScenario() {
       }))()`);
       assert.equal(shell.title, 'RuVox');
       assert.ok(shell.rootChildren > 0, 'app shell did not render');
-      // Player registers a non-passive wheel listener on document that calls
-      // preventDefault; in headless Chrome it suppresses native scrolling of
-      // the preview panes. Stop wheel events at document capture so CDP's
-      // Input.dispatchMouseEvent scrolls the pane under the cursor.
+      // Test-only: stop wheel events aimed at the preview panes at document
+      // capture so no non-passive listener in the path can cancel the native
+      // scroll that CDP's Input.dispatchMouseEvent is supposed to produce.
+      // Events elsewhere in the page keep their normal handlers.
       await cdp.evaluate(`(() => {
         document.addEventListener(
           'wheel',
-          (event) => event.stopImmediatePropagation(),
+          (event) => {
+            if (event.target instanceof Element && event.target.closest('pre')) {
+              event.stopImmediatePropagation();
+            }
+          },
           { capture: true, passive: true },
         );
         return true;
@@ -191,15 +195,20 @@ async function runScenario() {
 
     await step(state, 'wheel-same-frame', async (cdp) => {
       const before = await cdp.evaluate(PANE_METRICS);
-      // Both wheel events are sent in one JS turn, i.e. the same frame: a
-      // timing-based ping-pong guard would swallow the second one.
+      // Both wheel events are sent back-to-back in one JS turn; the exact
+      // frame boundary is browser-controlled, so assert that both took effect
+      // instead of relying on the timing of a ping-pong guard.
       await Promise.all([
         wheel(cdp, before.left.centerX, before.left.centerY, 220),
         wheel(cdp, before.left.centerX, before.left.centerY, 220),
       ]);
       await waitForStable(cdp);
       const after = await cdp.evaluate(PANE_METRICS);
-      assert.ok(after.left.scrollTop > before.left.scrollTop + 10, 'second scroll was swallowed');
+      const delta = after.left.scrollTop - before.left.scrollTop;
+      assert.ok(
+        delta >= 350,
+        `both wheel events must apply: scrolled ${delta.toFixed(1)} px; one 220px event yields ~220`,
+      );
       const mirror = assertMirrored(after.left, after.right, 'wheel-same-frame');
       return { before, after, mirror };
     });
