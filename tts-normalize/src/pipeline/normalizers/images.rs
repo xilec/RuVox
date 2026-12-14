@@ -64,6 +64,10 @@ fn re_image() -> &'static Regex {
 
 /// Rewrite every inline image in `tracked` according to `mode`.
 pub fn normalize(tracked: &mut TrackedText, mode: ImageMode) {
+    // Most texts carry no images; skip the copy and the regex scan then.
+    if !tracked.text().contains("![") {
+        return;
+    }
     let snapshot = tracked.text().to_string();
     let mut ranges: Vec<(usize, usize, String)> = Vec::with_capacity(16);
     for caps in re_image().captures_iter(&snapshot) {
