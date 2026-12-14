@@ -3,8 +3,10 @@
 import { writeFile } from 'node:fs/promises';
 
 export class Cdp {
-  constructor(ws) {
+  constructor(ws, { cdpBase = '', targetId = null } = {}) {
     this.ws = ws;
+    this.cdpBase = cdpBase;
+    this.targetId = targetId;
     this.nextId = 1;
     this.pending = new Map();
     this.events = [];
@@ -31,7 +33,7 @@ export class Cdp {
       ws.addEventListener('open', resolve, { once: true });
       ws.addEventListener('error', reject, { once: true });
     });
-    return new Cdp(ws);
+    return new Cdp(ws, { cdpBase, targetId: target.id });
   }
 
   send(method, params = {}) {
@@ -70,7 +72,13 @@ export class Cdp {
     throw new Error('page did not become ready');
   }
 
-  close() {
+  async close() {
     this.ws.close();
+    // /json/new creates a real tab; closing only the socket would leave it
+    // behind until the browser exits and pile up tabs across scenarios.
+    if (!this.targetId) return;
+    await fetch(
+      `${this.cdpBase}/json/close/${encodeURIComponent(this.targetId)}`,
+    );
   }
 }

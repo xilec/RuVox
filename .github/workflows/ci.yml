@@ -41,6 +41,7 @@ jobs:
               - 'Cargo.lock'
               - '.github/workflows/ci.yml'
             typescript:
+              - 'e2e/**'
               - 'src/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
@@ -303,6 +304,12 @@ jobs:
       - run: pnpm knip
       - run: pnpm typecheck
       - run: pnpm test:unit
+      # Live E2E scenarios need Node 24's global WebSocket; the unit suite
+      # above keeps running on the job's Node 20. No browser is started here.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: pnpm test:e2e:unit
 
   ttsd:
     name: ttsd (ruff + pytest)
