@@ -239,6 +239,10 @@ pub struct GenerationParams {
     /// Code block narration mode actually applied to this synthesis:
     /// `"brief"` | `"read"`.
     pub code_block_mode: Option<String>,
+
+    /// Image narration mode actually applied to this synthesis:
+    /// `"skip"` | `"describe"` | `"describe_link"`.
+    pub image_mode: Option<String>,
     /// sha256 of the normalized text used for this audio.
     pub normalized_text_sha256: Option<String>,
     /// Codec of the stored file: `"Ogg Opus"`, or `"WAV"` (encode fallback).
@@ -305,6 +309,12 @@ pub struct UIConfig {
     /// and patch (see [`UIConfig::canonical_code_block_mode`]).
     #[serde(default = "UIConfig::default_code_block_mode")]
     pub code_block_mode: String,
+
+    /// Image narration: `"skip"` | `"describe"` (default) | `"describe_link"`.
+    /// Unknown strings canonicalize to `"describe"` on load and patch (see
+    /// [`UIConfig::canonical_image_mode`]).
+    #[serde(default = "UIConfig::default_image_mode")]
+    pub image_mode: String,
     /// How English prose is read: `"auto"` (default) | `"native"` |
     /// `"narrated"`. Unknown strings canonicalize to `"auto"` on load and
     /// patch (see [`UIConfig::canonical_english_reading`]); the value is the
@@ -398,6 +408,10 @@ impl UIConfig {
     fn default_code_block_mode() -> String {
         "brief".to_string()
     }
+
+    fn default_image_mode() -> String {
+        "describe".to_string()
+    }
     fn default_english_reading() -> String {
         "auto".to_string()
     }
@@ -422,6 +436,15 @@ impl UIConfig {
     /// owns this mapping so config and pipeline cannot drift apart.
     pub fn canonical_code_block_mode(raw: &str) -> String {
         crate::pipeline::normalizers::code_blocks::CodeBlockMode::from_config(raw)
+            .as_config_str()
+            .to_string()
+    }
+
+    /// Canonicalize a raw `image_mode` value: unknown strings resolve to the
+    /// default. The `ImageMode` enum owns this mapping so config and pipeline
+    /// cannot drift apart.
+    pub fn canonical_image_mode(raw: &str) -> String {
+        crate::pipeline::normalizers::images::ImageMode::from_config(raw)
             .as_config_str()
             .to_string()
     }
@@ -477,6 +500,7 @@ impl Default for UIConfig {
             text_format: Self::default_text_format(),
             max_cache_size_mb: Self::default_max_cache_size_mb(),
             code_block_mode: Self::default_code_block_mode(),
+            image_mode: Self::default_image_mode(),
             english_reading: Self::default_english_reading(),
             reading_width: Self::default_reading_width(),
             reading_scale: Self::default_reading_scale(),
@@ -506,6 +530,7 @@ pub struct UIConfigPatch {
     pub text_format: Option<String>,
     pub max_cache_size_mb: Option<u32>,
     pub code_block_mode: Option<String>,
+    pub image_mode: Option<String>,
     pub english_reading: Option<String>,
     pub reading_width: Option<String>,
     pub reading_scale: Option<u32>,
@@ -716,6 +741,7 @@ mod tests {
             }),
             app_version: "0.4.0".to_string(),
             code_block_mode: Some("read".to_string()),
+            image_mode: Some("describe_link".to_string()),
             normalized_text_sha256: Some("cd34".repeat(32)),
             audio_codec: Some("Ogg Opus".to_string()),
             audio_bytes: Some(54321),

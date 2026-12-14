@@ -92,6 +92,7 @@ const CONFIG = {
   text_format: 'plain',
   max_cache_size_mb: 512,
   code_block_mode: 'brief',
+  image_mode: 'describe',
   english_reading: 'auto',
   window_geometry: null,
   hide_to_tray_on_close: false,

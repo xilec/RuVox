@@ -43,25 +43,30 @@ fn active_bundle_only_blocks_replacing_an_installed_bundle() {
 fn apply_configured_text_settings_maps_config_values() {
     use crate::pipeline::EnglishReading;
     use crate::pipeline::normalizers::code_blocks::CodeBlockMode;
+    use crate::pipeline::normalizers::images::ImageMode;
 
     let pipeline = Arc::new(Mutex::new(TTSPipeline::new()));
     let config = UIConfig {
         code_block_mode: "read".to_string(),
+        image_mode: "skip".to_string(),
         english_reading: "narrated".to_string(),
         ..UIConfig::default()
     };
     apply_configured_text_settings(&pipeline, &config);
     assert_eq!(pipeline.lock().code_block_mode(), CodeBlockMode::Full);
+    assert_eq!(pipeline.lock().image_mode(), ImageMode::Skip);
     assert_eq!(pipeline.lock().english_reading(), EnglishReading::Narrated);
 
     // The legacy alias and unknown values resolve to the defaults.
     let config = UIConfig {
         code_block_mode: "skip".to_string(),
+        image_mode: "loud".to_string(),
         english_reading: "bilingual".to_string(),
         ..UIConfig::default()
     };
     apply_configured_text_settings(&pipeline, &config);
     assert_eq!(pipeline.lock().code_block_mode(), CodeBlockMode::Brief);
+    assert_eq!(pipeline.lock().image_mode(), ImageMode::Describe);
     assert_eq!(pipeline.lock().english_reading(), EnglishReading::Auto);
 }
 
@@ -83,6 +88,7 @@ fn apply_config_patch_applies_each_field_in_isolation() {
         text_format: _,
         max_cache_size_mb: _,
         code_block_mode: _,
+        image_mode: _,
         english_reading: _,
         reading_width: _,
         reading_scale: _,
@@ -156,6 +162,13 @@ fn apply_config_patch_applies_each_field_in_isolation() {
             field: "code_block_mode",
             patch: UIConfigPatch {
                 code_block_mode: Some("read".to_string()),
+                ..Default::default()
+            },
+        },
+        Case {
+            field: "image_mode",
+            patch: UIConfigPatch {
+                image_mode: Some("skip".to_string()),
                 ..Default::default()
             },
         },
@@ -342,6 +355,7 @@ fn apply_config_patch_all_none_leaves_config_untouched() {
         text_format: "markdown".to_string(),
         max_cache_size_mb: 1000,
         code_block_mode: "skip".to_string(),
+        image_mode: "describe_link".to_string(),
         english_reading: "narrated".to_string(),
         reading_width: "wide".to_string(),
         reading_scale: 150,

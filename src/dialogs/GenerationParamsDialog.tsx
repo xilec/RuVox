@@ -41,6 +41,19 @@ function displayCodeBlockMode(mode: string, tt: T): string {
   }
 }
 
+function displayImageMode(mode: string, tt: T): string {
+  switch (mode) {
+    case 'describe_link':
+      return tt('generation.image_mode.describe_link');
+    case 'skip':
+      return tt('generation.image_mode.skip');
+    case 'describe':
+      return tt('generation.image_mode.describe');
+    default:
+      return mode;
+  }
+}
+
 function displayAssetMode(mode: ImportAssetMode, tt: T): string {
   switch (mode) {
     case 'hardlink':
@@ -61,7 +74,6 @@ function displayModel(model: ModelParams): string {
 function shortSha(sha: string): string {
   return `${sha.slice(0, SHA_DISPLAY_LEN)}…`;
 }
-
 
 function displayAudio(g: GenerationParams, tt: T): string {
   const parts: Array<string | null> = [g.audio_codec];
@@ -146,6 +158,10 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
     [
       tt('generation.code_block'),
       g?.code_block_mode != null ? displayCodeBlockMode(g.code_block_mode, tt) : ABSENT,
+    ],
+    [
+      tt('generation.image_mode'),
+      g?.image_mode != null ? displayImageMode(g.image_mode, tt) : ABSENT,
     ],
     [
       tt('generation.asset_mode'),

@@ -109,6 +109,10 @@ export const ru = {
   'generation.code_block': 'Код-блоки',
   'generation.code_block.read': 'читать',
   'generation.code_block.brief': 'кратко',
+  'generation.image_mode': 'Картинки',
+  'generation.image_mode.skip': 'пропускать',
+  'generation.image_mode.describe': 'описание',
+  'generation.image_mode.describe_link': 'описание и ссылка',
   'generation.asset_mode': 'Ресурсы',
   'generation.asset_mode.hardlink': 'Жёсткая ссылка',
   'generation.asset_mode.copy': 'Копия',
@@ -406,6 +410,12 @@ export const ru = {
   'settings.code_block.read': 'Читать полностью',
   'settings.code_block.description':
     '«Кратко» — блок кода заменяется фразой «далее следует пример кода на <язык>», «Читать полностью» — код проговаривается целиком',
+  'settings.image_mode.label': 'Озвучка картинок',
+  'settings.image_mode.skip': 'Пропускать',
+  'settings.image_mode.describe': 'Описание',
+  'settings.image_mode.describe_link': 'Описание и ссылка',
+  'settings.image_mode.description':
+    '«Пропускать» — картинки не озвучиваются; «Описание» — «Картинка с описанием: <описание>»; «Описание и ссылка» — то же и адрес картинки',
   'settings.english_reading.label': 'Английский текст',
   'settings.english_reading.auto': 'Авто',
   'settings.english_reading.native': 'Нативно',

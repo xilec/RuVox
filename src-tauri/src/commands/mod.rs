@@ -396,13 +396,12 @@ async fn preview_normalization(
     text: String,
     profile: &'static TextProfile,
 ) -> CmdResult<(String, CharMapping)> {
-    let (normalized, mapping, _spans, _code_block_mode) =
-        run_pipeline_normalization(pipeline, text, profile)
-            .await
-            .map_err(|e| {
-                CommandError::internal("pipeline.panicked", vec![]).with_message(e.to_string())
-            })?;
-    Ok((normalized, mapping))
+    let normalized = run_pipeline_normalization(pipeline, text, profile)
+        .await
+        .map_err(|e| {
+            CommandError::internal("pipeline.panicked", vec![]).with_message(e.to_string())
+        })?;
+    Ok((normalized.text, normalized.mapping))
 }
 
 /// Run the text normalization pipeline on `text` and return the normalized result.
@@ -1870,17 +1869,21 @@ pub async fn download_gigaedge_bundle(state: State<'_, AppState>) -> CmdResult<(
 }
 
 /// Apply the persisted text-shaping settings to the shared pipeline. Called at
-/// startup so the pipeline never narrates code blocks or English prose in a
-/// mode the config did not ask for; `update_config` pushes later changes
+/// Apply the persisted text-shaping settings to the shared pipeline. Called at
+/// startup so the pipeline never narrates code blocks, images or English prose
+/// in a mode the config did not ask for; `update_config` pushes later changes
 /// itself.
 pub fn apply_configured_text_settings(pipeline: &Arc<Mutex<TTSPipeline>>, config: &UIConfig) {
     let code_block_mode = crate::pipeline::normalizers::code_blocks::CodeBlockMode::from_config(
         &config.code_block_mode,
     );
     let english_reading = crate::pipeline::EnglishReading::from_config(&config.english_reading);
+    let image_mode =
+        crate::pipeline::normalizers::images::ImageMode::from_config(&config.image_mode);
     let mut pipeline = pipeline.lock();
     pipeline.set_code_block_mode(code_block_mode);
     pipeline.set_english_reading(english_reading);
+    pipeline.set_image_mode(image_mode);
 }
 
 /// Merge a partial config patch into the current configuration, swap the
@@ -1888,9 +1891,9 @@ pub fn apply_configured_text_settings(pipeline: &Arc<Mutex<TTSPipeline>>, config
 /// the config is saved — if the user picked a Silero stack we cannot spawn,
 /// the call returns an error and the previous config stays on disk.
 ///
-/// A `code_block_mode` or `english_reading` change is pushed into the shared
-/// pipeline after the save, so subsequent synthesis/preview runs pick it up
-/// without a restart (synthesis already in flight finishes on the previous
+/// A `code_block_mode`, `image_mode` or `english_reading` change is pushed
+/// into the shared pipeline after the save, so a later synthesis or preview
+/// run picks it up without a restart (a run already in flight finishes on the
 /// values). The tray icon is created or removed after the save as well,
 /// tracking `hide_to_tray_on_close`.
 ///
@@ -2330,6 +2333,9 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.code_block_mode {
         config.code_block_mode = UIConfig::canonical_code_block_mode(&v);
+    }
+    if let Some(v) = patch.image_mode {
+        config.image_mode = UIConfig::canonical_image_mode(&v);
     }
     if let Some(v) = patch.english_reading {
         config.english_reading = UIConfig::canonical_english_reading(&v);

@@ -2544,7 +2544,11 @@ fn pipeline_reads_the_remaining_markdown_constructs() {
             "Текст [ссылка][1]\n\n[1]: https://example.com",
             "Текст ссылка",
         ),
-        ("image", "![схема](https://example.com/a.png)", "схема"),
+        (
+            "image",
+            "![схема](https://example.com/a.png)",
+            "Картинка с описанием: схема",
+        ),
         (
             "task-list",
             "- [ ] задача\n- [x] сделано",
@@ -2574,6 +2578,98 @@ fn pipeline_reads_the_remaining_markdown_constructs() {
         let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
         assert_eq!(out.text, expected, "case {case}");
     }
+}
+
+/// Regression for the Habr export: a run of two spaces in the alt and the
+/// title is collapsed by the whitespace phase, and the Markdown stripper used
+/// to skip the whole address range because it overlapped that replacement.
+#[test]
+fn doubled_spaces_in_a_markdown_image_do_not_leak_the_address() {
+    let input = "![Примерно так силы Света общаются с посланниками Тьмы и побеждают  ](https://habrastorage.org/r/w1560/getpro/habr/upload_files/510/b97/88c/510b9788c9fbda4ab85dd6df14e020bc.jpg \"Примерно так силы Света общаются с посланниками Тьмы и побеждают  \")";
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+    assert!(
+        !out.text.contains("хабр") && !out.text.contains("джейпег"),
+        "image address leaked into the narration: {}",
+        out.text
+    );
+}
+
+#[test]
+fn doubled_spaces_in_a_markdown_link_do_not_leak_the_address() {
+    let input = "[документация](https://example.com/docs \"документация  \")";
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+    assert!(
+        !out.text.contains("экзампл"),
+        "link address leaked into the narration: {}",
+        out.text
+    );
+}
+
+#[test]
+fn image_modes_shape_the_narration() {
+    let input = "![Схема зала](https://example.com/a.png \"Схема зала\")";
+
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_image_mode(ImageMode::Describe);
+    assert_eq!(
+        pipeline.process_text(input),
+        "Картинка с описанием: Схема зала"
+    );
+
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_image_mode(ImageMode::Skip);
+    assert!(pipeline.process_text(input).trim().is_empty());
+
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_image_mode(ImageMode::DescribeLink);
+    let out = pipeline.process_text(input);
+    assert!(
+        out.starts_with("Картинка с описанием: Схема зала. Ссылка: "),
+        "unexpected describe_link output: {out}"
+    );
+    assert!(!out.contains("https://"), "raw URL survived: {out}");
+}
+
+#[test]
+fn an_image_without_alt_reads_the_placeholder() {
+    let mut pipeline = TTSPipeline::new();
+    assert_eq!(
+        pipeline.process_text("![](https://example.com/a.png)"),
+        "Картинка без описания"
+    );
+    pipeline.set_image_mode(ImageMode::DescribeLink);
+    let out = pipeline.process_text("![](https://example.com/a.png)");
+    assert!(
+        out.starts_with("Картинка без описания. Ссылка: "),
+        "unexpected describe_link output: {out}"
+    );
+}
+
+#[test]
+fn a_glued_image_keeps_the_word_boundary() {
+    let mut pipeline = TTSPipeline::new();
+    assert_eq!(
+        pipeline.process_text("текст![схема](https://example.com/a.png)"),
+        "текст Картинка с описанием: схема"
+    );
+}
+
+#[test]
+fn doubled_spaces_in_an_image_title_are_trimmed() {
+    let input = "![Описание  ](https://example.com/a.png \"Описание  \")";
+    let mut pipeline = TTSPipeline::new();
+    assert_eq!(
+        pipeline.process_text(input),
+        "Картинка с описанием: Описание"
+    );
+}
+
+#[test]
+fn pipeline_whitespace_only_input() {
+    let mut p = TTSPipeline::new();
+    assert_eq!(p.process_text("   "), "");
 }
 
 /// Collapse the whitespace runs the entity decoder leaves as word boundaries:

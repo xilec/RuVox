@@ -83,6 +83,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ## [0.7.0] — 2026-12-11 — TeraTTSv2, GigaEdge and many more
 
 ### Added
+- **Markdown images are narrated instead of dropped.** A new «Озвучка
+  картинок» setting under «Чтение текста» chooses «Пропускать», «Описание»
+  (default) or «Описание и ссылка»; the image title is never spoken.
 - **TeraTTSv2 engine** — an in-process engine runs the 99M TeraTTSv2
   flow-matching model on ONNX Runtime at 44.1 kHz, with four Russian voices
   (`ru_m5` default, `ru_f1`, `ru_f2`, `ru_m1`) and dictionary-based
