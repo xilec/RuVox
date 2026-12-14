@@ -14,4 +14,4 @@
 
 - [x] 3.1 Run `pnpm typecheck`, `pnpm lint`, `pnpm test:unit` and `pnpm knip` in the dev shell.
 - [x] 3.2 Verify the settings dialog in the agent browser with unavailable engines: options disabled, no captions or buttons, «Открыть» entry point present, and take a screenshot.
-- [ ] 3.3 Validate the OpenSpec change, then archive it with the delta spec sync.
+- [x] 3.3 Validate the OpenSpec change, then archive it with the delta spec sync.
