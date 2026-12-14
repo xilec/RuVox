@@ -362,6 +362,53 @@ fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T, CommandError>
     })
 }
 
+fn optional_arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<Option<T>, CommandError> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|e| {
+                bridge_error(
+                    "bridge.invalid_argument",
+                    vec![name.to_string()],
+                    Some(e.to_string()),
+                )
+            }),
+    }
+}
+
+/// Frontend IPC uses camelCase argument names; a runner may use the Rust
+/// names. Accept both so the bridge mirrors the real command wire contract.
+fn aliased_arg<T: DeserializeOwned>(
+    args: &Value,
+    names: &[&str],
+) -> Result<Option<T>, CommandError> {
+    for name in names {
+        if let Some(value) = args.get(*name) {
+            return match value {
+                Value::Null => Ok(None),
+                _ => serde_json::from_value(value.clone())
+                    .map(Some)
+                    .map_err(|e| {
+                        bridge_error(
+                            "bridge.invalid_argument",
+                            vec![(*name).to_string()],
+                            Some(e.to_string()),
+                        )
+                    }),
+            };
+        }
+    }
+    Ok(None)
+}
+
+fn bool_arg(args: &Value, names: &[&str]) -> bool {
+    names
+        .iter()
+        .find_map(|name| args.get(*name).and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
 /// Dispatch one call to the production command function — no logic is
 /// reimplemented here. A `match` (rather than a generic IPC router) keeps the
 /// supported set explicit: adding a command to `invoke_handler!` must be a
@@ -424,6 +471,116 @@ pub async fn dispatch<R: Runtime>(
             let text: String = arg(&args, "text")?;
             as_value(crate::commands::preview_normalize(state, text).await?)
         }
+        "add_text_entry" => {
+            let text: String = arg(&args, "text")?;
+            let play_when_ready = bool_arg(&args, &["playWhenReady", "play_when_ready"]);
+            let format: Option<crate::storage::schema::TextFormat> = optional_arg(&args, "format")?;
+            let html_source: Option<String> = aliased_arg(&args, &["htmlSource", "html_source"])?;
+            let source: Option<crate::storage::schema::EntrySource> =
+                optional_arg(&args, "source")?;
+            let source_path: Option<String> = aliased_arg(&args, &["sourcePath", "source_path"])?;
+            let id = crate::commands::add_text_entry(
+                app.clone(),
+                state,
+                text,
+                play_when_ready,
+                format,
+                html_source,
+                source,
+                source_path,
+            )
+            .await?;
+            as_value(id)
+        }
+        "add_clipboard_entry" => {
+            let play_when_ready = bool_arg(&args, &["playWhenReady", "play_when_ready"]);
+            as_value(
+                crate::commands::add_clipboard_entry(app.clone(), state, play_when_ready).await?,
+            )
+        }
+        "get_entry" => {
+            let id: String = arg(&args, "id")?;
+            as_value(crate::commands::get_entry(state, id).await?)
+        }
+        "delete_entry" => {
+            let id: String = arg(&args, "id")?;
+            crate::commands::delete_entry(state, id).await?;
+            Ok(Value::Null)
+        }
+        "set_entry_title" => {
+            let id: String = arg(&args, "id")?;
+            let title: Option<String> = optional_arg(&args, "title")?;
+            crate::commands::set_entry_title(app.clone(), state, id, title).await?;
+            Ok(Value::Null)
+        }
+        "set_entry_note" => {
+            let id: String = arg(&args, "id")?;
+            let note: Option<String> = optional_arg(&args, "note")?;
+            crate::commands::set_entry_note(app.clone(), state, id, note).await?;
+            Ok(Value::Null)
+        }
+        "set_entry_display_mode" => {
+            let id: String = arg(&args, "id")?;
+            let mode: crate::storage::schema::DisplayMode = arg(&args, "displayMode")?;
+            crate::commands::set_entry_display_mode(app.clone(), state, id, mode).await?;
+            Ok(Value::Null)
+        }
+        "play_entry" => {
+            let id: String = arg(&args, "id")?;
+            crate::commands::play_entry(state, id).await?;
+            Ok(Value::Null)
+        }
+        "pause_playback" => {
+            crate::commands::pause_playback(state).await?;
+            Ok(Value::Null)
+        }
+        "resume_playback" => {
+            crate::commands::resume_playback(state).await?;
+            Ok(Value::Null)
+        }
+        "stop_playback" => {
+            crate::commands::stop_playback(state).await?;
+            Ok(Value::Null)
+        }
+        "seek_to" => {
+            let position_sec: f64 = aliased_arg(&args, &["positionSec", "position_sec"])?
+                .ok_or_else(|| {
+                    bridge_error("bridge.missing_argument", vec!["positionSec".into()], None)
+                })?;
+            crate::commands::seek_to(state, position_sec).await?;
+            Ok(Value::Null)
+        }
+        "set_speed" => {
+            let speed: f32 = arg(&args, "speed")?;
+            crate::commands::set_speed(state, speed).await?;
+            Ok(Value::Null)
+        }
+        "set_volume" => {
+            let volume: f32 = arg(&args, "volume")?;
+            crate::commands::set_volume(state, volume).await?;
+            Ok(Value::Null)
+        }
+        "get_timestamps" => {
+            let id: String = arg(&args, "id")?;
+            as_value(crate::commands::get_timestamps(state, id).await?)
+        }
+        "get_dictionaries" => as_value(crate::commands::get_dictionaries(state).await?),
+        "save_dictionary" => {
+            let scope: String = arg(&args, "scope")?;
+            let entries: Vec<crate::dictionary::DictionaryEntry> = arg(&args, "entries")?;
+            crate::commands::save_dictionary(state, scope, entries).await?;
+            Ok(Value::Null)
+        }
+        "read_text_file" => {
+            let path: String = arg(&args, "path")?;
+            let encoding: Option<String> = optional_arg(&args, "encoding")?;
+            as_value(crate::commands::read_text_file(path, encoding).await?)
+        }
+        "fetch_url_text" => {
+            let url: String = arg(&args, "url")?;
+            as_value(crate::commands::fetch_url_text(url).await?)
+        }
+
         unknown => Err(bridge_error(
             "bridge.unknown_command",
             vec![unknown.to_string()],
@@ -658,6 +815,81 @@ mod tests {
             .expect("get_config after wrapped update");
         let config: UIConfig = serde_json::from_value(value).expect("real UIConfig JSON");
         assert_eq!(config.speech_rate, 2.0);
+    }
+
+    /// The wider command set used by the use-case scenarios still dispatches
+    /// to the production handlers, with the frontend's camelCase wire names.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn queue_and_dictionary_commands_use_the_real_handlers() {
+        let app = build_test_app();
+
+        let created = dispatch(
+            app.app.handle(),
+            invocation(
+                "add_text_entry",
+                json!({
+                    "text": "Введение в тест",
+                    "playWhenReady": false,
+                    "format": "plain",
+                    "htmlSource": null,
+                    "source": "clipboard",
+                    "sourcePath": null,
+                }),
+            ),
+        )
+        .await
+        .expect("add_text_entry reaches the real ingestion command");
+        let id: String = serde_json::from_value(created).expect("entry id is a string");
+
+        let entries = dispatch(app.app.handle(), invocation("get_entries", json!({})))
+            .await
+            .expect("get_entries reaches the real command");
+        assert_eq!(entries[0]["original_text"], "Введение в тест");
+        assert_eq!(entries[0]["source"], "clipboard");
+
+        dispatch(
+            app.app.handle(),
+            invocation("set_entry_title", json!({ "id": id, "title": "Заголовок" })),
+        )
+        .await
+        .expect("set_entry_title reaches the real command");
+        let entry = dispatch(
+            app.app.handle(),
+            invocation("get_entry", json!({ "id": id })),
+        )
+        .await
+        .expect("get_entry reaches the real command");
+        assert_eq!(entry["title"], "Заголовок");
+
+        dispatch(
+            app.app.handle(),
+            invocation(
+                "save_dictionary",
+                json!({
+                    "scope": "global",
+                    "entries": [{ "from": "IPv6", "to": "айпи ви шесть", "forms": [] }],
+                }),
+            ),
+        )
+        .await
+        .expect("save_dictionary reaches the real command");
+        let dictionaries = dispatch(app.app.handle(), invocation("get_dictionaries", json!({})))
+            .await
+            .expect("get_dictionaries reaches the real command");
+        let global = dictionaries
+            .as_array()
+            .expect("dictionary collections")
+            .iter()
+            .find(|collection| collection["scope"] == "global")
+            .expect("global dictionary");
+        assert_eq!(global["entries"][0]["from"], "IPv6");
+        assert!(
+            app.state()
+                .storage
+                .data_dir()
+                .join("user_dictionary.toml")
+                .exists()
+        );
     }
 
     /// `preview_normalize` takes the production `(state, text)` pair: the
