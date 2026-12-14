@@ -265,7 +265,6 @@ export const ru = {
   'settings.coerced_alert': 'Сохранённый движок недоступен — выбран движок по умолчанию; скачайте модель в «Моделях и голосах».',
   'settings.availability.probing_python': 'Проверяю наличие Python-стека…',
   'settings.availability.probing_bundle': 'Проверяю наличие бандла моделей…',
-  'settings.engine.reason_silero': 'Silero: {0}',
   'settings.engine.reason_silero_native': 'Silero (нативный): {0}',
   'settings.engine.reason_teratts': 'TeraTTSv2: {0}',
   'settings.engine.reason_gigaedge': 'GigaEdge: {0}',

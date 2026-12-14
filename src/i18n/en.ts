@@ -264,7 +264,6 @@ export const en: Record<MessageKey, string> = {
   'settings.coerced_alert': 'The saved engine is unavailable — the default engine was selected; download its model in Models and voices.',
   'settings.availability.probing_python': 'Checking for the Python stack…',
   'settings.availability.probing_bundle': 'Checking for the model bundle…',
-  'settings.engine.reason_silero': 'Silero: {0}',
   'settings.engine.reason_silero_native': 'Silero (native): {0}',
   'settings.engine.reason_teratts': 'TeraTTSv2: {0}',
   'settings.engine.reason_gigaedge': 'GigaEdge: {0}',

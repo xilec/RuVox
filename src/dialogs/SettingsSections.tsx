@@ -155,13 +155,6 @@ export function SettingsSections(props: SettingsSectionsProps) {
               value={form.values.engine}
               onChange={(value) => value && props.onEngineChange(value as EngineKind)}
             />
-            {!props.availability.silero.available && props.availability.silero.reason && (
-              <Text size="xs" c="dimmed" mt="xs">
-                {tt('settings.engine.reason_silero', [
-                  formatError(props.availability.silero.reason),
-                ])}
-              </Text>
-            )}
             {BUNDLE_ENGINE_ROWS.map((row) => {
               const state = props.availability[row.engine];
               if (state.available || !state.reason) return null;
