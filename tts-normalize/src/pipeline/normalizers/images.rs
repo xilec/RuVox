@@ -4,6 +4,11 @@
 //! The alt text stays live for the later phases by unwrapping the markers
 //! separately, the same reason links and emphasis are unpacked in passes rather
 //! than replaced whole. The image title is never spoken.
+//!
+//! The seam is left as written: `Skip` can leave two spaces where the image
+//! stood, and `Describe` adds no punctuation after the alt. Both are cosmetic
+//! for synthesis, and the surrounding sentence owns its punctuation — revisit
+//! here if a later phase starts depending on the exact seam.
 
 use crate::pipeline::tracked_text::TrackedText;
 use regex::Regex;
