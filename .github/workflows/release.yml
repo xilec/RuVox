@@ -95,30 +95,6 @@ jobs:
       - name: Extract changelog section for release notes
         shell: bash
         run: bash scripts/release-notes.sh "${{ inputs.tag || github.ref_name }}"
-      # The gallery belongs to the pre-release report, not to the release
-      # assets: CI uploads the screenshots as an action artifact and this
-      # job only links that artifact from the curated draft notes.
-      - name: Fetch E2E evidence from CI for the pre-release report
-        if: ${{ !inputs.dry_run }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run_id=$(gh run list --commit "${{ github.sha }}" --workflow CI --status success --json databaseId -q '.[0].databaseId' || true)
-          if [ -n "$run_id" ]; then
-            gh run download "$run_id" -n e2e-evidence -D artifacts/e2e || true
-          fi
-      - name: Render E2E gallery into release notes
-        if: ${{ !inputs.dry_run }}
-        shell: bash
-        env:
-          E2E_ARTIFACTS: artifacts/e2e
-        run: |
-          if compgen -G "artifacts/e2e/*/manifest.json" > /dev/null; then
-            node e2e/runner/gallery.mjs
-            printf '\n## Pre-release verification\n\nThe browsable E2E gallery is in the `e2e-evidence` action artifact of this commit’s CI run; screenshots are not attached to the release.\n' >> release_notes.md
-          fi
-
 
       - name: Draft release
         if: ${{ !inputs.dry_run }}

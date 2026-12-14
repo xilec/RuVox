@@ -317,7 +317,15 @@ jobs:
         if: always()
         env:
           E2E_ARTIFACTS: artifacts/e2e
-        run: node e2e/runner/gallery.mjs
+        run: |
+          # gallery.mjs reads the artifact root; a fresh checkout has none.
+          # Skip rather than failing the job with ENOENT when no scenario
+          # produced manifests (this job does not run the live suite).
+          if compgen -G "$E2E_ARTIFACTS/*/manifest.json" > /dev/null; then
+            node e2e/runner/gallery.mjs
+          else
+            echo "No E2E manifests to render"
+          fi
       - name: Upload E2E artifacts
         if: always()
         uses: actions/upload-artifact@v4

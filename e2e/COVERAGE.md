@@ -23,14 +23,14 @@ reason are recorded as one gap row, with the reason.
 | 11 | 3 Preview — synchronized scrolling | `preview-scroll.mjs` | covered |
 | 12 | 3 Preview — synthesize from the dialog | `use-cases.mjs` / `synthesize-entry` | covered; «Читать сейчас» falls under the audio gap (row 20) |
 | 13 | 2/3 — disabling the preview dialog | `use-cases.mjs` / `save-and-reset` | covered |
-| 14 | 4 Queue — card with title, status and duration | `use-cases.mjs` / `search-and-shortcuts` (seeded ready entry) | covered |
+| 14 | 4 Queue — card with title, status and duration | `use-cases.mjs` / `search-and-shortcuts` (seeded ready entry) | covered (title via the filtered card; status/duration come from the seeded fixture, not asserted) |
 | 15 | 4 Queue — search by note/title, `Ctrl+F`, `Esc` | `use-cases.mjs` / `search-and-shortcuts` | covered |
 | 16 | 4 Queue — context menu and generation parameters | `use-cases.mjs` / `context-menu` | covered |
 | 17 | 5 Playback — editable title and note in the entry header | `use-cases.mjs` / `selection-and-metadata` | covered (title; note uses the same real command) |
-| 18 | 5 — speed (persisted) and volume | `use-cases.mjs` / `speed-and-volume` | covered |
+| 18 | 5 — speed (persisted) and volume | `use-cases.mjs` / `speed-and-volume` | covered (speed via real config; volume via UI slider state only — it is not persisted) |
 | 19 | 3/4/10 — background synthesis, notifications, unreadable-symbol card, error recovery and URL-entry confirmation | — | **gap**: the tiny fixture bundle is not a real model, so synthesis/error flows cannot complete without faking backend errors |
 | 20 | 5/9/10 — play/pause, seek, word highlight, «Читать сейчас», «Нет звука» | — | **gap**: mpv in the headless Xvfb session never reports a playing state; asserting it would flake or require a fake success |
-| 21 | 5 — reading width/scale and format controls | `use-cases.mjs` / `settings` + `selection-and-metadata` | covered via real persisted config; per-word highlight is in row 20 |
+| 21 | 5 — reading width/scale and format controls | `use-cases.mjs` / `search-and-enter`, `save-and-reset` | covered (controls visible, settings save/reset asserted; width/scale values are not persisted by this scenario; per-word highlight is in row 20) |
 | 22 | 6 Settings — search, `Enter`/`Esc`, save and reset | `use-cases.mjs` / `search-and-enter`, `save-and-reset` | covered |
 | 23 | 6 Settings — «Движок и голос», unavailable engines, accent status | `settings-engine.mjs` | covered |
 | 24 | 6 Settings — «Чтение текста» / preview gate | `use-cases.mjs` / `save-and-reset` | covered |
@@ -46,7 +46,7 @@ five gap rows state a concrete reason instead of simulating success.
 Last live run (all six groups green): `use-cases-clipboard` 4 steps,
 `use-cases-dictionary` 3, `use-cases-queue` 3, `use-cases-playback` 1,
 `use-cases-url-import` 1, `use-cases-settings` 2 — 14 steps in one app session,
-well under the 10-minute budget.
+against the ≤10-minute pre-release target from issue #454; the 14 scenario steps themselves took about 8 s in the last run, app startup excluded.
 
 Run the suite with `node e2e/runner/use-cases.mjs` from the Nix dev shell. It
 starts Vite on 1436, Chrome CDP on 9228, the real bridge on 17896, a local
