@@ -1,19 +1,22 @@
+#![cfg(not(debug_assertions))]
 //! Performance regression lock for the normalization pipeline (openspec
 //! change `fix-pipeline-quadratic`).
 //!
+//! The file compiles away in debug (`#![cfg(not(debug_assertions))]`): a
+//! wall-time budget in a debug build measured the runner's load, not the
+//! pipeline (1 MB took 12-33 s in debug against ~2 s in release). CI runs
+//! `cargo test -p tts-normalize --release --test perf`.
+//!
 //! Pre-fix `TrackedText` was O(M·n + M²): ~2 s at 256 KB and ~28 s at 1 MB
 //! of dense markup in release, minutes in debug. The reworked batch apply
-//! normalizes 1 MB in ~0.5 s (release). Budgets sit far above post-fix
-//! measurements so the tests stay green on loaded CI machines running debug
-//! builds, while a quadratic implementation blows straight through them.
-//!
-//! The 30 s budget is load-bearing: GitHub runners take 12-16 s for the 1 MB
-//! debug-build pass (vs ~3 s on a dev machine), so the original 10 s budget
-//! failed deterministically in CI (see PR #157's own red run).
+//! normalizes 1 MB in ~2 s in release on a dev machine, so the budgets below
+//! sit well above the measured pass while a quadratic implementation blows
+//! straight through them. The 10 s budget matches the text-pipeline scenario
+//! "Large replacement-heavy input normalizes within budget".
 
-use ruvox_tauri_lib::pipeline::TTSPipeline;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tts_normalize::pipeline::TTSPipeline;
 
 /// Serializes the timing tests: `cargo test` runs tests of one binary in
 /// parallel threads, which would skew wall-time measurements.
@@ -52,8 +55,8 @@ fn dense_markup_1mb_normalizes_within_budget() {
     let elapsed = start.elapsed();
 
     assert!(
-        elapsed < Duration::from_secs(30),
-        "1 MB dense markup normalized in {elapsed:?}, budget is 30 s"
+        elapsed < Duration::from_secs(10),
+        "1 MB dense markup normalized in {elapsed:?}, budget is 10 s"
     );
     assert_eq!(
         mapping.char_map.len(),
@@ -80,8 +83,8 @@ fn integer_run_128kb_normalizes_within_budget() {
     let elapsed = start.elapsed();
 
     assert!(
-        elapsed < Duration::from_secs(30),
-        "128 KB integer run normalized in {elapsed:?}, budget is 30 s"
+        elapsed < Duration::from_secs(10),
+        "128 KB integer run normalized in {elapsed:?}, budget is 10 s"
     );
 }
 
@@ -94,8 +97,8 @@ fn cyrillic_dictionary_entry_keeps_the_quarter_size_budget() {
         .lock()
         .expect("perf test serialization lock poisoned");
     let mut pipeline = TTSPipeline::new();
-    let mut dict = ruvox_tauri_lib::dictionary::UserDictionary::default();
-    dict.insert(ruvox_tauri_lib::dictionary::DictionaryEntry::with_forms(
+    let mut dict = tts_normalize::dictionary::UserDictionary::default();
+    dict.insert(tts_normalize::dictionary::DictionaryEntry::with_forms(
         "замок",
         "зам+ок",
         ["замка"],
@@ -108,8 +111,8 @@ fn cyrillic_dictionary_entry_keeps_the_quarter_size_budget() {
     let elapsed = start.elapsed();
 
     assert!(
-        elapsed < Duration::from_secs(15),
-        "256 KB with a Cyrillic dictionary entry normalized in {elapsed:?}, budget is 15 s"
+        elapsed < Duration::from_secs(10),
+        "256 KB with a Cyrillic dictionary entry normalized in {elapsed:?}, budget is 10 s"
     );
 }
 

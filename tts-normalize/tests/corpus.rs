@@ -43,13 +43,14 @@ const CORPUS_DIR: &str = "tests/corpus";
 const DEFAULT_SAMPLE_BYTES: usize = 256_000;
 const SAMPLE_BYTES_ENV: &str = "RUVOX_CORPUS_SAMPLE_BYTES";
 
-/// Twice the 256 KB dense-markup budget in `src-tauri/tests/perf.rs`: the
-/// corpus sample is numbers-heavy, and the ceiling still catches quadratic or
-/// allocation-heavy regressions.
+/// Three times the release budget of the dense-markup perf test
+/// (`tts-normalize/tests/perf.rs`): the corpus sample runs in debug, which
+/// normalizes roughly 8x slower than release, and the ceiling still catches
+/// quadratic or allocation-heavy regressions.
 const RUNTIME_BUDGET: Duration = Duration::from_secs(30);
 
 /// Tests in one binary run in parallel, so the wall-clock assertion takes this
-/// lock (same approach as `src-tauri/tests/perf.rs`).
+/// lock (same approach as `tts-normalize/tests/perf.rs`).
 static CORPUS_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Deserialize)]
