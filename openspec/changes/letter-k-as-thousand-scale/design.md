@@ -52,7 +52,9 @@ meaning depends on the prefix.
 
 A range shares one trailing, so the right bound's `k` is attached to the range,
 and the existing `read_range` scale arm renders it once. That also fixes the
-left bound of `30–35k`, which used to stay as raw digits.
+left bound of `30–35k`, which used to stay as raw digits. The claim requires
+both bounds to be plain integers, so a range the reader cannot fully decline
+never takes the scale and keeps its previous reading.
 
 ## Risks / Trade-offs
 

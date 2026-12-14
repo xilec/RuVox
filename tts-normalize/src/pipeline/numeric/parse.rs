@@ -934,8 +934,9 @@ fn parse_plain(
     if let Some((mut right, right_end)) = parse_range_rhs(text, number_end) {
         let (mut trailing, mut end) = parse_range_trailing(text, right_end, &right, expand_units)?;
         // A lower-case k glued to the right bound is the thousand scale,
-        // shared by the range ("30–35k"); it is claimed before any letter run.
-        if trailing.is_none() && right.is_plain_integer() {
+        // shared by the range ("30–35k"); it is claimed before any letter run,
+        // and only when both bounds are plain integers the range can read.
+        if trailing.is_none() && number.is_plain_integer() && right.is_plain_integer() {
             if let Some(scale) = scale_run(text, end) {
                 trailing = Some(Trailing {
                     kind: TrailingKind::Scale(scale),
@@ -1868,7 +1869,30 @@ mod tests {
             range[0].trailing.map(|trailing| trailing.kind),
             Some(TrailingKind::Scale(Scale::Thousand))
         ));
+        // The plain number takes the same scale, with or without a prefix.
+        let token = scan("~30k", true);
+        assert_eq!(token.len(), 1);
+        assert!(matches!(
+            token[0].trailing.map(|trailing| trailing.kind),
+            Some(TrailingKind::Scale(Scale::Thousand))
+        ));
+        assert!(matches!(
+            scan("30k", true)
+                .first()
+                .and_then(|span| span.trailing.map(|trailing| trailing.kind)),
+            Some(TrailingKind::Scale(Scale::Thousand))
+        ));
+
         // An upper-case K names a resolution standard, not the scale.
         assert!(scan("4K", true).is_empty());
+        // A token that continues after the k keeps its own reading: "kb" is a
+        // size unit and "30k2" an alphanumeric token.
+        assert!(matches!(
+            scan("30kb", true)
+                .first()
+                .and_then(|span| span.trailing.map(|trailing| trailing.kind)),
+            Some(TrailingKind::Unit(_))
+        ));
+        assert!(scan("30k2", true).is_empty());
     }
 }
