@@ -36,6 +36,11 @@ check() {
     failed=1
     return
   fi
+  if [ -z "$actual" ]; then
+    echo "::error::cannot read version from $file"
+    failed=1
+    return
+  fi
   if [ "$actual" != "$version" ]; then
     echo "::error::tag $tag does not match $label version $actual — bump every copy first"
     failed=1
