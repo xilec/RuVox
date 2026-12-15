@@ -15,7 +15,9 @@ use regex::Regex;
 use crate::dictionary::{KeyScript, UserDictionary};
 use crate::pipeline::constants::{ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS};
 use crate::pipeline::normalizers::abbreviations::AbbreviationNormalizer;
-use crate::pipeline::normalizers::code::CodeIdentifierNormalizer;
+use crate::pipeline::normalizers::code::{
+    CodeIdentifierNormalizer, commit_hash_reading, is_commit_hash,
+};
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
 use crate::pipeline::normalizers::compat;
 use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
@@ -89,6 +91,11 @@ fn re_path() -> &'static Regex {
         )
         .expect("valid regex")
     })
+}
+
+fn re_hex_hash() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\b[0-9A-Fa-f]{6,}\b").expect("valid regex"))
 }
 
 fn re_inline_code() -> &'static Regex {
@@ -924,20 +931,27 @@ impl TTSPipeline {
             // A slash inside a token (`HTTP/2`) is not a filesystem path:
             // the path regex sees only the `/2` part, and normalizing it
             // would leave a mixed-script `HTTPслэш два`. Skip matches whose
-            // preceding character is a word character; the alphanumeric
-            // abbreviation phase reads the whole token instead.
+            // preceding character is a word character — including Cyrillic,
+            // since `ветки/worktree` is a slash, not a rooted path; the
+            // alphanumeric abbreviation or leftover-symbol phase reads it.
             let path_snapshot = tracked.text().to_string();
             tracked.sub(re_path(), |caps| {
                 let matched = caps.get(0).unwrap();
                 let start = matched.start();
-                if start > 0 && path_snapshot.as_bytes()[start - 1].is_ascii_alphanumeric() {
+                if path_snapshot[..start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|character| character.is_alphanumeric() || character == '_')
+                {
                     return matched.as_str().to_string();
                 }
-                let path = caps.get(1).unwrap().as_str();
+                // Sentence punctuation after a path (`/OpenSpec.`) is prose,
+                // not a file extension: keep it outside the path reading.
+                let (path, suffix) = split_trailing_punct(matched.as_str());
                 if is_filesystem_path(path) {
-                    url_norm.normalize_filepath(path)
+                    format!("{}{suffix}", url_norm.normalize_filepath(path))
                 } else {
-                    path.to_string()
+                    matched.as_str().to_string()
                 }
             });
         }
@@ -979,6 +993,32 @@ impl TTSPipeline {
         for op in TRACKED_OPERATOR_KEYS {
             let replacement = format!(" {} ", self.symbol_normalizer.normalize(op));
             tracked.replace(op, &replacement);
+        }
+
+        // ── Phase 14.4: Commit hashes ─────────────────────────────────────────
+        // A hex hash is one token read character by character; the identifier
+        // phase below would split its digit runs as numbers (`b7cd7a19` →
+        // «…эй девятнадцать»). The narrated route rewrites it here; a Native
+        // identifier route keeps the token for the engine and annotates it.
+        if narrate_identifiers && expand_digits {
+            let snapshot = tracked.text().to_string();
+            let dictionary = &self.user_dictionary;
+            let mark_stress = self.mark_stress;
+            let hashes: Vec<(usize, usize, String)> = re_hex_hash()
+                .find_iter(&snapshot)
+                .filter(|matched| is_commit_hash(matched.as_str()))
+                .map(|matched| {
+                    let token = matched.as_str();
+                    let reading = dictionary
+                        .resolve(&token.to_lowercase(), mark_stress)
+                        .unwrap_or_else(|| {
+                            self.hex_hash_reading(token, expand_digits)
+                                .expect("a commit hash has a character reading")
+                        });
+                    (matched.start(), matched.end(), reading)
+                })
+                .collect();
+            tracked.replace_byte_ranges(hashes);
         }
 
         // ── Phase 14.5: Alphanumeric abbreviations ────────────────────────────
@@ -1874,38 +1914,11 @@ impl TTSPipeline {
     /// hex-shaped token that is not a hash (`cafe01`) still reads per
     /// character: it is a code token, not a word, and spelling it out beats
     /// guessing a word reading.
-    /// matched token reads character by character: digits as numerals, letters
-    /// by name, joined with single spaces.
+    ///
+    /// Within that shape, a matched token reads character by character:
+    /// digits as numerals, letters by name, joined with single spaces.
     fn hex_hash_reading(&self, token: &str, expand_digits: bool) -> Option<String> {
-        if token.len() < 6 || !expand_digits {
-            return None;
-        }
-        let mut has_digit = false;
-        let mut has_letter = false;
-        for character in token.chars() {
-            if !character.is_ascii_hexdigit() {
-                return None;
-            }
-            has_digit |= character.is_ascii_digit();
-            has_letter |= character.is_ascii_alphabetic();
-        }
-        if !has_digit || !has_letter {
-            return None;
-        }
-        let mut parts = Vec::with_capacity(token.len());
-        for character in token.chars() {
-            if character.is_ascii_digit() {
-                parts.push(
-                    self.number_normalizer
-                        .normalize_number(&character.to_string()),
-                );
-            } else {
-                parts.push(
-                    crate::pipeline::normalizers::english::letter_name(character)?.to_string(),
-                );
-            }
-        }
-        Some(parts.join(" "))
+        expand_digits.then(|| commit_hash_reading(token)).flatten()
     }
 
     /// Reading of a token that mixes letters and digits.

@@ -292,12 +292,14 @@ code spans (`` `code` ``) SHALL be processed as code (snake_case, kebab-case,
 or camelCase normalization applied to the span content, with Greek letters
 and arrows pre-expanded), and an English word in inline code SHALL read
 exactly as the same word reads in prose — the span SHALL NOT use the
-per-letter transliteration table. Digits inside an identifier or a code span
-SHALL be read as numbers, and a dot between two digits SHALL read as «точка» —
-no engine alphabet carries a digit, so `` `v0.7.0` `` reads «в ноль точка семь
-точка ноль» and `` `f34168f` `` reads «ф три четыре один шесть восемь ф»; other
-punctuation inside such a token SHALL carry no sound, and a table reading SHALL
-outrank the split (`mp3` keeps «эм пэ три»). When the span content is a
+per-letter transliteration table. Digits inside an ordinary identifier or code
+span SHALL be read as numbers, and a dot between two digits SHALL read as
+«точка» — no engine alphabet carries a digit, so `` `v0.7.0` `` reads «в ноль
+точка семь точка ноль»; a commit-hash token SHALL instead read character by
+character by its digit and letter names, so `` `f34168f` `` reads «эф три
+четыре один шесть восемь эф». Other punctuation inside such a token SHALL carry
+no sound, and a table reading SHALL outrank the split (`mp3` keeps «эм пэ три»).
+When the span content is a
 filesystem path (starts with `/`, `~`, `./` or `../` and contains `/`), it SHALL
 instead be read by the path normalizer, the same one a path in prose goes
 through. ATX headings (`#` through `######`) SHALL be stripped while the
@@ -427,8 +429,8 @@ skip the whole address:
 
 - GIVEN the inputs "`v0.7.0`" and "`f34168f`"
 - WHEN the pipeline processes them
-- THEN they read "в ноль точка семь точка ноль" and "ф три четыре один шесть
-  восемь ф", and the output contains no ASCII digit
+- THEN they read "в ноль точка семь точка ноль" and "эф три четыре один шесть
+  восемь эф", and the output contains no ASCII digit
 
 #### Scenario: Emphasis delimiters stripped
 
@@ -3488,4 +3490,65 @@ alphanumeric identifier.
 - GIVEN the input `3d`
 - WHEN the pipeline processes it with the reference profile
 - THEN the numeric layer does not claim it
+
+### Requirement: Slash ratios without a simple fraction
+
+A slash expression SHALL read every side as a whole number word when the
+denominator has no simple-fraction name (outside 2–10), when a side does not fit
+the cardinal range, or when the expression contains more than one slash:
+`23/28` SHALL read «двадцать три слэш двадцать восемь», `13/22/24` SHALL read
+«тринадцать слэш двадцать два слэш двадцать четыре», and neither raw digits nor
+a literal `/` may survive in the narrated output. A simple fraction (`1/2`,
+`2/3`) SHALL keep its fraction reading. A trailing percent, unit, currency or
+scale SHALL agree with the final denominator as a count.
+
+#### Scenario: Unsupported denominator reads both numbers
+
+- GIVEN the input "покрытием 23/28 = 82 %"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output is "покрытием двадцать три слэш двадцать восемь равно
+  восемьдесят два процента"
+
+#### Scenario: Slash chain reads every side
+
+- GIVEN the input "13/22/24"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output is "тринадцать слэш двадцать два слэш двадцать четыре"
+
+#### Scenario: A simple fraction keeps its name
+
+- GIVEN the inputs "1/2" and "2/3"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "одна вторая" and "две третьих"
+
+### Requirement: Path boundaries in prose
+
+The path phase SHALL start a path only when the slash is not glued to a preceding
+word character, including a Cyrillic letter: `ветки/worktree` SHALL read «ветки
+слэш ворктри», not a path with a glued segment, and the unmatched slash SHALL be
+spoken by the leftover-symbol phase with surrounding spaces. A rooted path after
+whitespace or punctuation SHALL keep its path reading. Trailing sentence
+punctuation (`.`, `,`, `;`, `:`, `!`, `?`) SHALL stay outside the path reading:
+`/OpenSpec.` SHALL keep the final period as sentence punctuation, not read it as
+a file extension («точка»).
+
+#### Scenario: A slash after a Cyrillic word is punctuation
+
+- GIVEN the input "ветки/worktree удалены"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output is "ветки слэш ворктри удалены"
+
+#### Scenario: A slash chain in prose keeps its sentence period
+
+- GIVEN the input "CI/релиз/доки/OpenSpec. Все три"
+- WHEN the pipeline processes it with the reference profile
+- THEN the output is "си ай слэш релиз слэш доки слэш оупен спек. Все три"
+
+#### Scenario: A rooted path before a sentence period keeps its reading
+
+- GIVEN the inputs "Файл /home/user/docs/file.pdf." and "Файл /OpenSpec. Конец"
+- WHEN the pipeline processes them with the reference profile
+- THEN the first reads "Файл слэш хоум слэш юзер слэш докс слэш файл
+  точка пэ дэ эф." and the second keeps the final period as "Файл слэш опенспек.
+  Конец"; a real extension keeps its "точка" reading.
 

@@ -2,6 +2,40 @@ use std::collections::HashMap;
 
 use crate::dictionary::UserDictionary;
 
+/// Whether a token is a commit hash: at least six ASCII hex characters with
+/// both a digit and a letter, so a version or a short code is not a hash.
+pub(crate) fn is_commit_hash(token: &str) -> bool {
+    token.len() >= 6
+        && token.chars().all(|character| character.is_ascii_hexdigit())
+        && token.chars().any(|character| character.is_ascii_digit())
+        && token
+            .chars()
+            .any(|character| character.is_ascii_alphabetic())
+}
+
+/// Reading of a commit hash: digits as numerals, letters by their English names.
+///
+/// Callers resolve a whole-token user-dictionary entry first.
+pub(crate) fn commit_hash_reading(token: &str) -> Option<String> {
+    if !is_commit_hash(token) {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(token.len());
+    for character in token.chars() {
+        if character.is_ascii_digit() {
+            parts.push(number_to_russian(
+                character
+                    .to_digit(10)
+                    .expect("an ASCII digit has a numeric value")
+                    .into(),
+            ));
+        } else {
+            parts.push(crate::pipeline::normalizers::english::letter_name(character)?.to_string());
+        }
+    }
+    Some(parts.join(" "))
+}
+
 /// Number words for small integers used inside code identifiers.
 /// Larger numbers are spelled out using a general routine.
 fn number_to_russian(n: u64) -> String {
@@ -477,6 +511,13 @@ impl CodeIdentifierNormalizer {
         if let Some(reading) = user_dict.resolve(&identifier.to_lowercase(), mark_stress) {
             return reading;
         }
+        let core = identifier.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if let Some(reading) = user_dict.resolve(&core.to_lowercase(), mark_stress) {
+            return reading;
+        }
+        if let Some(reading) = commit_hash_reading(core) {
+            return reading;
+        }
         let parts = self.split_camel_case(identifier);
         self.transliterate_parts(&parts, user_dict, mark_stress)
     }
@@ -643,6 +684,14 @@ impl CodeIdentifierNormalizer {
             // User dictionary wins over every built-in table
             // (change `user-dictionary`).
             return translation;
+        }
+        if is_commit_hash(core) {
+            if let Some(translation) = user_dict.resolve(&core.to_lowercase(), mark_stress) {
+                return translation;
+            }
+            if let Some(reading) = commit_hash_reading(core) {
+                return reading;
+            }
         }
         // A curated reading outranks the split: `mp3` is «эм пэ три» in the
         // built-in table, not «мп три».
@@ -971,7 +1020,7 @@ mod tests {
     #[test_case("worktrees:" => "ворктрис"; "trailing colon")]
     #[test_case("foo1;" => "фу один"; "trailing digit run and punctuation")]
     #[test_case("v0.7.0" => "в ноль точка семь точка ноль"; "version")]
-    #[test_case("f34168f" => "ф три четыре один шесть восемь ф"; "commit hash")]
+    #[test_case("f34168f" => "эф три четыре один шесть восемь эф"; "commit hash")]
     #[test_case("utf8" => "ю ти эф восемь"; "letters glued to a digit")]
     fn punctuation_around_a_word_part(input: &str) -> String {
         normalizer().normalize_snake_case(input, &UserDictionary::default(), false)

@@ -393,18 +393,145 @@ fn read_slash(
     span: &Span,
     forced: Option<Case>,
 ) -> Option<String> {
-    let numerator = readable_value(number)?;
-    let denominator: u64 = number.slash_groups.first()?.parse().ok()?;
     let case = case_at(text, span.start, forced);
-    let mut out = morphology::simple_fraction(numerator, denominator, case)?;
-    // A simple fraction is an adjective ("одна вторая"), so its unit stays
-    // in the genitive singular regardless of the outer case.
-    let tail = trailing_reading(trailing, text, span, case, true);
-    if let Some(suffix) = tail.suffix {
-        out.push(' ');
-        out.push_str(&suffix);
+    if number.slash_groups.len() == 1 {
+        let numerator = readable_value(number);
+        let denominator = number.slash_groups.first()?.parse::<u64>().ok();
+        if let (Some(numerator), Some(denominator)) = (numerator, denominator) {
+            if let Some(mut out) = morphology::simple_fraction(numerator, denominator, case) {
+                // A simple fraction is an adjective ("одна вторая"), so its
+                // unit stays in the genitive singular regardless of the outer
+                // case.
+                let tail = trailing_reading(trailing, text, span, case, true);
+                if let Some(suffix) = tail.suffix {
+                    out.push(' ');
+                    out.push_str(&suffix);
+                }
+                return Some(out);
+            }
+        }
     }
+
+    // A ratio such as `23/28` has no simple-fraction name. Read every side
+    // with the cardinal register rather than leaving raw digits for the model
+    // alphabet to drop. More than one slash is a chain of ratios.
+    let mut out = ratio_side(&number.int, case);
+    let (last, rest) = number.slash_groups.split_last()?;
+    for group in rest {
+        out.push_str(" слэш ");
+        out.push_str(&ratio_side(group, case));
+    }
+    out.push_str(" слэш ");
+    let last_value = ratio_cardinal(last);
+    out.push_str(&ratio_last_reading(last, last_value, trailing, case));
     Some(out)
+}
+
+/// A side of a slash ratio: a cardinal when it fits, digit by digit otherwise.
+fn ratio_side(digits: &str, case: Case) -> String {
+    match ratio_cardinal(digits) {
+        Some(value) => morphology::count(value, Gender::Masculine, case),
+        None => digit_words(digits),
+    }
+}
+
+/// A ratio side becomes a cardinal only when it fits and has no leading zeros;
+/// otherwise it reads digit by digit.
+fn ratio_cardinal(digits: &str) -> Option<u64> {
+    if digits.len() >= 3 && digits.starts_with('0') {
+        return None;
+    }
+    digits
+        .parse::<u64>()
+        .ok()
+        .filter(|value| *value <= MAX_CARDINAL)
+}
+
+/// Spoken ending of a ratio's final side with its trailing construct.
+///
+/// An out-of-range or leading-zero denominator still reads digit by digit,
+/// and its percent/unit/currency/scale must not be dropped. Year abbreviations
+/// keep their year reading when the final side is a year.
+fn ratio_last_reading(
+    last: &str,
+    last_value: Option<u64>,
+    trailing: Option<Trailing>,
+    case: Case,
+) -> String {
+    let Some(trailing) = trailing else {
+        return ratio_side(last, case);
+    };
+    if let Some(value) = last_value {
+        match trailing.kind {
+            TrailingKind::Percent => return read_percent(value, case),
+            TrailingKind::Unit(unit) => return read_unit(value, unit, case),
+            TrailingKind::Currency(currency) => return read_currency(value, currency, case),
+            TrailingKind::Scale(scale) => return read_scale(value, scale, trailing.currency, case),
+            TrailingKind::Plus => {
+                return format!(
+                    "{} и больше",
+                    morphology::count(value, Gender::Masculine, case)
+                );
+            }
+            TrailingKind::YearAbbreviation if is_year(value) => {
+                return format!(
+                    "{} года",
+                    morphology::ordinal(value, Gender::Masculine, Case::Genitive)
+                );
+            }
+            TrailingKind::YearRange if is_year(value) => {
+                return format!(
+                    "{} год",
+                    morphology::ordinal(value, Gender::Masculine, Case::Accusative)
+                );
+            }
+            TrailingKind::YearAbbreviation | TrailingKind::YearRange => {
+                return ratio_side(last, case);
+            }
+        }
+    }
+
+    let side = ratio_side(last, case);
+    match trailing.kind {
+        TrailingKind::Percent => {
+            format!("{} {}", side, noun_after_count(0, PERCENT, case))
+        }
+        TrailingKind::Unit(unit) if unit.forms.fixed => {
+            format!("{} {}", side, unit.forms.sg_nom)
+        }
+        TrailingKind::Unit(unit) => format!(
+            "{} {}",
+            side,
+            append_tail(
+                &noun_after_count(
+                    0,
+                    (unit.forms.sg_nom, unit.forms.sg_gen, unit.forms.pl_gen),
+                    case
+                ),
+                unit.forms.tail
+            )
+        ),
+        TrailingKind::Currency(currency) => {
+            let forms = currency.forms();
+            format!(
+                "{} {}",
+                side,
+                noun_after_count(0, (forms.0, forms.1, forms.2), case)
+            )
+        }
+        TrailingKind::Scale(scale) => {
+            let forms = scale.forms();
+            let noun = noun_after_count(0, (forms.0, forms.1, forms.2), case);
+            let suffix = match trailing.currency {
+                Some(currency) => format!("{noun} {}", currency.forms().2),
+                None => noun,
+            };
+            format!("{side} {suffix}")
+        }
+        TrailingKind::Plus => format!("{side} и больше"),
+        TrailingKind::YearAbbreviation => format!("{side} года"),
+        TrailingKind::YearRange => format!("{side} год"),
+    }
 }
 
 fn read_mixed(

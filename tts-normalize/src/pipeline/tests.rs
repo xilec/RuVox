@@ -1074,6 +1074,20 @@ fn hex_hashes_read_character_by_character() {
         // A hex-shaped code token that is not a hash still reads per
         // character: it is an identifier, not a word.
         ("cafe01", "си эй эф и ноль один"),
+        ("b7cd7a19", "би семь си ди семь эй один девять"),
+        ("d29bf20", "ди два девять би эф два ноль"),
+        (
+            "b87685eac8e2",
+            "би восемь семь шесть восемь пять и эй си восемь и два",
+        ),
+        ("`d29bf20`", "ди два девять би эф два ноль"),
+        (
+            "`session-b7cd7a19-5d38-4cbd-aa89-b87685eac8e2`",
+            "сэшон би семь си ди семь эй один девять пять д три восемь четыре кбд аа восемь девять би восемь семь шесть восемь пять и эй си восемь и два",
+        ),
+        ("`f34168f;`", "эф три четыре один шесть восемь эф"),
+        ("`(b7cd7a19)`", "би семь си ди семь эй один девять"),
+        ("B7CD7A19", "би семь си ди семь эй один девять"),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -1084,6 +1098,26 @@ fn hex_hashes_read_character_by_character() {
     // An all-digit token is a number, not a hash.
     let digits = p.process_for_engine("506792", &profiles::SILERO_PROFILE);
     assert_eq!(digits.text, "пятьсот шесть тысяч семьсот девяносто два");
+}
+
+#[test]
+fn commit_hash_dictionary_override_and_native_route() {
+    let mut p = TTSPipeline::new();
+    let mut dict = UserDictionary::default();
+    dict.insert(DictionaryEntry::new("b7cd7a19", "би семь си"));
+    p.set_user_dictionary(dict);
+    let narrated = p.process_for_engine("b7cd7a19", &profiles::SILERO_PROFILE);
+    assert_eq!(narrated.text, "би семь си");
+
+    let inline = p.process_for_engine("`(b7cd7a19)`", &profiles::SILERO_PROFILE);
+    assert_eq!(inline.text, "би семь си");
+
+    let mut native_pipeline = TTSPipeline::new();
+    let native = native_pipeline.process_for_engine("b7cd7a19", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "b7cd7a19");
+    assert_eq!(native.spans[0].kind, SpanKind::CodeIdentifier);
+    assert_eq!(native.spans[0].lang, Some("en"));
+    assert_eq!(span_text(&native.text, &native.spans[0]), "b7cd7a19");
 }
 
 #[test]
@@ -2348,12 +2382,96 @@ fn leftover_slash_and_equals_skip_native_code() {
 fn pipeline_spells_digits_in_inline_code() {
     let cases = [
         ("`v0.7.0`", "в ноль точка семь точка ноль"),
-        ("`f34168f`", "ф три четыре один шесть восемь ф"),
+        ("`f34168f`", "эф три четыре один шесть восемь эф"),
         ("`utf8`", "ю ти эф восемь"),
     ];
     for (input, expected) in cases {
         let mut p = TTSPipeline::new();
         assert_eq!(p.process_text(input), expected, "input {input:?}");
+    }
+}
+
+#[test]
+fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        (
+            "покрытием 23/28 = 82 %",
+            "покрытием двадцать три слэш двадцать восемь равно восемьдесят два процента",
+        ),
+        ("18/18", "восемнадцать слэш восемнадцать"),
+        (
+            "13/22/24",
+            "тринадцать слэш двадцать два слэш двадцать четыре",
+        ),
+        ("23/28 %", "двадцать три слэш двадцать восемь процентов"),
+        ("23/28 км", "двадцать три слэш двадцать восемь километров"),
+        ("23/28 ₽", "двадцать три слэш двадцать восемь рублей"),
+        ("23/28 тыс.", "двадцать три слэш двадцать восемь тысяч"),
+        ("1/0000123", "один слэш ноль ноль ноль ноль один два три"),
+        (
+            "2023/2024 г.",
+            "две тысячи двадцать три слэш две тысячи двадцать четвёртого года",
+        ),
+        (
+            "1/0000123 %",
+            "один слэш ноль ноль ноль ноль один два три процентов",
+        ),
+        (
+            "23/0000123 км",
+            "двадцать три слэш ноль ноль ноль ноль один два три километров",
+        ),
+        (
+            "23/0000123 ₽",
+            "двадцать три слэш ноль ноль ноль ноль один два три рублей",
+        ),
+        (
+            "23/0000123 тыс.",
+            "двадцать три слэш ноль ноль ноль ноль один два три тысяч",
+        ),
+        (
+            "2023/0002024 г.",
+            "две тысячи двадцать три слэш ноль ноль ноль два ноль два четыре года",
+        ),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_digit()),
+            "a digit reached the narrated text: {:?}",
+            out.text
+        );
+    }
+
+    let out = p.process_for_engine("1/1000000000000 %", &profiles::SILERO_PROFILE);
+    assert!(
+        out.text.starts_with("один слэш один ноль"),
+        "unexpected ratio reading: {:?}",
+        out.text
+    );
+    assert!(
+        out.text.ends_with(" процентов"),
+        "trailing percent dropped: {:?}",
+        out.text
+    );
+    assert!(!out.text.contains(|c: char| c.is_ascii_alphanumeric()));
+}
+
+#[test]
+fn a_slash_after_a_cyrillic_word_is_not_a_rooted_path() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        ("ветки/worktree удалены", "ветки слэш ворктри удалены"),
+        (
+            "CI/релиз/доки/OpenSpec. Все три",
+            "си ай слэш релиз слэш доки слэш оупен спек. Все три",
+        ),
+        ("Файл /OpenSpec. Конец", "Файл слэш опенспек. Конец"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
     }
 }
 
