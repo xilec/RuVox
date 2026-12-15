@@ -53,10 +53,15 @@ test-ts:
 test-python:
     bash -c "cd ttsd && uv run python -m pytest"
 
+# Local pre-release E2E run: real app + bridge, Xvfb, headless Chrome,
+# local channel fixture, all scenarios, then the HTML/LLM gallery.
+e2e:
+    node e2e/runner/run-all.mjs
+
 # All static checks (fmt, clippy, deny, eslint, knip, typecheck, ruff)
 lint:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets --no-deps -- -D warnings
+    cargo clippy --workspace --all-targets --all-features --no-deps -- -D warnings
     cargo deny --manifest-path src-tauri/Cargo.toml check
     pnpm lint
     pnpm knip

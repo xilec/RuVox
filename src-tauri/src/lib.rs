@@ -173,7 +173,7 @@ fn spawn_audio_migration_and_cleanup(
             }
         }
 
-        let sweep_dir = preview_dir.join("preview");
+        let sweep_dir = preview_dir;
         let sweep_result = tokio::task::spawn_blocking(move || {
             let stale_before = std::time::SystemTime::now()
                 .checked_sub(commands::PREVIEW_STALE_AFTER)
@@ -257,6 +257,17 @@ type EngineWiring = (
     tts::supervisor::Emitter,
 );
 
+/// The single production event path: every supervisor event goes through here,
+/// so the E2E bridge tap cannot be bypassed and tests can exercise the real
+/// emitter (not only `record_event` directly).
+fn event_emitter<R: Runtime>(app: AppHandle<R>) -> tts::supervisor::Emitter {
+    Arc::new(move |event_name, payload| {
+        #[cfg(feature = "e2e-bridge")]
+        crate::e2e_bridge::record_event(event_name, &payload);
+        let _ = app.emit(event_name, payload);
+    })
+}
+
 fn build_engine<R: Runtime>(
     app: &AppHandle<R>,
     storage: &StorageService,
@@ -267,12 +278,7 @@ fn build_engine<R: Runtime>(
     let teratts_bundle_dir = data_dir.join("teratts");
     let gigaedge_bundle_dir = data_dir.join("gigaedge");
 
-    let app_handle_for_emitter = app.clone();
-    let emitter: tts::supervisor::Emitter = Arc::new(move |event_name, payload| {
-        #[cfg(feature = "e2e-bridge")]
-        crate::e2e_bridge::record_event(event_name, &payload);
-        let _ = app_handle_for_emitter.emit(event_name, payload);
-    });
+    let emitter = event_emitter(app.clone());
 
     let config = storage.load_config().unwrap_or_default();
     let ttsd_dir = resolve_ttsd_dir(app);
@@ -898,19 +904,23 @@ pub fn run() {
             // so the startup sweep below and the managed state share one path.
             let preview_dir = match crate::paths::preview_root() {
                 Some(dir) => dir,
-                None => app.path().app_cache_dir().unwrap_or_else(|e| {
-                    tracing::warn!(
-                        "preview: app cache dir unavailable ({e}); falling back to the data dir"
-                    );
-                    storage.data_dir().join("preview-cache")
-                }),
+                None => app.path().app_cache_dir().map_or_else(
+                    |e| {
+                        tracing::warn!(
+                            "preview: app cache dir unavailable ({e}); falling back to the data dir"
+                        );
+                        storage.data_dir().join("preview-cache").join("preview")
+                    },
+                    |dir| dir.join("preview"),
+                ),
             };
             spawn_audio_migration_and_cleanup(Arc::clone(&storage), preview_dir.clone());
             // Plays preview WAVs outside the webview's media stack (issue
-            // #349). The directory is the same `<cache>/preview` the sweep
-            // above walks, so a crashed preview leaves at most one file behind.
+            // #349). `preview_dir` is the same directory the sweep above
+            // walks (and the command writes into), so a crashed preview
+            // leaves at most one file behind.
             let preview_audio: Arc<dyn player::PreviewAudioBackend> = Arc::new(
-                player::MpvPreviewAudio::new(app.handle().clone(), preview_dir.join("preview")),
+                player::MpvPreviewAudio::new(app.handle().clone(), preview_dir.clone()),
             );
 
             let (

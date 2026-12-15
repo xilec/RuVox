@@ -271,7 +271,7 @@ jobs:
         with:
           workspaces: "."
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --no-deps -- -D warnings
+      - run: cargo clippy --workspace --all-targets --all-features --no-deps -- -D warnings
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
@@ -314,29 +314,12 @@ jobs:
         with:
           node-version: 24
       - run: pnpm test:e2e:unit
-      # Live scenarios and the gallery are evidence, not a gate: the suite
-      # needs a bridge-enabled app and a browser, which this job does not
-      # build. Steps upload whatever `artifacts/e2e/**` a caller produced.
-      - name: Render E2E gallery
-        if: always()
-        env:
-          E2E_ARTIFACTS: artifacts/e2e
-        run: |
-          # gallery.mjs reads the artifact root; a fresh checkout has none.
-          # Skip rather than failing the job with ENOENT when no scenario
-          # produced manifests (this job does not run the live suite).
-          if compgen -G "$E2E_ARTIFACTS/*/manifest.json" > /dev/null; then
-            node e2e/runner/gallery.mjs
-          else
-            echo "No E2E manifests to render"
-          fi
-      - name: Upload E2E artifacts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-evidence
-          path: artifacts/e2e/**
-          if-no-files-found: ignore
+      # The live E2E suite (real app + bridge + Chrome + Xvfb) and its gallery
+      # are a local pre-release gate today: see `just e2e` and
+      # docs/contributing.md. This job has no bridge-enabled build, display or
+      # browser, so it only runs the Node unit tests above. Wiring the live run
+      # into CI is tracked separately; no empty gallery/upload steps remain.
+
 
   ttsd:
     name: ttsd (ruff + pytest)

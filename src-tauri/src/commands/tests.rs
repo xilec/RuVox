@@ -1104,7 +1104,7 @@ async fn preview_pronunciation_normalize_speaks_the_current_reading() {
     assert!(events.lock().unwrap().is_empty());
 
     // The ephemeral WAV is gone; only the (empty) preview directory remains.
-    let preview_dir = t.state().preview_dir.join("preview");
+    let preview_dir = t.state().preview_dir.clone();
     assert_eq!(std::fs::read_dir(&preview_dir).unwrap().count(), 0);
 }
 
@@ -1203,7 +1203,7 @@ async fn preview_pronunciation_refuses_while_the_queue_synthesizes() {
         other => panic!("expected preview.engine_busy, got {other:?}"),
     }
     // The engine was never reached, so no preview file was staged.
-    let preview_dir = t.state().preview_dir.join("preview");
+    let preview_dir = t.state().preview_dir.clone();
     assert!(!preview_dir.exists() || std::fs::read_dir(&preview_dir).unwrap().count() == 0);
 }
 
@@ -1341,7 +1341,7 @@ async fn preview_pronunciation_surfaces_the_engine_site_code() {
         other => panic!("expected the engine site code, got {other:?}"),
     }
     assert!(t.state().storage.get_all_entries().is_empty());
-    let preview_dir = t.state().preview_dir.join("preview");
+    let preview_dir = t.state().preview_dir.clone();
     assert!(!preview_dir.exists() || std::fs::read_dir(&preview_dir).unwrap().count() == 0);
 }
 

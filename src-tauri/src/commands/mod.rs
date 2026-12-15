@@ -792,7 +792,7 @@ pub async fn preview_pronunciation(
 
     let config = state.storage.load_config().unwrap_or_default();
     let voice = synthesis::voice_for_engine(state.tts.kind(), &config);
-    let preview_dir = state.preview_dir.join("preview");
+    let preview_dir = state.preview_dir.clone();
     tokio::fs::create_dir_all(&preview_dir).await.map_err(|e| {
         CommandError::internal("preview.dir_create_failed", vec![]).with_message(e.to_string())
     })?;

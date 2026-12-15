@@ -402,11 +402,24 @@ fn aliased_arg<T: DeserializeOwned>(
     Ok(None)
 }
 
-fn bool_arg(args: &Value, names: &[&str]) -> bool {
-    names
-        .iter()
-        .find_map(|name| args.get(*name).and_then(Value::as_bool))
-        .unwrap_or(false)
+/// Required boolean argument (first alias found). Missing/null means false;
+/// a present non-boolean value is a typed error, not a silent `false`.
+fn bool_arg(args: &Value, names: &[&str]) -> Result<bool, CommandError> {
+    for name in names {
+        let Some(value) = args.get(*name) else {
+            continue;
+        };
+        return match value {
+            Value::Null => Ok(false),
+            Value::Bool(value) => Ok(*value),
+            _ => Err(bridge_error(
+                "bridge.invalid_argument",
+                vec![(*name).to_string()],
+                Some("expected boolean".into()),
+            )),
+        };
+    }
+    Ok(false)
 }
 
 /// Dispatch one call to the production command function — no logic is
@@ -442,7 +455,7 @@ pub async fn dispatch<R: Runtime>(
         "get_gigaedge_voices" => as_value(crate::commands::get_gigaedge_voices(state).await?),
         "get_entries" => as_value(crate::commands::get_entries(state).await?),
         "get_model_status" => {
-            let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
+            let force = bool_arg(&args, &["force"])?;
             as_value(crate::commands::get_model_status(state, force).await?)
         }
         "get_accent_status" => as_value(crate::commands::get_accent_status(state).await?),
@@ -473,7 +486,7 @@ pub async fn dispatch<R: Runtime>(
         }
         "add_text_entry" => {
             let text: String = arg(&args, "text")?;
-            let play_when_ready = bool_arg(&args, &["playWhenReady", "play_when_ready"]);
+            let play_when_ready = bool_arg(&args, &["playWhenReady", "play_when_ready"])?;
             let format: Option<crate::storage::schema::TextFormat> = optional_arg(&args, "format")?;
             let html_source: Option<String> = aliased_arg(&args, &["htmlSource", "html_source"])?;
             let source: Option<crate::storage::schema::EntrySource> =
@@ -493,7 +506,7 @@ pub async fn dispatch<R: Runtime>(
             as_value(id)
         }
         "add_clipboard_entry" => {
-            let play_when_ready = bool_arg(&args, &["playWhenReady", "play_when_ready"]);
+            let play_when_ready = bool_arg(&args, &["playWhenReady", "play_when_ready"])?;
             as_value(
                 crate::commands::add_clipboard_entry(app.clone(), state, play_when_ready).await?,
             )
@@ -521,7 +534,10 @@ pub async fn dispatch<R: Runtime>(
         }
         "set_entry_display_mode" => {
             let id: String = arg(&args, "id")?;
-            let mode: crate::storage::schema::DisplayMode = arg(&args, "displayMode")?;
+            let mode: crate::storage::schema::DisplayMode =
+                aliased_arg(&args, &["displayMode", "display_mode"])?.ok_or_else(|| {
+                    bridge_error("bridge.missing_argument", vec!["displayMode".into()], None)
+                })?;
             crate::commands::set_entry_display_mode(app.clone(), state, id, mode).await?;
             Ok(Value::Null)
         }
@@ -635,6 +651,99 @@ mod tests {
         assert_eq!(wire["type"], "internal");
         assert_eq!(wire["code"], "bridge.unknown_command");
         assert_eq!(wire["params"][0], "no_such_command");
+        assert_eq!(wire["params"][0], "no_such_command");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bridge_accepts_snake_case_display_mode_alias() {
+        let app = build_test_app();
+        let created = dispatch(
+            app.app.handle(),
+            invocation(
+                "add_text_entry",
+                json!({ "text": "режим", "playWhenReady": false }),
+            ),
+        )
+        .await
+        .expect("entry created");
+        let id: String = serde_json::from_value(created).expect("entry id");
+        dispatch(
+            app.app.handle(),
+            invocation(
+                "set_entry_display_mode",
+                json!({ "id": id, "display_mode": "plain" }),
+            ),
+        )
+        .await
+        .expect("snake_case display mode reaches the command");
+        let entry = dispatch(
+            app.app.handle(),
+            invocation("get_entry", json!({ "id": id })),
+        )
+        .await
+        .expect("entry fetched");
+        assert_eq!(entry["display_mode"], "plain");
+
+        dispatch(
+            app.app.handle(),
+            invocation(
+                "set_entry_display_mode",
+                json!({ "id": id, "displayMode": "rendered" }),
+            ),
+        )
+        .await
+        .expect("camelCase display mode reaches the command");
+        let entry = dispatch(
+            app.app.handle(),
+            invocation("get_entry", json!({ "id": id })),
+        )
+        .await
+        .expect("entry fetched after camelCase mode");
+        assert_eq!(entry["display_mode"], "rendered");
+    }
+
+    #[test]
+    fn bool_arguments_default_to_false_when_absent_or_null() {
+        let absent = json!({ "text": "без флага" });
+        assert!(!bool_arg(&absent, &["playWhenReady"]).expect("absent bool is false"));
+        let null = json!({ "playWhenReady": null });
+        assert!(!bool_arg(&null, &["playWhenReady"]).expect("null bool is false"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bool_arguments_reject_wrong_types_instead_of_defaulting_false() {
+        let app = build_test_app();
+        let error = dispatch(
+            app.app.handle(),
+            invocation(
+                "add_text_entry",
+                json!({ "text": "ошибка типа", "playWhenReady": "yes" }),
+            ),
+        )
+        .await
+        .expect_err("wrong bool type must fail");
+        let wire = serde_json::to_value(&error).expect("CommandError serializes");
+        assert_eq!(wire["code"], "bridge.invalid_argument");
+        assert_eq!(wire["params"][0], "playWhenReady");
+        assert_eq!(wire["message"], "expected boolean");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn production_emitter_records_events_for_the_bridge() {
+        let _guard = TEST_LOCK.lock().await;
+        reset_events();
+        let app = build_test_app();
+        let emitter = crate::event_emitter(app.app.handle().clone());
+        emitter(
+            "bundle_download_started",
+            json!({ "engine": "emitter-test" }),
+        );
+
+        let poll = poll_events(0);
+        let recorded = replayed(&poll);
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0]["name"], "bundle_download_started");
+        assert_eq!(recorded[0]["payload"]["engine"], "emitter-test");
     }
 
     /// The wire contract itself: one POST, one JSON body, typed error for an

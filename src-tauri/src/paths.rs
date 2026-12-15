@@ -34,8 +34,10 @@ pub fn log_root() -> Option<PathBuf> {
     env_data_root().map(|root| root.join("logs"))
 }
 
-/// Directory holding ephemeral pronunciation previews under the E2E override.
-/// `None` means the caller should use Tauri's platform cache dir.
+/// The actual directory holding ephemeral pronunciation previews under the
+/// E2E override. `None` means the caller should use `<app cache>/preview`;
+/// the startup sweep, the preview command and the mpv player all share this
+/// one directory (callers must not append another `preview` segment).
 pub fn preview_root() -> Option<PathBuf> {
     env_data_root().map(|root| root.join("preview"))
 }
