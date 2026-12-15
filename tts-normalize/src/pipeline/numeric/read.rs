@@ -422,23 +422,29 @@ fn read_slash(
         out.push_str(&ratio_side(group, case));
     }
     out.push_str(" слэш ");
-    let last_value = last
-        .parse::<u64>()
-        .ok()
-        .filter(|value| *value <= MAX_CARDINAL);
+    let last_value = ratio_cardinal(last);
     out.push_str(&ratio_last_reading(last, last_value, trailing, case));
     Some(out)
 }
 
 /// A side of a slash ratio: a cardinal when it fits, digit by digit otherwise.
 fn ratio_side(digits: &str, case: Case) -> String {
+    match ratio_cardinal(digits) {
+        Some(value) => morphology::count(value, Gender::Masculine, case),
+        None => digit_words(digits),
+    }
+}
+
+/// A ratio side becomes a cardinal only when it fits and has no leading zeros;
+/// otherwise it reads digit by digit.
+fn ratio_cardinal(digits: &str) -> Option<u64> {
     if digits.len() >= 3 && digits.starts_with('0') {
-        return digit_words(digits);
+        return None;
     }
-    match digits.parse::<u64>() {
-        Ok(value) if value <= MAX_CARDINAL => morphology::count(value, Gender::Masculine, case),
-        _ => digit_words(digits),
-    }
+    digits
+        .parse::<u64>()
+        .ok()
+        .filter(|value| *value <= MAX_CARDINAL)
 }
 
 /// Spoken ending of a ratio's final side with its trailing construct.
@@ -523,7 +529,8 @@ fn ratio_last_reading(
             format!("{side} {suffix}")
         }
         TrailingKind::Plus => format!("{side} и больше"),
-        TrailingKind::YearAbbreviation | TrailingKind::YearRange => side,
+        TrailingKind::YearAbbreviation => format!("{side} года"),
+        TrailingKind::YearRange => format!("{side} год"),
     }
 }
 

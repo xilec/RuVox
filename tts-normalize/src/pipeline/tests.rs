@@ -1109,10 +1109,15 @@ fn commit_hash_dictionary_override_and_native_route() {
     let narrated = p.process_for_engine("b7cd7a19", &profiles::SILERO_PROFILE);
     assert_eq!(narrated.text, "би семь си");
 
+    let inline = p.process_for_engine("`(b7cd7a19)`", &profiles::SILERO_PROFILE);
+    assert_eq!(inline.text, "би семь си");
+
     let mut native_pipeline = TTSPipeline::new();
     let native = native_pipeline.process_for_engine("b7cd7a19", &profiles::TERATTS_PROFILE);
     assert_eq!(native.text, "b7cd7a19");
-    assert_eq!(native.spans.len(), 1, "spans: {:?}", native.spans);
+    assert_eq!(native.spans[0].kind, SpanKind::CodeIdentifier);
+    assert_eq!(native.spans[0].lang, Some("en"));
+    assert_eq!(span_text(&native.text, &native.spans[0]), "b7cd7a19");
 }
 
 #[test]
@@ -2399,11 +2404,6 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
             "13/22/24",
             "тринадцать слэш двадцать два слэш двадцать четыре",
         ),
-        ("18/18", "восемнадцать слэш восемнадцать"),
-        (
-            "13/22/24",
-            "тринадцать слэш двадцать два слэш двадцать четыре",
-        ),
         ("23/28 %", "двадцать три слэш двадцать восемь процентов"),
         ("23/28 км", "двадцать три слэш двадцать восемь километров"),
         ("23/28 ₽", "двадцать три слэш двадцать восемь рублей"),
@@ -2412,6 +2412,26 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
         (
             "2023/2024 г.",
             "две тысячи двадцать три слэш две тысячи двадцать четвёртого года",
+        ),
+        (
+            "1/0000123 %",
+            "один слэш ноль ноль ноль ноль один два три процентов",
+        ),
+        (
+            "23/0000123 км",
+            "двадцать три слэш ноль ноль ноль ноль один два три километров",
+        ),
+        (
+            "23/0000123 ₽",
+            "двадцать три слэш ноль ноль ноль ноль один два три рублей",
+        ),
+        (
+            "23/0000123 тыс.",
+            "двадцать три слэш ноль ноль ноль ноль один два три тысяч",
+        ),
+        (
+            "2023/0002024 г.",
+            "две тысячи двадцать три слэш ноль ноль ноль два ноль два четыре года",
         ),
     ];
     for (input, expected) in cases {
