@@ -248,13 +248,21 @@ entries and proposes highlight prose for approval.
 3. Push the `vX.Y.Z` tag → `release.yml` builds the artifacts and opens a draft
    release with the extracted section; publish manually after the VM checklist.
 4. Before publishing, complete the draft body to the established shape (see
-   v0.3.0): after the curated section add `---`, then the generated PR list as
-   a `## What's Changed` block (one `* <title> (<PR>) by @<author> in <url>`
-   line per PR merged since the previous tag), then
-   `**Full Changelog**: <compare-prev-tag>...<new-tag>`. The draft written by
-   `release-notes.sh` contains only the curated section — the extraction
-   replaces GitHub's auto-generated body, so without this step the PR list is
-   lost.
+   v0.3.0): after the curated section add `---`, then GitHub's generated notes
+   as a `## What's Changed` block (one `* <title> (<PR>) by @<author> in <url>`
+   line per PR merged since the previous tag), ending with
+   `**Full Changelog**: <compare-prev-tag>...<new-tag>`. Do not hand-write the
+   list — fetch it with:
+
+   ```bash
+   gh api --method POST repos/xilec/RuVox/releases/generate-notes \
+     -f tag_name=vX.Y.Z -f previous_tag_name=vPREV --jq .body
+   ```
+
+   The draft written by `release-notes.sh` contains only the curated section
+   because `release.yml` sets `body_path` without `generate_release_notes`; if
+   that flag is added to both release steps, the action prepends the curated
+   body to GitHub's generated notes and this manual step disappears.
 
 5. Model bundles are published as **pre-release** (`silero-models-*`,
    `teratts-models-*`, `gigaedge-models-*`, `ruaccent-nn-*`): GitHub's
