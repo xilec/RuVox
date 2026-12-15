@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { release as osRelease } from 'node:os';
 import path from 'node:path';
 import { Cdp } from './cdp.mjs';
-import { defaultArtifactsRoot, env } from './config.mjs';
+import { assertArtifactsRoot, currentCommit, defaultArtifactsRoot, env } from './config.mjs';
 import { waitFor, waitForService } from './wait.mjs';
 
 // Several tasks run their own app, CDP endpoint and bridge at the same time.
@@ -110,6 +110,7 @@ window.__TAURI_INTERNALS__ = (() => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ cursor }),
+        signal: AbortSignal.timeout(5_000),
       });
       if (response.ok) {
         const page = await response.json();
@@ -174,6 +175,7 @@ window.__TAURI_INTERNALS__ = (() => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ cmd, args }),
+        signal: AbortSignal.timeout(30_000),
       });
       const body = await response.json();
       if (!response.ok) throw body;
@@ -208,7 +210,7 @@ export async function openScenario(name, { title = name, description = '' } = {}
   const cdpBase = requiredUrl('E2E_CDP_URL');
   const appUrl = requiredUrl('E2E_APP_URL');
   const bridgeUrl = requiredUrl('E2E_BRIDGE_URL');
-  const artifactRoot = path.resolve(env('E2E_ARTIFACTS', defaultArtifactsRoot()));
+  const artifactRoot = assertArtifactsRoot(env('E2E_ARTIFACTS', defaultArtifactsRoot()));
   const dir = path.join(artifactRoot, name);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
@@ -237,7 +239,7 @@ export async function openScenario(name, { title = name, description = '' } = {}
     started_at: new Date().toISOString(),
     app_url: appUrl,
     bridge_url: bridgeUrl,
-    commit: env('E2E_COMMIT', 'unknown'),
+    commit: env('E2E_COMMIT', currentCommit()),
     browser: 'chrome-cdp',
     browser_version: version.product.split('/').at(-1) ?? version.product,
     os: `${process.platform} ${osRelease()}`,
@@ -383,7 +385,9 @@ export async function layoutMetrics(cdp) {
 
 export async function finishScenario(state, error = null) {
   state.manifest.finished_at = new Date().toISOString();
-  state.manifest.result = !error && state.manifest.steps.every((s) => s.result === 'ok')
+  state.manifest.result = !error
+    && state.manifest.steps.length > 0
+    && state.manifest.steps.every((s) => s.result === 'ok')
     ? 'pass'
     : 'fail';
   if (error) {

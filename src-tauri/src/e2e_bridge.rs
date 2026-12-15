@@ -651,7 +651,6 @@ mod tests {
         assert_eq!(wire["type"], "internal");
         assert_eq!(wire["code"], "bridge.unknown_command");
         assert_eq!(wire["params"][0], "no_such_command");
-        assert_eq!(wire["params"][0], "no_such_command");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { bridgeShimSource, openScenario, step } from './harness.mjs';
+import { bridgeShimSource, finishScenario, openScenario, step } from './harness.mjs';
 import { Cdp } from './cdp.mjs';
 import { assertMirrored, buildLongText } from './preview-scroll.mjs';
+import { assertArtifactsRoot, assertDataDir, env, ROOT, TMP_ROOT } from './config.mjs';
 import { startChannelServer } from '../fixtures/channel-server.mjs';
 
 // Drives the shim's poll loop with a fake timer so cursor handling is
@@ -22,6 +23,7 @@ function shimHarness(responses = []) {
   const sandbox = {
     window: { addEventListener: (type, fn) => pageEvents.set(type, fn) },
     navigator: {},
+    AbortSignal,
     sessionStorage: {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, String(value)),
@@ -191,6 +193,7 @@ test('bridge shim routes app invokes and keeps Tauri events local', async () => 
   const sandbox = {
     window: {},
     navigator: {},
+    AbortSignal,
     fetch: async (url, init) => {
       calls.push({ url, init });
       return { ok: true, json: async () => ({ engine: 'teratts' }) };
@@ -546,7 +549,8 @@ test('step waits for modal transitions before the screenshot', async () => {
 });
 
 test('manifest records browser version and OS', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'ruvox-manifest-'));
+  await mkdir(path.join(ROOT, 'tmp'), { recursive: true });
+  const root = await mkdtemp(path.join(ROOT, 'tmp', 'ruvox-manifest-'));
   const originalFetch = globalThis.fetch;
   const originalAttach = Cdp.attach;
   const saved = ['E2E_CDP_URL', 'E2E_APP_URL', 'E2E_BRIDGE_URL', 'E2E_ARTIFACTS']
@@ -582,5 +586,81 @@ test('manifest records browser version and OS', async () => {
       if (saved[index] === undefined) delete process.env[name];
       else process.env[name] = saved[index];
     }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('empty environment overrides fall back and unsafe scratch paths are rejected', () => {
+  const name = 'E2E_TEST_EMPTY_VALUE';
+  const saved = process.env[name];
+  process.env[name] = '   ';
+  try {
+    assert.equal(env(name, 'fallback'), 'fallback');
+  } finally {
+    if (saved === undefined) delete process.env[name];
+    else process.env[name] = saved;
+  }
+  assert.throws(() => assertArtifactsRoot(ROOT), /must stay inside/);
+  assert.throws(
+    () => assertArtifactsRoot(path.join(ROOT, 'artifacts', 'e2e')),
+    /must stay inside/,
+  );
+  assert.equal(
+    assertArtifactsRoot(path.join(TMP_ROOT, 'e2e-test')),
+    path.join(TMP_ROOT, 'e2e-test'),
+  );
+  assert.throws(() => assertDataDir(TMP_ROOT), /must stay inside/);
+  assert.equal(
+    assertDataDir(path.join(TMP_ROOT, 'e2e-test', 'data')),
+    path.join(TMP_ROOT, 'e2e-test', 'data'),
+  );
+});
+
+test('finishScenario never reports an errored or empty run as pass', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ruvox-finish-'));
+  const makeState = () => ({
+    dir,
+    cdp: { close: async () => {} },
+    manifest: { steps: [] },
+  });
+  try {
+    const failed = await finishScenario(makeState(), new Error('outside a step'));
+    assert.equal(failed.result, 'fail');
+    assert.equal(failed.error, 'outside a step');
+    const empty = await finishScenario(makeState());
+    assert.equal(empty.result, 'fail');
+    assert.equal(empty.steps.length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('gallery renders a failed zero-step scenario instead of aborting', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ruvox-gallery-failed-'));
+  const scenario = path.join(root, 'first-run');
+  await mkdir(scenario, { recursive: true });
+  const manifestPath = path.join(scenario, 'manifest.json');
+  const base = {
+    scenario: 'first-run',
+    title: 'Первый запуск',
+    description: 'Упал до первого шага.',
+    result: 'fail',
+    error: 'prompt never appeared',
+    steps: [],
+  };
+  try {
+    await writeFile(manifestPath, JSON.stringify(base));
+    const { renderGallery } = await import('./gallery.mjs');
+    const result = await renderGallery({ root });
+    assert.equal(result.scenarios, 1);
+    const html = await readFile(path.join(root, 'index.html'), 'utf8');
+    assert.match(html, /Ошибка сценария: prompt never appeared/);
+    const markdown = await readFile(path.join(root, 'llm.md'), 'utf8');
+    assert.match(markdown, /Ошибка сценария: prompt never appeared/);
+
+    await writeFile(manifestPath, JSON.stringify({ ...base, result: 'pass', error: undefined }));
+    await assert.rejects(renderGallery({ root }), /manifest\.steps is empty/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

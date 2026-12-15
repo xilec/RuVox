@@ -10,7 +10,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { defaultArtifactsRoot } from './config.mjs';
+import { defaultArtifactsRoot, env } from './config.mjs';
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -26,10 +26,12 @@ async function validateScenario(dir, manifest, relDir) {
   const problems = [];
   if (!manifest.title) problems.push(`${relDir}: manifest.title is missing`);
   if (!manifest.description) problems.push(`${relDir}: manifest.description is missing`);
-  if (!Array.isArray(manifest.steps) || manifest.steps.length === 0) {
-    problems.push(`${relDir}: manifest.steps is missing or empty`);
+  if (!Array.isArray(manifest.steps)) {
+    problems.push(`${relDir}: manifest.steps is missing`);
+  } else if (manifest.steps.length === 0 && (manifest.result !== 'fail' || !manifest.error)) {
+    problems.push(`${relDir}: manifest.steps is empty for a non-failed scenario`);
   }
-  for (const step of manifest.steps ?? []) {
+  for (const step of Array.isArray(manifest.steps) ? manifest.steps : []) {
     const label = `${relDir}/${step.name ?? '?'}`;
     if (!step.description) problems.push(`${label}: step description is missing`);
     if (!step.screenshot || path.basename(step.screenshot) !== step.screenshot) {
@@ -121,6 +123,7 @@ function renderHtml(scenarios) {
   <h2>${escapeHtml(title)} <span class="badge">${escapeHtml(manifest.result)}</span></h2>
   <p class="scenario-id">${escapeHtml(manifest.scenario || relDir)}</p>
   ${description ? `<p class="description">${escapeHtml(description)}</p>` : ''}
+  ${manifest.error ? `<p class="error">Ошибка сценария: ${escapeHtml(manifest.error)}</p>` : ''}
   <p class="meta">commit ${escapeHtml(manifest.commit ?? 'unknown')} · ${escapeHtml(manifest.started_at ?? '')} · ${escapeHtml(manifest.browser ?? '')} ${escapeHtml(manifest.browser_version ?? '')} · ${escapeHtml(manifest.os ?? '')} · viewport ${manifest.viewport ? `${manifest.viewport.width}×${manifest.viewport.height}` : '—'}</p>
   <ol class="steps">${steps}</ol>
 </section>`;
@@ -139,6 +142,7 @@ li.step { margin-bottom: 2rem; }
 section { border-top: 2px solid #ddd; padding-top: 1.5rem; margin-top: 2rem; }
 .caption { font-size: 15px; margin: .25rem 0 .75rem; }
 .description { font-size: 16px; }
+.error { color: #8b0000; }
 .meta, .scenario-id { color: #666; font-size: 12px; }
 details { margin: .25rem 0; }
 pre { white-space: pre-wrap; font-size: 12px; background: #f6f6f6; padding: .5rem; }
@@ -166,6 +170,7 @@ function renderMarkdown(scenarios) {
     const title = manifest.title || manifest.scenario || relDir;
     lines.push(`## ${escapeMarkdown(title)} (${manifest.result})`);
     if (manifest.description) lines.push('', manifest.description);
+    if (manifest.error) lines.push('', `Ошибка сценария: ${escapeMarkdown(manifest.error)}`);
     lines.push(
       '',
       `- scenario: \`${manifest.scenario ?? relDir}\``,
@@ -192,7 +197,7 @@ function renderMarkdown(scenarios) {
   return `${lines.join('\n')}\n`;
 }
 
-export async function renderGallery({ root = process.env.E2E_ARTIFACTS ?? defaultArtifactsRoot() } = {}) {
+export async function renderGallery({ root = env('E2E_ARTIFACTS', defaultArtifactsRoot()) } = {}) {
   await readdir(root); // fail loudly when the artifact root does not exist
   const scenarios = await findManifests(root);
   const html = renderHtml(scenarios);

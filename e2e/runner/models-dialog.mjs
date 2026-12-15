@@ -131,19 +131,21 @@ const assetById = (status, id) => status.assets.find((a) => a.id === id);
 export async function readFixture(channelBase = process.env.E2E_CHANNEL_BASE ?? CHANNEL_BASE) {
   if (!channelBase) throw new Error('E2E_CHANNEL_BASE is required');
   const channelUrl = `${channelBase.replace(/\/$/, '')}/channels/teratts.json`;
-  const channel = await fetch(channelUrl).then((response) => {
+  const channel = await fetch(channelUrl, { signal: AbortSignal.timeout(30_000) }).then((response) => {
     if (!response.ok) throw new Error(`channel fixture: HTTP ${response.status}`);
     return response.json();
   });
   const manifestBytes = Buffer.from(
-    await fetch(channel.manifest_url).then((response) => response.arrayBuffer()),
+    await fetch(channel.manifest_url, { signal: AbortSignal.timeout(30_000) }).then((response) => response.arrayBuffer()),
   );
   assert.equal(sha256(manifestBytes), channel.manifest_sha256);
   const manifest = JSON.parse(manifestBytes.toString());
   const [file] = manifest.files;
   assert.equal(file.path, 'models/a.bin');
   const assetUrl = new URL(file.asset, channel.manifest_url).toString();
-  const payload = Buffer.from(await fetch(assetUrl).then((response) => response.arrayBuffer()));
+  const payload = Buffer.from(
+    await fetch(assetUrl, { signal: AbortSignal.timeout(30_000) }).then((response) => response.arrayBuffer()),
+  );
   assert.equal(sha256(payload), file.sha256);
   assert.equal(payload.length, file.size);
   return { channel, manifest, manifestBytes, file, payload, channelUrl };
@@ -154,12 +156,12 @@ export async function readFixture(channelBase = process.env.E2E_CHANNEL_BASE ?? 
 export async function readChannelFixture(channelBase, asset) {
   const base = channelBase.replace(/\/$/, '');
   const channelUrl = `${base}/channels/${asset}.json`;
-  const channel = await fetch(channelUrl).then((response) => {
+  const channel = await fetch(channelUrl, { signal: AbortSignal.timeout(30_000) }).then((response) => {
     if (!response.ok) throw new Error(`channel fixture ${asset}: HTTP ${response.status}`);
     return response.json();
   });
   const manifestBytes = Buffer.from(
-    await fetch(channel.manifest_url).then((response) => response.arrayBuffer()),
+    await fetch(channel.manifest_url, { signal: AbortSignal.timeout(30_000) }).then((response) => response.arrayBuffer()),
   );
   assert.equal(sha256(manifestBytes), channel.manifest_sha256);
   return {
@@ -182,6 +184,7 @@ export async function waitForBridge(base, timeoutMs = 10_000) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ cmd: 'get_config', args: {} }),
+        signal: AbortSignal.timeout(5_000),
       });
       if (response.ok) return;
     } catch {
@@ -220,9 +223,10 @@ async function run() {
   })) {
     process.env[name] = value;
   }
-  process.env.E2E_ARTIFACTS ??= path.resolve(defaultArtifactsRoot());
+  process.env.E2E_ARTIFACTS = env('E2E_ARTIFACTS', path.resolve(defaultArtifactsRoot()));
 
   const services = new Services({ name: NAME, scratch: SCRATCH });
+  services.installSignalCleanup();
   let state;
   try {
     await resetDataDir(DATA_DIR);
@@ -617,7 +621,7 @@ async function run() {
     console.log(JSON.stringify({ result: manifest.result, steps: manifest.steps.map((s) => s.name) }));
     if (manifest.result !== 'pass') process.exitCode = 1;
   } catch (error) {
-    if (state) await finishScenario(state);
+    if (state) await finishScenario(state, error);
     console.error(error);
     process.exitCode = 1;
   } finally {
