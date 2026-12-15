@@ -58,6 +58,8 @@ export default tseslint.config(
         WebSocket: 'readonly',
         Buffer: 'readonly',
         setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        AbortSignal: 'readonly',
         URL: 'readonly',
       },
     },

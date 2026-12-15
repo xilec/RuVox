@@ -321,6 +321,8 @@ export function SettingsModal({
    *  placeholder only carries placeholder capabilities, so the English reading
    *  hint waits for the probe instead of reading a hard-coded engine table. */
   const [availabilityProbed, setAvailabilityProbed] = useState(false);
+  /** True once the async config/engine load has populated the form. */
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   /** Voice ids shipped by the installed TeraTTS bundle; ids are the model's
    *  own names, so the id is also the label. */
   const [terattsVoices, setTerattsVoices] = useState<readonly string[]>([]);
@@ -392,7 +394,11 @@ export function SettingsModal({
   }, [opened, dictionaryRevision]);
 
   useEffect(() => {
-    if (!opened) return;
+    if (!opened) {
+      setSettingsLoaded(false);
+      return;
+    }
+    setSettingsLoaded(false);
     sampleRateTouchedRef.current = false;
     probeAccent();
     Promise.all([commands.getConfig(), commands.getAvailableEngines()])
@@ -433,7 +439,8 @@ export function SettingsModal({
           message: formatError(err),
           color: 'red',
         });
-      });
+      })
+      .finally(() => setSettingsLoaded(true));
     commands.getCacheDir().then(setCacheDir).catch(() => setCacheDir(''));
     // A catalogue failure must not fail the dialog: the selector falls back
     // to the saved id and the availability reason explains the engine state.
@@ -790,6 +797,7 @@ export function SettingsModal({
     >
       <form
         className={classes.form}
+        data-settings-loaded={settingsLoaded ? 'true' : 'false'}
         onSubmit={form.onSubmit(handleSubmit, handleValidationFailure)}
       >
         {isNarrow && (

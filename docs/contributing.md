@@ -170,6 +170,29 @@ It shows up often in technical docs and was previously transliterated as
   synthesis is correct.
 ```
 
+## Local E2E pre-release run
+
+The browser-driven suite (real app + test bridge, headless Chrome, Xvfb, local
+model/import fixtures) is a local pre-release gate:
+
+```bash
+nix develop -c just e2e
+```
+
+The run builds the app with `--features e2e-bridge` once, executes every
+scenario, validates each manifest's screenshots/sha256, and writes
+`artifacts/e2e/<commit-or-label>/` with `index.html` (human gallery) and
+`llm.md` (compact review index). Scenarios, environment overrides, ports and the
+isolation/rendering limits are described in
+[`e2e/README.md`](../e2e/README.md); the verified user-guide coverage and
+explicit gaps are in [`e2e/COVERAGE.md`](../e2e/COVERAGE.md).
+
+CI currently runs only the Node-level E2E tests (`pnpm test:e2e:unit`); the live
+run and its gallery are not wired into CI yet and must be run locally before a
+release that touches the UI or the bridge. Screenshots are Chromium capturing
+the real frontend over CDP, not WebKitGTK/mpv captures.
+
+
 ## Release notes & CHANGELOG
 
 Release notes exist for end users reading the update prompt and the release

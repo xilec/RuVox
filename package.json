@@ -15,7 +15,9 @@
     "knip": "knip",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
-    "test:e2e:unit": "node --test \"e2e/runner/*.test.mjs\""
+    "test:e2e:unit": "node --test \"e2e/runner/*.test.mjs\"",
+    "e2e": "node e2e/runner/run-all.mjs",
+    "e2e:gallery": "node e2e/runner/gallery.mjs"
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",

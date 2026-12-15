@@ -1,12 +1,13 @@
 // Shared harness for E2E scenarios: CDP page, real IPC bridge shim,
 // screenshot steps and layout metrics.
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { release as osRelease } from 'node:os';
 import path from 'node:path';
 import { Cdp } from './cdp.mjs';
+import { defaultArtifactsRoot, env } from './config.mjs';
+import { waitFor, waitForService } from './wait.mjs';
 
-const env = (name, fallback) => process.env[name] ?? fallback;
 // Several tasks run their own app, CDP endpoint and bridge at the same time.
 // A silent default would drive another task's services, so every scenario
 // must name its own endpoints explicitly.
@@ -79,9 +80,20 @@ window.__TAURI_INTERNALS__ = (() => {
   };
   const dispatch = (event) => {
     const ids = listeners.get(event.name);
-    if (!ids) return;
-    for (const id of ids) {
-      runCallback(id, { event: event.name, payload: event.payload });
+    if (ids) {
+      for (const id of [...ids]) {
+        try {
+          runCallback(id, { id: event.seq, event: event.name, payload: event.payload });
+        } catch (error) {
+          try { console.error('e2e event listener failed', error); } catch {}
+        }
+      }
+    }
+    // Move the cursor only after delivery. A reload between poll and dispatch
+    // then re-fetches the undelivered tail instead of losing those events.
+    if (Number.isInteger(event.seq) && event.seq >= cursor) {
+      cursor = event.seq;
+      writeCursor(cursor);
     }
   };
   const stop = () => {
@@ -101,12 +113,9 @@ window.__TAURI_INTERNALS__ = (() => {
       });
       if (response.ok) {
         const page = await response.json();
-        const next = Number(page.next_cursor);
-        // Only move forward: a stale reply must never replay delivered events.
-        if (Number.isInteger(next) && next >= cursor) {
-          cursor = next;
-          writeCursor(cursor);
-          pending.push(...(Array.isArray(page.events) ? page.events : []));
+        const events = Array.isArray(page.events) ? page.events : [];
+        for (const event of events) {
+          if (Number.isInteger(event.seq) && event.seq > cursor) pending.push(event);
         }
       }
     } catch {
@@ -118,13 +127,18 @@ window.__TAURI_INTERNALS__ = (() => {
   async function tick() {
     timer = null;
     if (stopped) return;
-    if (pending.length > 0) {
-      dispatch(pending.shift());
-      schedule(${dispatchIntervalMs});
-      return;
+    try {
+      if (pending.length > 0) {
+        dispatch(pending.shift());
+        schedule(${dispatchIntervalMs});
+        return;
+      }
+      await poll();
+    } catch (error) {
+      try { console.error('e2e event poll failed', error); } catch {}
+    } finally {
+      if (!stopped) schedule(pending.length > 0 ? ${dispatchIntervalMs} : ${eventsIntervalMs});
     }
-    await poll();
-    schedule(pending.length > 0 ? ${dispatchIntervalMs} : ${eventsIntervalMs});
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pagehide', stop);
@@ -190,19 +204,20 @@ Object.defineProperty(navigator, 'clipboard', {
 `;
 }
 
-export async function openScenario(name) {
+export async function openScenario(name, { title = name, description = '' } = {}) {
   const cdpBase = requiredUrl('E2E_CDP_URL');
   const appUrl = requiredUrl('E2E_APP_URL');
   const bridgeUrl = requiredUrl('E2E_BRIDGE_URL');
-  const artifactRoot = env('E2E_ARTIFACTS', 'artifacts/e2e/local');
+  const artifactRoot = path.resolve(env('E2E_ARTIFACTS', defaultArtifactsRoot()));
   const dir = path.join(artifactRoot, name);
+  await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
 
   await waitForService("app frontend", appUrl);
   await waitForService("CDP endpoint", `${cdpBase}/json/version`);
   // A GET on /invoke gets 405; the bridge answers OPTIONS with 204 as soon as
   // it listens, so use the preflight to wait for it.
-  await waitForService("E2E bridge", `${bridgeUrl}/invoke`, { method: 'OPTIONS' });
+  await waitForService("E2E bridge", `${bridgeUrl}/invoke`, { init: { method: 'OPTIONS' } });
   const cdp = await Cdp.attach(cdpBase, appUrl);
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
@@ -217,6 +232,8 @@ export async function openScenario(name) {
   const version = await cdp.send('Browser.getVersion');
   const manifest = {
     scenario: name,
+    title,
+    description,
     started_at: new Date().toISOString(),
     app_url: appUrl,
     bridge_url: bridgeUrl,
@@ -232,7 +249,45 @@ export async function openScenario(name) {
   return { cdp, dir, manifest };
 }
 
-export async function step(state, name, action) {
+
+/**
+ * Dismiss the first-run bundle prompt when a fresh data root shows it. The
+ * prompt is a Mantine Modal, so react-remove-scroll swallows wheel events on
+ * the whole page while it is open; every scenario that scrolls must dismiss
+ * it. Returns whether a prompt was actually visible.
+ */
+export async function dismissFirstRunPrompt(cdp, { timeoutMs = 5000 } = {}) {
+  const prompt = `([...document.querySelectorAll('[role="dialog"]')].find((d) =>
+    (d.textContent || '').includes('Движок по умолчанию') ||
+    (d.textContent || '').includes('Скачать движок Silero')))`;
+  let shown = true;
+  try {
+    await waitFor(cdp, `Boolean(${prompt})`, 'first-run prompt', { timeoutMs });
+  } catch {
+    shown = false;
+  }
+  if (!shown) return false;
+  const dismissed = await cdp.evaluate(`(() => {
+    const dialog = ${prompt};
+    if (!dialog) return false;
+    const close = dialog.querySelector('button.mantine-Modal-close')
+      ?? dialog.querySelector('button[aria-label="Close"]')
+      ?? dialog.querySelector('button[aria-label="Закрыть"]');
+    if (!close) throw new Error('first-run prompt has no close control');
+    close.click();
+    return true;
+  })()`);
+  if (!dismissed) throw new Error('first-run prompt could not be closed');
+  await waitFor(cdp, `!(${prompt}) ? true : null`, 'first-run prompt closed');
+  return true;
+}
+export async function step(state, name, description, action) {
+  if (typeof description !== 'string' || !description.trim()) {
+    throw new Error(`${name}: a step description is required for the review gallery`);
+  }
+  if (typeof action !== 'function') {
+    throw new Error(`${name}: a step action is required`);
+  }
   const index = state.manifest.steps.length + 1;
   const png = path.join(state.dir, `${String(index).padStart(2, '0')}-${name}.png`);
   const metrics = await layoutMetrics(state.cdp);
@@ -249,6 +304,7 @@ export async function step(state, name, action) {
   state.manifest.steps.push({
     index,
     name,
+    description,
     result,
     detail,
     screenshot: path.basename(png),
@@ -325,27 +381,18 @@ export async function layoutMetrics(cdp) {
   })()`);
 }
 
-export async function finishScenario(state) {
+export async function finishScenario(state, error = null) {
   state.manifest.finished_at = new Date().toISOString();
-  state.manifest.result = state.manifest.steps.every((s) => s.result === 'ok')
+  state.manifest.result = !error && state.manifest.steps.every((s) => s.result === 'ok')
     ? 'pass'
     : 'fail';
+  if (error) {
+    state.manifest.error = error instanceof Error ? error.message : String(error);
+  }
   await writeFile(
     path.join(state.dir, 'manifest.json'),
     `${JSON.stringify(state.manifest, null, 2)}\n`,
   );
   await state.cdp.close();
   return state.manifest;
-}
-
-async function waitForService(label, url, init) {
-  for (let i = 0; i < 100; i++) {
-    try {
-      if ((await fetch(url, init)).ok) return;
-    } catch {
-      // Not listening yet; retry below.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`${label} is not reachable at ${url}; start it first and check the port`);
 }

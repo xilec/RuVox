@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -88,6 +89,37 @@ test('channel fixture serves a verified manifest and payload', async () => {
   }
 });
 
+test('channel fixture can enable Silero and publish a newer TeraTTS', async () => {
+  const { server, base, fixtures, enableSilero, setTerattsVersion } = await startChannelServer();
+  try {
+    assert.equal((await fetch(`${base}/channels/silero_native.json`)).status, 404);
+
+    enableSilero();
+    const silero = await fetch(`${base}/channels/silero_native.json`).then((r) => r.json());
+    assert.equal(silero.asset, 'silero_native');
+    const sileroManifest = Buffer.from(
+      await fetch(silero.manifest_url).then((r) => r.arrayBuffer()),
+    );
+    assert.deepEqual(sileroManifest, fixtures.sileroManifest);
+    assert.equal(JSON.parse(sileroManifest.toString()).model_id, 'e2e-silero');
+    const sileroPayload = Buffer.from(
+      await fetch(`${base}/bundles/silero_native/models/a.bin`).then((r) => r.arrayBuffer()),
+    );
+    assert.deepEqual(sileroPayload, fixtures.payload);
+
+    setTerattsVersion('2');
+    const channel = await fetch(`${base}/channels/teratts.json`).then((r) => r.json());
+    assert.equal(channel.bundle_version, '2');
+    const manifest = Buffer.from(
+      await fetch(channel.manifest_url).then((r) => r.arrayBuffer()),
+    );
+    assert.equal(JSON.parse(manifest.toString()).bundle_version, 2);
+    assert.notDeepEqual(manifest, fixtures.manifest);
+  } finally {
+    server.close();
+  }
+});
+
 test('gallery renders scenario artifacts', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ruvox-gallery-'));
   const scenario = path.join(root, 'smoke');
@@ -96,6 +128,8 @@ test('gallery renders scenario artifacts', async () => {
     path.join(scenario, 'manifest.json'),
     JSON.stringify({
       scenario: 'smoke',
+      title: 'Smoke-сценарий',
+      description: 'Проверяет загрузку приложения.',
       result: 'pass',
       commit: 'abc',
       started_at: '2026-01-01T00:00:00Z',
@@ -103,8 +137,10 @@ test('gallery renders scenario artifacts', async () => {
       steps: [
         {
           name: 'load',
+          description: 'Открываем приложение и ждём отрисовку.',
           result: 'ok',
           screenshot: '01-load.png',
+          sha256: createHash('sha256').update('png').digest('hex'),
           detail: { chars: 5 },
         },
       ],
@@ -112,12 +148,41 @@ test('gallery renders scenario artifacts', async () => {
   );
   await writeFile(path.join(scenario, '01-load.png'), Buffer.from('png'));
 
-  process.env.E2E_ARTIFACTS = root;
-  await import('./gallery.mjs');
+  const { renderGallery } = await import('./gallery.mjs');
+  const result = await renderGallery({ root });
+  assert.equal(result.scenarios, 1);
   const html = await readFile(path.join(root, 'index.html'), 'utf8');
-  assert.match(html, /smoke — pass/);
+  assert.match(html, /Smoke-сценарий/);
+  assert.match(html, /Проверяет загрузку приложения\./);
+  assert.match(html, /Открываем приложение и ждём отрисовку\./);
   assert.match(html, /01-load\.png/);
-  delete process.env.E2E_ARTIFACTS;
+  const markdown = await readFile(path.join(root, 'llm.md'), 'utf8');
+  assert.match(markdown, /Smoke-сценарий/);
+  assert.match(markdown, /Открываем приложение и ждём отрисовку\./);
+  assert.match(markdown, /smoke\/01-load\.png/);
+
+  await writeFile(path.join(scenario, '01-load.png'), Buffer.from('tampered'));
+  await assert.rejects(renderGallery({ root }), /sha256 mismatch/);
+});
+
+test('gallery rejects a manifest without captions', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ruvox-gallery-meta-'));
+  const scenario = path.join(root, 'smoke');
+  await (await import('node:fs/promises')).mkdir(scenario, { recursive: true });
+  const png = Buffer.from('png');
+  await writeFile(path.join(scenario, '01-load.png'), png);
+  await writeFile(path.join(scenario, 'manifest.json'), JSON.stringify({
+    scenario: 'smoke',
+    result: 'pass',
+    steps: [{
+      name: 'load',
+      result: 'ok',
+      screenshot: '01-load.png',
+      sha256: createHash('sha256').update(png).digest('hex'),
+    }],
+  }));
+  const { renderGallery } = await import('./gallery.mjs');
+  await assert.rejects(renderGallery({ root }), /manifest\.title is missing/);
 });
 
 
@@ -189,6 +254,7 @@ test('bridge shim polls events into the matching local listeners', async () => {
   await h.tick();
   assert.deepEqual(seen.map((entry) => entry[0]), ['started', 'progress']);
   assert.deepEqual(JSON.parse(JSON.stringify(seen[0][1])), {
+    id: 1,
     event: 'bundle_download_started',
     payload: { engine: 'teratts' },
   });
@@ -219,9 +285,9 @@ test('bridge shim pages large responses without replaying delivered events', asy
   assert.deepEqual(h.calls.map((call) => JSON.parse(call.init.body).cursor), [0, 2, 3]);
 });
 
-test('bridge shim keeps its cursor on idle, failed and stale polls', async () => {
+test('bridge shim ignores failed and stale polls but keeps delivered progress', async () => {
   const h = shimHarness([
-    { events: [], next_cursor: 7 },
+    { events: [{ seq: 7, name: 'bundle_download_finished', payload: { ok: true } }], next_cursor: 7 },
     new Error('bridge not listening'),
     { events: [{ seq: 5, name: 'bundle_download_finished', payload: { ok: true } }], next_cursor: 4 },
   ]);
@@ -230,9 +296,13 @@ test('bridge shim keeps its cursor on idle, failed and stale polls', async () =>
   const id = internals.transformCallback(() => seen.push('finished'));
   await internals.invoke('plugin:event|listen', { event: 'bundle_download_finished', handler: id });
 
-  for (let i = 0; i < 4; i++) await h.tick();
-  assert.deepEqual(seen, [], 'a stale reply must not redeliver events');
-  assert.deepEqual(h.calls.map((call) => JSON.parse(call.init.body).cursor), [0, 7, 7, 7]);
+  for (let i = 0; i < 5; i++) await h.tick();
+  assert.deepEqual(seen, ['finished'], 'the stale reply must not redeliver events');
+  assert.equal([...h.storage.values()][0], '7');
+  assert.deepEqual(
+    h.calls.map((call) => JSON.parse(call.init.body).cursor),
+    [0, 7, 7, 7],
+  );
 });
 
 test('bridge shim resumes the cursor after a page reload without replaying events', async () => {
@@ -258,6 +328,51 @@ test('bridge shim resumes the cursor after a page reload without replaying event
   assert.deepEqual(JSON.parse(h.calls[1].init.body), { cursor: 1 });
   await h.tick();
   assert.deepEqual(after, [], 'a reload must not redeliver already dispatched events');
+});
+
+test('bridge shim re-fetches pending events after a reload before dispatch', async () => {
+  const event = { seq: 1, name: 'bundle_download_finished', payload: { ok: true } };
+  const h = shimHarness([
+    { events: [event], next_cursor: 1 },
+    { events: [event], next_cursor: 1 },
+  ]);
+  await h.tick(); // poll only; the event is still pending
+  assert.equal(h.storage.size, 0, 'cursor must not advance before dispatch');
+
+  h.load();
+  const internals = h.internals();
+  const seen = [];
+  const id = internals.transformCallback(() => seen.push('finished'));
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_finished', handler: id });
+  await h.tick();
+  assert.deepEqual(JSON.parse(h.calls[1].init.body), { cursor: 0 });
+  await h.tick();
+  assert.deepEqual(seen, ['finished'], 'the reloaded page must receive the undelivered event');
+});
+
+test('a throwing listener does not stop later event delivery', async () => {
+  const h = shimHarness([{
+    events: [
+      { seq: 1, name: 'bundle_download_progress', payload: { step: 1 } },
+      { seq: 2, name: 'bundle_download_progress', payload: { step: 2 } },
+    ],
+    next_cursor: 2,
+  }]);
+  const internals = h.internals();
+  const seen = [];
+  let calls = 0;
+  const id = internals.transformCallback((event) => {
+    calls += 1;
+    if (calls === 1) throw new Error('listener failure');
+    seen.push(event.payload.step);
+  });
+  await internals.invoke('plugin:event|listen', { event: 'bundle_download_progress', handler: id });
+  await h.tick();
+  await h.tick();
+  await h.tick();
+  assert.equal(calls, 2);
+  assert.deepEqual(seen, [2]);
+  assert.equal(h.timers.size, 1, 'polling must continue after a listener error');
 });
 
 test('bridge shim stops polling on pagehide', async () => {
@@ -330,6 +445,37 @@ test('harness requires explicit task endpoints', async () => {
   }
 });
 
+test('cdp times out hung commands and rejects pending work on close', async () => {
+  const listeners = new Map();
+  const ws = {
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    send() {},
+    close() {},
+  };
+  const cdp = new Cdp(ws, { timeoutMs: 25 });
+  await assert.rejects(cdp.send('Runtime.evaluate', {}), /timed out/);
+  const pending = cdp.send('Runtime.evaluate', {}, { timeoutMs: 5000 });
+  listeners.get('close')();
+  await assert.rejects(pending, /closed/);
+  await assert.rejects(cdp.send('Runtime.evaluate'), /closed/);
+});
+
+test('cdp waitForReady retries while the reloaded target is navigating', async () => {
+  const cdp = Object.create(Cdp.prototype);
+  const answers = [
+    new Error('{"code":-32000,"message":"Inspected target navigated or closed"}'),
+    'loading',
+    'complete',
+  ];
+  cdp.evaluate = async () => {
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  await cdp.waitForReady();
+  assert.equal(answers.length, 0);
+});
+
 test('cdp deletes the tab created by /json/new', async () => {
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
@@ -391,9 +537,11 @@ test('step waits for modal transitions before the screenshot', async () => {
     },
   };
   const state = { cdp, dir, manifest: { steps: [] } };
-  assert.deepEqual(await step(state, 'dialog', () => ({ opened: true })), {
-    opened: true,
-  });
+  assert.deepEqual(
+    await step(state, 'dialog', 'Открывает диалог и ждёт его готовность.', () => ({ opened: true })),
+    { opened: true },
+  );
+  assert.equal(state.manifest.steps[0].description, 'Открывает диалог и ждёт его готовность.');
   assert.deepEqual(calls, ['metrics', 'dialog', 'screenshot']);
 });
 
@@ -418,10 +566,15 @@ test('manifest records browser version and OS', async () => {
   process.env.E2E_BRIDGE_URL = 'http://127.0.0.1:17894';
   process.env.E2E_ARTIFACTS = root;
   try {
-    const { manifest } = await openScenario('preview-scroll');
+    const { manifest } = await openScenario('preview-scroll', {
+      title: 'Проверка сценария',
+      description: 'Описание сценария для галереи.',
+    });
     assert.equal(manifest.browser_version, '140.0.0.0');
     assert.match(manifest.os, /^(linux|darwin|win32) /);
     assert.equal(manifest.app_url, 'http://127.0.0.1:1432');
+    assert.equal(manifest.title, 'Проверка сценария');
+    assert.equal(manifest.description, 'Описание сценария для галереи.');
   } finally {
     globalThis.fetch = originalFetch;
     Cdp.attach = originalAttach;
