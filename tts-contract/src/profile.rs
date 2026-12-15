@@ -139,6 +139,19 @@ pub enum SingleQuote {
     FoldToDouble,
 }
 
+/// What happens to parentheses in prose.
+///
+/// Parentheses carry no word content, but a model alphabet without them drops
+/// the glyphs silently and can glue the surrounding words. A profile whose
+/// alphabet lacks them asks the pipeline to drop them as a word boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parentheses {
+    /// Parentheses reach the engine; its own text stage reads or ignores them.
+    Keep,
+    /// The pipeline drops them as a word boundary.
+    Drop,
+}
+
 /// Markup the adapter wraps around a [`Reading::Native`] span.
 ///
 /// The pipeline never emits markup: tags belong to the engine call, not to the
@@ -239,6 +252,9 @@ pub struct TextProfile {
     /// Whether a straight single quote reaches the engine or is folded to the
     /// double quote it reads.
     pub single_quote: SingleQuote,
+    /// Whether prose parentheses reach the engine or are dropped by the
+    /// pipeline as a word boundary.
+    pub parentheses: Parentheses,
 }
 
 impl TextProfile {
@@ -339,6 +355,7 @@ mod tests {
             stress: Stress::None,
             charset: Charset::Any,
             single_quote: SingleQuote::Keep,
+            parentheses: Parentheses::Keep,
         }
     }
 

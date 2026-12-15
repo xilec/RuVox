@@ -38,9 +38,15 @@ with the user-visible error "нормализация вернула пусто�
 
 - GIVEN the user adds the text "Вызови getUserData() через API"
 - WHEN `add_text_entry` runs the normalization phase with the reference profile
+- THEN the pipeline produces "Вызови гет юзер дата через эй пи ай"
+  (parentheses are dropped as a word boundary; only the identifier and the
+  English word are normalized) and synthesis proceeds with the normalized text
+
+#### Scenario: A Keep profile leaves parentheses in the normalized text
+
+- GIVEN the GigaEdge profile
+- WHEN the pipeline processes "Вызови getUserData() через API"
 - THEN the pipeline produces "Вызови гет юзер дата() через эй пи ай"
-  (parentheses pass through verbatim; only the identifier and the English
-  word are normalized) and synthesis proceeds with the normalized text
 
 #### Scenario: Empty input
 
@@ -2931,13 +2937,14 @@ with input length.
   length-based rejection occurs
 
 ### Requirement: Engine text profile (Piper retired)
+
 The system SHALL describe what each engine can read in a data-only text
 profile containing: the language codes the engine accepts natively; whether the
 engine reads Latin prose natively (`reads_latin_natively`); the fragment route
 for identifiers and fenced code blocks (see the next requirement); whether the
 engine reads digits natively; whether it reads units natively; its stress
-support (`None`, `Auto`, `Manual`); and the codepoints it accepts (`Any` or an
-explicit alphabet).
+support (`None`, `Auto`, `Manual`); its handling of prose parentheses (`Keep`
+or `Drop`); and the codepoints it accepts (`Any` or an explicit alphabet).
 
 The profile SHALL contain no behavior — no callbacks, no trait objects — and
 SHALL be reachable two ways: from an engine instance through
@@ -3568,4 +3575,34 @@ which folds `'` to `"`, `` `'static` `` SHALL read «статик» without back
 - WHEN the pipeline processes it with the GigaEdge profile
 - THEN the output contains no backtick, the quoted span reads as code, and
   every character belongs to the GigaEdge alphabet
+
+### Requirement: Prose parentheses follow the engine profile
+
+The pipeline SHALL drop prose parentheses as a word boundary when the active
+profile declares `parentheses: Drop`. A dropped parenthesis SHALL leave one
+space when it sat between two non-whitespace characters and SHALL NOT leave a
+duplicate space next to existing whitespace, so `текст(примечание)ещё` reads
+«текст примечание ещё» instead of gluing words. Parentheses SHALL NOT be
+narrated as words in prose; code narration keeps its own «открывающая скобка» /
+«закрывающая скобка» readings. With `parentheses: Keep`, the pipeline SHALL
+leave `(` and `)` unchanged. Parentheses consumed by URLs, numeric spans, inline
+code and native code blocks SHALL keep the reading their own phase gives them.
+
+#### Scenario: Silero drops prose parentheses
+
+- GIVEN the Silero profile declares `parentheses: Drop`
+- WHEN the pipeline processes "Вызови getUserData() через API"
+- THEN the output is "Вызови гет юзер дата через эй пи ай"
+
+#### Scenario: Adjacent dropped parentheses keep the word boundary
+
+- GIVEN the Silero profile declares `parentheses: Drop`
+- WHEN the pipeline processes "текст(примечание)ещё"
+- THEN the output is "текст примечание ещё"
+
+#### Scenario: A Keep profile preserves parentheses
+
+- GIVEN the GigaEdge profile declares `parentheses: Keep`
+- WHEN the pipeline processes "Вызови getUserData() через API"
+- THEN the output is "Вызови гет юзер дата() через эй пи ай"
 

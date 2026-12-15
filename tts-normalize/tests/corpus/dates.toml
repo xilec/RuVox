@@ -25,7 +25,7 @@ id = "dates/iso-parenthesized"
 subcategory = "iso"
 status = "locked"
 input = "(2024-12-31)"
-expected = "(тридцать первое декабря две тысячи двадцать четвёртого года)"
+expected = "тридцать первое декабря две тысячи двадцать четвёртого года"
 
 [[case]]
 id = "dates/iso-sentence-final"
@@ -163,7 +163,7 @@ id = "dates/year-closing-parenthesis"
 subcategory = "sentence"
 status = "locked"
 input = "(2024 год)"
-expected = "(две тысячи двадцать четвёртый год)"
+expected = "две тысячи двадцать четвёртый год"
 
 [[case]]
 id = "dates/year-markdown-emphasis"

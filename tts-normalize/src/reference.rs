@@ -7,7 +7,9 @@
 //! engine. Engine crates declare their own profiles, and the application owns
 //! the registry that maps an engine kind to one.
 
-use tts_contract::{Charset, Digits, Reading, Route, SingleQuote, Stress, TextProfile, Units};
+use tts_contract::{
+    Charset, Digits, Parentheses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
+};
 
 /// The strict Russian-only contract: every Latin fragment is narrated, digits
 /// and units are expanded, no stress mark survives, and the model alphabet
@@ -24,4 +26,5 @@ pub static REFERENCE_PROFILE: TextProfile = TextProfile {
     stress: Stress::None,
     charset: Charset::ModelAlphabet,
     single_quote: SingleQuote::Keep,
+    parentheses: Parentheses::Drop,
 };

@@ -4,6 +4,15 @@ Notable changes in RuVox, in chronological order.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Silero preview no longer blocks text that contains parentheses.** Silero
+  has no parentheses in its model alphabet, so prose parentheses are dropped as
+  a word boundary instead of being reported as unreadable; TeraTTS and GigaEdge
+  keep them.
+
 ## [0.7.1] — 2026-12-15 — Normalization Polish
 
 ### Added

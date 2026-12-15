@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use tts_contract::{Charset, Digits, Reading, Route, SingleQuote, Stress, TextProfile, Units};
+use tts_contract::{
+    Charset, Digits, Parentheses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
+};
 use tts_engine::{
     CancelToken, Error, SampleRate, StreamingEngine, Summary, SynthesisInput, TimedEngine,
     TimedWord, Voice,
@@ -89,4 +91,5 @@ static PROFILE: TextProfile = TextProfile {
     stress: Stress::None,
     charset: Charset::Any,
     single_quote: SingleQuote::Keep,
+    parentheses: Parentheses::Keep,
 };

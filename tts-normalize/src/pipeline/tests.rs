@@ -994,9 +994,29 @@ fn transliteration_is_not_applied_twice() {
     let once = p
         .process_for_engine("Вызови getUserData() через API", &profiles::SILERO_PROFILE)
         .text;
-    assert_eq!(once, "Вызови гет юзер дата() через эй пи ай");
+    assert_eq!(once, "Вызови гет юзер дата через эй пи ай");
     let again = p.process_for_engine(&once, &profiles::SILERO_PROFILE).text;
     assert_eq!(again, once);
+}
+
+#[test]
+fn drop_profile_turns_prose_parentheses_into_word_boundaries() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("Вызови getUserData() через API", &profiles::SILERO_PROFILE);
+    assert_eq!(out.text, "Вызови гет юзер дата через эй пи ай");
+
+    let glued = p.process_for_engine("текст(примечание)ещё", &profiles::SILERO_PROFILE);
+    assert_eq!(glued.text, "текст примечание ещё");
+}
+
+#[test]
+fn keep_profile_preserves_prose_parentheses() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine(
+        "Вызови getUserData() через API",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(out.text, "Вызови гет юзер дата() через эй пи ай");
 }
 
 #[test]

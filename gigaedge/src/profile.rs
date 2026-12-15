@@ -10,7 +10,8 @@
 //! engine reads no markup: `<` and `>` are ordinary characters.
 
 use tts_contract::{
-    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
+    Charset, Chunk, Digits, Limit, Parentheses, Pauses, Reading, Route, SingleQuote, Stress,
+    TextProfile, Units,
 };
 
 use crate::text::MAX_PARAGRAPH_CHARS;
@@ -28,6 +29,7 @@ pub static PROFILE: TextProfile = TextProfile {
     stress: Stress::Auto,
     charset: Charset::ModelAlphabet,
     single_quote: SingleQuote::FoldToDouble,
+    parentheses: Parentheses::Keep,
 };
 
 /// The acoustic input length and the paragraph/chunk pauses of the frontend.
