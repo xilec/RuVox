@@ -30,4 +30,4 @@
 ## 6. Wrap up
 
 - [x] 6.1 Archive the change and sync the delta specs into `openspec/specs/`.
-- [ ] 6.2 Review the branch diff and report the checklist finding with the fix.
+- [x] 6.2 Review the branch diff and report the checklist finding with the fix.
