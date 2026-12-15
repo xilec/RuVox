@@ -456,28 +456,32 @@ export function PreviewDialog({
     }
   }, [locale, tt]);
 
+  const mirrorPaneScroll = useCallback((side: 'left' | 'right') => {
+    const src = (side === 'left' ? leftPaneRef : rightPaneRef).current;
+    const dst = (side === 'left' ? rightPaneRef : leftPaneRef).current;
+    if (!src || !dst) return;
+    const srcRange = src.scrollHeight - src.clientHeight;
+    const dstRange = dst.scrollHeight - dst.clientHeight;
+    if (srcRange <= 0 || dstRange <= 0) return;
+    const echoed = syncedTopRef.current[side];
+    if (echoed !== null) {
+      syncedTopRef.current[side] = null;
+      if (Math.abs(src.scrollTop - echoed) <= 1) return;
+    }
+    const target = (src.scrollTop / srcRange) * dstRange;
+    if (Math.abs(dst.scrollTop - target) < 1) return;
+    dst.scrollTop = target;
+    // Browsers round scrollTop to whole pixels: remember the value actually
+    // written so its echo is recognised regardless of event ordering.
+    syncedTopRef.current[side === 'left' ? 'right' : 'left'] = dst.scrollTop;
+  }, []);
+
   const handlePaneScroll = useCallback(
     (side: 'left' | 'right') => {
       if (!syncScroll) return;
-      const src = (side === 'left' ? leftPaneRef : rightPaneRef).current;
-      const dst = (side === 'left' ? rightPaneRef : leftPaneRef).current;
-      if (!src || !dst) return;
-      const srcRange = src.scrollHeight - src.clientHeight;
-      const dstRange = dst.scrollHeight - dst.clientHeight;
-      if (srcRange <= 0 || dstRange <= 0) return;
-      const echoed = syncedTopRef.current[side];
-      if (echoed !== null) {
-        syncedTopRef.current[side] = null;
-        if (Math.abs(src.scrollTop - echoed) <= 1) return;
-      }
-      const target = (src.scrollTop / srcRange) * dstRange;
-      if (Math.abs(dst.scrollTop - target) < 1) return;
-      dst.scrollTop = target;
-      // Browsers round scrollTop to whole pixels: remember the value actually
-      // written so its echo is recognised regardless of event ordering.
-      syncedTopRef.current[side === 'left' ? 'right' : 'left'] = dst.scrollTop;
+      mirrorPaneScroll(side);
     },
-    [syncScroll],
+    [syncScroll, mirrorPaneScroll],
   );
 
   // Suppressed renders nothing but keeps every hook's state — the reset
@@ -715,8 +719,10 @@ export function PreviewDialog({
                   label={tt('preview.sync_scroll')}
                   checked={syncScroll}
                   onChange={(e) => {
-                    setSyncScroll(e.currentTarget.checked);
+                    const enabled = e.currentTarget.checked;
+                    setSyncScroll(enabled);
                     syncedTopRef.current = { left: null, right: null };
+                    if (enabled) mirrorPaneScroll('left');
                   }}
                 />
               </Group>

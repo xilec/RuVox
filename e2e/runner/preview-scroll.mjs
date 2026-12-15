@@ -219,8 +219,23 @@ async function runScenario() {
 
     await step(
       state,
+      'left-scrolled-before-sync',
+      'Прокручиваем левую панель до включения синхронного скроллинга; правая должна остаться на месте.',
+      async (cdp) => {
+        const before = await cdp.evaluate(PANE_METRICS);
+        await wheel(cdp, before.left.centerX, before.left.centerY, 300);
+        await waitForStable(cdp);
+        const after = await cdp.evaluate(PANE_METRICS);
+        assert.ok(after.left.scrollTop > before.left.scrollTop + 10, 'left pane did not scroll');
+        assert.equal(after.right.scrollTop, 0);
+        return { before, after };
+      },
+    );
+
+    await step(
+      state,
       'sync-enabled',
-      'Включаем чекбокс «Синхронный скроллинг».',
+      'Включаем чекбокс «Синхронный скроллинг»; правая панель должна сразу встать на позицию левой.',
       async (cdp) => {
         const checked = await cdp.evaluate(`(() => {
           const label = Array.from(document.querySelectorAll('label')).find((el) =>
@@ -235,7 +250,10 @@ async function runScenario() {
           return input.checked;
         })()`);
         assert.equal(checked, true, 'synchronized scrolling was not enabled');
-        return { checked };
+        await waitForStable(cdp);
+        const after = await cdp.evaluate(PANE_METRICS);
+        const mirror = assertMirrored(after.left, after.right, 'sync-enabled');
+        return { checked, after, mirror };
       },
     );
 
