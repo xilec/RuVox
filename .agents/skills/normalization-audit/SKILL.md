@@ -240,3 +240,8 @@ fall through to the English phase, which leaves the `/`.
 - A fix is not done until the phrase is in the corpus: `src-tauri/tests/fixtures/`
   for pipeline and dictionary readings, `tts-normalize/tests/corpus/` for numbers,
   ordinals and dates. Write the case first, then the code.
+- After the fix, re-run the audit on the same source text into a fresh `--out`
+  directory and read the fixed normalized text: every accepted row must now
+  read as expected, and no new candidate, gluing or leftover symbol may appear.
+  Passing tests and corpus cases do not replace this pass; report its result
+  with the fix.

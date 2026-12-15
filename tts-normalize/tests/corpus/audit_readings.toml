@@ -73,6 +73,34 @@ input = "1/2 пути"
 expected = "одна вторая пути"
 
 [[case]]
+id = "audit_readings/ratio-slash"
+subcategory = "slash"
+status = "locked"
+input = "покрытием 23/28 = 82 %"
+expected = "покрытием двадцать три слэш двадцать восемь равно восемьдесят два процента"
+
+[[case]]
+id = "audit_readings/ratio-slash-chain"
+subcategory = "slash"
+status = "locked"
+input = "13/22/24"
+expected = "тринадцать слэш двадцать два слэш двадцать четыре"
+
+[[case]]
+id = "audit_readings/cyrillic-slash-word"
+subcategory = "slash"
+status = "locked"
+input = "ветки/worktree удалены"
+expected = "ветки слэш ворктри удалены"
+
+[[case]]
+id = "audit_readings/path-sentence-dot"
+subcategory = "slash"
+status = "locked"
+input = "CI/релиз/доки/OpenSpec. Все три"
+expected = "си ай слэш релиз слэш доки слэш оупен спек. Все три"
+
+[[case]]
 id = "audit_readings/equals-in-prose"
 subcategory = "operator"
 status = "locked"
@@ -141,6 +169,34 @@ subcategory = "hash"
 status = "locked"
 input = "p95"
 expected = "пи девяносто пять"
+
+[[case]]
+id = "audit_readings/letter-leading-hash"
+subcategory = "hash"
+status = "locked"
+input = "b7cd7a19 и d29bf20"
+expected = "би семь си ди семь эй один девять и ди два девять би эф два ноль"
+
+[[case]]
+id = "audit_readings/long-letter-leading-hash"
+subcategory = "hash"
+status = "locked"
+input = "b87685eac8e2"
+expected = "би восемь семь шесть восемь пять и эй си восемь и два"
+
+[[case]]
+id = "audit_readings/inline-code-hash"
+subcategory = "hash"
+status = "locked"
+input = "merge `d29bf20`"
+expected = "мёрдж ди два девять би эф два ноль"
+
+[[case]]
+id = "audit_readings/inline-code-session"
+subcategory = "hash"
+status = "locked"
+input = "Сессия `session-b7cd7a19-5d38-4cbd-aa89-b87685eac8e2`"
+expected = "Сессия сэшон би семь си ди семь эй один девять пять д три восемь четыре кбд аа восемь девять би восемь семь шесть восемь пять и эй си восемь и два"
 
 [[case]]
 id = "audit_readings/tool-names"

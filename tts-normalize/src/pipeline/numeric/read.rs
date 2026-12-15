@@ -393,18 +393,66 @@ fn read_slash(
     span: &Span,
     forced: Option<Case>,
 ) -> Option<String> {
-    let numerator = readable_value(number)?;
-    let denominator: u64 = number.slash_groups.first()?.parse().ok()?;
     let case = case_at(text, span.start, forced);
-    let mut out = morphology::simple_fraction(numerator, denominator, case)?;
-    // A simple fraction is an adjective ("одна вторая"), so its unit stays
-    // in the genitive singular regardless of the outer case.
-    let tail = trailing_reading(trailing, text, span, case, true);
-    if let Some(suffix) = tail.suffix {
-        out.push(' ');
-        out.push_str(&suffix);
+    if number.slash_groups.len() == 1 {
+        let numerator = readable_value(number);
+        let denominator = number.slash_groups.first()?.parse::<u64>().ok();
+        if let (Some(numerator), Some(denominator)) = (numerator, denominator) {
+            if let Some(mut out) = morphology::simple_fraction(numerator, denominator, case) {
+                // A simple fraction is an adjective ("одна вторая"), so its
+                // unit stays in the genitive singular regardless of the outer
+                // case.
+                let tail = trailing_reading(trailing, text, span, case, true);
+                if let Some(suffix) = tail.suffix {
+                    out.push(' ');
+                    out.push_str(&suffix);
+                }
+                return Some(out);
+            }
+        }
     }
+
+    // A ratio such as `23/28` has no simple-fraction name. Read every side
+    // with the cardinal register rather than leaving raw digits for the model
+    // alphabet to drop. More than one slash is a chain of ratios.
+    let mut out = ratio_side(&number.int, case);
+    let (last, rest) = number.slash_groups.split_last()?;
+    for group in rest {
+        out.push_str(" слэш ");
+        out.push_str(&ratio_side(group, case));
+    }
+    out.push_str(" слэш ");
+    let last_value = last
+        .parse::<u64>()
+        .ok()
+        .filter(|value| *value <= MAX_CARDINAL);
+    let last_reading = match (last_value, trailing) {
+        (Some(value), Some(trailing)) => match trailing.kind {
+            TrailingKind::Percent => read_percent(value, case),
+            TrailingKind::Unit(unit) => read_unit(value, unit, case),
+            TrailingKind::Currency(currency) => read_currency(value, currency, case),
+            TrailingKind::Scale(scale) => read_scale(value, scale, trailing.currency, case),
+            TrailingKind::Plus => format!(
+                "{} и больше",
+                morphology::count(value, Gender::Masculine, case)
+            ),
+            TrailingKind::YearAbbreviation | TrailingKind::YearRange => ratio_side(last, case),
+        },
+        _ => ratio_side(last, case),
+    };
+    out.push_str(&last_reading);
     Some(out)
+}
+
+/// A side of a slash ratio: a cardinal when it fits, digit by digit otherwise.
+fn ratio_side(digits: &str, case: Case) -> String {
+    if digits.len() >= 3 && digits.starts_with('0') {
+        return digit_words(digits);
+    }
+    match digits.parse::<u64>() {
+        Ok(value) if value <= MAX_CARDINAL => morphology::count(value, Gender::Masculine, case),
+        _ => digit_words(digits),
+    }
 }
 
 fn read_mixed(

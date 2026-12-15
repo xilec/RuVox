@@ -12,6 +12,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 
 ### Fixed
+- **A slash ratio without a simple fraction reads both sides as numbers.**
+  `23/28` reads «двадцать три слэш двадцать восемь» instead of leaving raw
+  digits that Silero and GigaEdge drop; `18/18` and `13/22/24` read the same way.
+- **A slash after a Cyrillic word and a sentence-ending period no longer glue
+  or become path structure.** `ветки/worktree` reads «ветки слэш ворктри», and
+  `доки/OpenSpec.` keeps its final period silent instead of reading «точка».
+- **A letter-leading hex hash reads character by character, including inside
+  inline code and identifiers.** `b7cd7a19` reads «би семь си ди семь эй один
+  девять» instead of splitting digit runs as numbers; `d29bf20` and
+  `b87685eac8e2` read per character too.
 - **A tilde starts a file path only as a home directory.** `~1/2` reads «около
   одной второй» instead of «~ один слэш два», while `~/.config/settings.json`
   keeps reading as a home path and `~user/file` stops being one.

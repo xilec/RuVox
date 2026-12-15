@@ -1074,6 +1074,17 @@ fn hex_hashes_read_character_by_character() {
         // A hex-shaped code token that is not a hash still reads per
         // character: it is an identifier, not a word.
         ("cafe01", "си эй эф и ноль один"),
+        ("b7cd7a19", "би семь си ди семь эй один девять"),
+        ("d29bf20", "ди два девять би эф два ноль"),
+        (
+            "b87685eac8e2",
+            "би восемь семь шесть восемь пять и эй си восемь и два",
+        ),
+        ("`d29bf20`", "ди два девять би эф два ноль"),
+        (
+            "`session-b7cd7a19-5d38-4cbd-aa89-b87685eac8e2`",
+            "сэшон би семь си ди семь эй один девять пять д три восемь четыре кбд аа восемь девять би восемь семь шесть восемь пять и эй си восемь и два",
+        ),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -2348,12 +2359,54 @@ fn leftover_slash_and_equals_skip_native_code() {
 fn pipeline_spells_digits_in_inline_code() {
     let cases = [
         ("`v0.7.0`", "в ноль точка семь точка ноль"),
-        ("`f34168f`", "ф три четыре один шесть восемь ф"),
+        ("`f34168f`", "эф три четыре один шесть восемь эф"),
         ("`utf8`", "ю ти эф восемь"),
     ];
     for (input, expected) in cases {
         let mut p = TTSPipeline::new();
         assert_eq!(p.process_text(input), expected, "input {input:?}");
+    }
+}
+
+#[test]
+fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        (
+            "покрытием 23/28 = 82 %",
+            "покрытием двадцать три слэш двадцать восемь равно восемьдесят два процента",
+        ),
+        ("18/18", "восемнадцать слэш восемнадцать"),
+        (
+            "13/22/24",
+            "тринадцать слэш двадцать два слэш двадцать четыре",
+        ),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_digit()),
+            "a digit reached the narrated text: {:?}",
+            out.text
+        );
+    }
+}
+
+#[test]
+fn a_slash_after_a_cyrillic_word_is_not_a_rooted_path() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        ("ветки/worktree удалены", "ветки слэш ворктри удалены"),
+        (
+            "CI/релиз/доки/OpenSpec. Все три",
+            "си ай слэш релиз слэш доки слэш оупен спек. Все три",
+        ),
+        ("Файл /OpenSpec. Конец", "Файл слэш опенспек. Конец"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
     }
 }
 

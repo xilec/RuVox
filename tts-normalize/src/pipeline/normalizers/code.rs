@@ -2,6 +2,17 @@ use std::collections::HashMap;
 
 use crate::dictionary::UserDictionary;
 
+/// Whether a token is a commit hash: at least six ASCII hex characters with
+/// both a digit and a letter, so a version or a short code is not a hash.
+pub(crate) fn is_commit_hash(token: &str) -> bool {
+    token.len() >= 6
+        && token.chars().all(|character| character.is_ascii_hexdigit())
+        && token.chars().any(|character| character.is_ascii_digit())
+        && token
+            .chars()
+            .any(|character| character.is_ascii_alphabetic())
+}
+
 /// Number words for small integers used inside code identifiers.
 /// Larger numbers are spelled out using a general routine.
 fn number_to_russian(n: u64) -> String {
@@ -461,6 +472,31 @@ impl CodeIdentifierNormalizer {
         }
     }
 
+    /// Reading of a commit hash inside an inline-code or identifier token.
+    ///
+    /// Digits read as numeral names, letters by their English names, so the
+    /// token never splits its digit runs as numbers (see `Letter-digit tokens`
+    /// in the spec). The caller resolves a whole-token dictionary entry first.
+    fn read_commit_hash(&self, token: &str) -> Option<String> {
+        if !is_commit_hash(token) {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(token.len());
+        for character in token.chars() {
+            if character.is_ascii_digit() {
+                parts.push(number_to_russian(
+                    character
+                        .to_digit(10)
+                        .expect("an ASCII digit has a numeric value")
+                        .into(),
+                ));
+            } else {
+                parts.push(Self::letter_name(character).to_string());
+            }
+        }
+        Some(parts.join(" "))
+    }
+
     /// Convert camelCase or PascalCase identifier to speakable Russian text.
     pub fn normalize_camel_case(
         &self,
@@ -475,6 +511,9 @@ impl CodeIdentifierNormalizer {
         // this token, so it wins over the split — the same precedence phase 15.5
         // gives a hyphenated key before the identifier split.
         if let Some(reading) = user_dict.resolve(&identifier.to_lowercase(), mark_stress) {
+            return reading;
+        }
+        if let Some(reading) = self.read_commit_hash(identifier) {
             return reading;
         }
         let parts = self.split_camel_case(identifier);
@@ -643,6 +682,9 @@ impl CodeIdentifierNormalizer {
             // User dictionary wins over every built-in table
             // (change `user-dictionary`).
             return translation;
+        }
+        if let Some(reading) = self.read_commit_hash(part) {
+            return reading;
         }
         // A curated reading outranks the split: `mp3` is «эм пэ три» in the
         // built-in table, not «мп три».
@@ -971,7 +1013,7 @@ mod tests {
     #[test_case("worktrees:" => "ворктрис"; "trailing colon")]
     #[test_case("foo1;" => "фу один"; "trailing digit run and punctuation")]
     #[test_case("v0.7.0" => "в ноль точка семь точка ноль"; "version")]
-    #[test_case("f34168f" => "ф три четыре один шесть восемь ф"; "commit hash")]
+    #[test_case("f34168f" => "эф три четыре один шесть восемь эф"; "commit hash")]
     #[test_case("utf8" => "ю ти эф восемь"; "letters glued to a digit")]
     fn punctuation_around_a_word_part(input: &str) -> String {
         normalizer().normalize_snake_case(input, &UserDictionary::default(), false)
