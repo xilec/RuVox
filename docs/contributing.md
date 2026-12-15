@@ -216,7 +216,12 @@ entries and proposes highlight prose for approval.
 
 1. Notes accumulate in `## [Unreleased]` during development (see above).
 2. Before tagging: polish `[Unreleased]`, move it under `## [X.Y.Z] — YYYY-MM-DD`,
-   bump `src-tauri/tauri.conf.json` `.version` (the tag guard fails on mismatch).
+   and bump all four copies of the app version: `src-tauri/tauri.conf.json`
+   (the Nix flake reads it directly), `src-tauri/Cargo.toml`, the `ruvox-tauri`
+   entry in the root `Cargo.lock`, and `package.json`. Verify with
+   `bash scripts/guard-tag-version.sh vX.Y.Z` — the same check runs in both
+   release jobs and fails the build on any mismatch. The `ttsd` sidecar has its
+   own version (`ttsd/pyproject.toml`, `flake.nix`), bumped only with it.
 3. Push the `vX.Y.Z` tag → `release.yml` builds the artifacts and opens a draft
    release with the extracted section; publish manually after the VM checklist.
 4. Before publishing, complete the draft body to the established shape (see

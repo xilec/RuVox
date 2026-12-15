@@ -32,6 +32,11 @@
 
         lib = pkgs.lib;
 
+        # Single source of truth for the app version: the Tauri config the
+        # release guard checks. A copied literal here drifted to 0.2.0 while
+        # the app was at 0.7.0, so derive it instead.
+        appVersion = (builtins.fromJSON (builtins.readFile ./src-tauri/tauri.conf.json)).version;
+
         # Runtime libs not in buildInputs (and therefore not picked up by
         # wrapGAppsHook3): mpv audio backends.  webkitgtk_4_1 / glib etc.
         # come in via buildInputs and the wrapper handles them.
@@ -113,7 +118,7 @@
         #     (see issue #3).
         mkRuvox = { withSilero ? false }: rustPlatform.buildRustPackage (finalAttrs: {
           pname = if withSilero then "ruvox-with-silero" else "ruvox";
-          version = "0.2.0";
+          version = appVersion;
           src = ./.;
 
           cargoLock = {
