@@ -39,4 +39,4 @@
 
 - [x] 7.1 `CHANGELOG.md` `[Unreleased]` notes.
 - [x] 7.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
-- [ ] 7.3 Reviewer pass over the branch diff.
+- [x] 7.3 Reviewer pass over the branch diff.
