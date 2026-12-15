@@ -5,12 +5,14 @@
 # fast, before the expensive build. Used by both release jobs
 # (.github/workflows/release.yml).
 set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 tag="${1:?usage: guard-tag-version.sh <tag>}"
 version="${tag#v}"
+failed=0
 
 jq_version() {
-  jq -r .version "$1"
+  jq -er .version "$1"
 }
 
 cargo_version() {
@@ -19,21 +21,30 @@ cargo_version() {
 
 lock_version() {
   awk '/^name = "ruvox-tauri"$/ { found = 1; next }
-       found && /^version = / { gsub(/"/, "", $3); print $3; exit }' Cargo.lock
+       found && /^version = / { gsub(/"/, "", $3); print $3; exit }' "$1"
 }
 
 check() {
-  local label="$1" actual="$2"
+  local label="$1" file="$2" parser="$3" actual
+  if [ ! -f "$file" ]; then
+    echo "::error::cannot read version from $file: file missing"
+    failed=1
+    return
+  fi
+  if ! actual="$("$parser" "$file")"; then
+    echo "::error::cannot read version from $file"
+    failed=1
+    return
+  fi
   if [ "$actual" != "$version" ]; then
     echo "::error::tag $tag does not match $label version $actual — bump every copy first"
     failed=1
   fi
 }
 
-failed=0
-check "src-tauri/tauri.conf.json" "$(jq_version src-tauri/tauri.conf.json)"
-check "package.json" "$(jq_version package.json)"
-check "src-tauri/Cargo.toml" "$(cargo_version src-tauri/Cargo.toml)"
-check "Cargo.lock (ruvox-tauri)" "$(lock_version)"
+check "src-tauri/tauri.conf.json" src-tauri/tauri.conf.json jq_version
+check "package.json" package.json jq_version
+check "src-tauri/Cargo.toml" src-tauri/Cargo.toml cargo_version
+check "Cargo.lock (ruvox-tauri)" Cargo.lock lock_version
 
 exit "$failed"
