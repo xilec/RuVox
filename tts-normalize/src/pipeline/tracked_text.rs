@@ -392,6 +392,87 @@ impl TrackedText {
         }
     }
 
+    /// Replace byte ranges with new text even when they contain replacements
+    /// committed by earlier phases, superseding those interior replacements.
+    ///
+    /// An inline-code span is one construct: a quote folded or a glyph
+    /// narrated inside it by an earlier phase must not stop the span from
+    /// being read as code. The new replacement covers the span's whole
+    /// original range and drops the interior entries from the mapping.
+    ///
+    /// Ranges must be disjoint and refer to the current text after pending
+    /// replacements are flushed (this method flushes them first). A range that
+    /// overlaps a committed replacement must contain it whole.
+    pub(crate) fn replace_byte_ranges_absorbing_replacements(
+        &mut self,
+        mut ranges: Vec<(usize, usize, String)>,
+    ) {
+        if ranges.is_empty() {
+            return;
+        }
+        self.flush_pending();
+        ranges.sort_by_key(|range| range.0);
+        assert!(
+            ranges.windows(2).all(|w| w[0].1 <= w[1].0),
+            "replace_byte_ranges_absorbing_replacements: ranges must be disjoint"
+        );
+
+        let mut accepted: Vec<AcceptedReplace> = Vec::with_capacity(ranges.len());
+        let mut byte_cursor = 0usize;
+        let mut char_cursor = 0usize;
+        for (byte_start, byte_end, new_text) in ranges {
+            char_cursor += char_len(&self.current[byte_cursor..byte_start]);
+            let char_start = char_cursor;
+            char_cursor += char_len(&self.current[byte_start..byte_end]);
+            let char_end = char_cursor;
+            byte_cursor = byte_end;
+            if char_start >= char_end {
+                continue;
+            }
+            let first = partition_point(self.offset_entries.len(), |i| {
+                self.entry_current_end(i) <= char_start as i64
+            });
+            for i in first..self.offset_entries.len() {
+                let entry_start = self.entry_current_start(i);
+                if entry_start >= char_end as i64 {
+                    break;
+                }
+                assert!(
+                    entry_start >= char_start as i64
+                        && self.entry_current_end(i) <= char_end as i64,
+                    "replace_byte_ranges_absorbing_replacements: a range must contain every replacement it overlaps"
+                );
+            }
+            let (orig_start, _) = self.original_range_at(char_start);
+            let (_, orig_end) = self.original_range_at(char_end - 1);
+            accepted.push(AcceptedReplace {
+                byte_start,
+                byte_end,
+                orig_start,
+                orig_end,
+                new_text,
+            });
+        }
+        if accepted.is_empty() {
+            return;
+        }
+
+        let accepted_ranges: Vec<(usize, usize)> = accepted
+            .iter()
+            .map(|replace| (replace.orig_start, replace.orig_end))
+            .collect();
+        let superseded = |start: usize, end: usize| -> bool {
+            let at = accepted_ranges.partition_point(|&(range_start, _)| range_start < end);
+            at > 0 && accepted_ranges[at - 1].1 > start
+        };
+        self.offset_entries
+            .retain(|entry| !superseded(entry.orig_start, entry.orig_end));
+        self.replacements
+            .retain(|replacement| !superseded(replacement.orig_start, replacement.orig_end));
+
+        self.apply_accepted(accepted);
+    }
+
     /// Regex substitution with a callback, tracking positions for `CharMapping`.
     ///
     /// Matches that overlap already-replaced regions are skipped — exactly
@@ -575,8 +656,13 @@ impl TrackedText {
         if accepted.is_empty() {
             return;
         }
+        self.apply_accepted(accepted);
+    }
 
-        // Single string rebuild for the whole batch.
+    /// Splice accepted replacements into the text and its mapping in one
+    /// left-to-right pass. Ranges must ascend and be disjoint, and their
+    /// original ranges must not overlap a remaining index entry.
+    fn apply_accepted(&mut self, accepted: Vec<AcceptedReplace>) {
         let new_byte_len = accepted.iter().fold(self.current.len(), |acc, a| {
             acc + a.new_text.len() - (a.byte_end - a.byte_start)
         });
@@ -1371,6 +1457,109 @@ mod tests {
         tracked.replace("foo", "baz");
 
         assert_eq!(tracked.text(), "Hello foo bar");
+    }
+
+    /// A later construct may supersede a replacement inside its range: the
+    /// quote fold inside an inline-code span must not block reading the span.
+    #[test]
+    fn superseding_replacement_absorbs_interior_replacements() {
+        let input = "x `'static` y";
+        let mut tracked = TrackedText::new(input);
+        tracked.replace("'", "\"");
+        let current = tracked.text().to_string();
+        let start = current.find('`').unwrap();
+        let end = current.rfind('`').unwrap() + 1;
+        tracked.replace_byte_ranges_absorbing_replacements(vec![(
+            start,
+            end,
+            "статик".to_string(),
+        )]);
+
+        assert_eq!(tracked.text(), "x статик y");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.transformed, "x статик y");
+        assert_eq!(mapping.char_map.len(), mapping.transformed.chars().count());
+
+        let read_start = mapping.transformed[..mapping.transformed.find("статик").unwrap()]
+            .chars()
+            .count();
+        let read_end = read_start + "статик".chars().count();
+        let orig_start = input[..input.find('`').unwrap()].chars().count();
+        let orig_end = input[..input.rfind('`').unwrap() + 1].chars().count();
+        for entry in &mapping.char_map[read_start..read_end] {
+            assert_eq!(*entry, (orig_start, orig_end));
+        }
+    }
+
+    /// Replacements outside the absorbed spans stay in the mapping, and several
+    /// spans can be superseded in one batch.
+    #[test]
+    fn superseding_replacement_keeps_replacements_outside_the_spans() {
+        let input = "it's `'static` и `'a`";
+        let mut tracked = TrackedText::new(input);
+        tracked.replace("'", "\"");
+        let current = tracked.text().to_string();
+        let ranges = Regex::new(r"`[^`]+`")
+            .unwrap()
+            .find_iter(&current)
+            .enumerate()
+            .map(|(index, matched)| {
+                let reading = if index == 0 { "статик" } else { "а" };
+                (matched.start(), matched.end(), reading.to_string())
+            })
+            .collect();
+        tracked.replace_byte_ranges_absorbing_replacements(ranges);
+
+        assert_eq!(tracked.text(), "it\"s статик и а");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.char_map.len(), mapping.transformed.chars().count());
+        assert_eq!(mapping.char_map[2], (2, 3));
+    }
+
+    /// Every replacement inside a superseded span is absorbed, not just one.
+    #[test]
+    fn superseding_replacement_absorbs_multiple_interior_replacements() {
+        let input = "x `'a'` y";
+        let mut tracked = TrackedText::new(input);
+        tracked.replace("'", "\"");
+        let current = tracked.text().to_string();
+        let start = current.find('`').unwrap();
+        let end = current.rfind('`').unwrap() + 1;
+        tracked.replace_byte_ranges_absorbing_replacements(vec![(start, end, "бэ".to_string())]);
+
+        assert_eq!(tracked.text(), "x бэ y");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.char_map.len(), mapping.transformed.chars().count());
+        let orig_start = input[..input.find('`').unwrap()].chars().count();
+        let orig_end = input[..input.rfind('`').unwrap() + 1].chars().count();
+        let read_start = mapping.transformed[..mapping.transformed.find("бэ").unwrap()]
+            .chars()
+            .count();
+        let read_end = read_start + "бэ".chars().count();
+        for entry in &mapping.char_map[read_start..read_end] {
+            assert_eq!(*entry, (orig_start, orig_end));
+        }
+    }
+
+    /// Empty and zero-length ranges are a no-op.
+    #[test]
+    fn superseding_replacement_empty_batch_is_noop() {
+        let mut tracked = TrackedText::new("abc");
+        tracked.replace_byte_ranges_absorbing_replacements(Vec::new());
+        tracked.replace_byte_ranges_absorbing_replacements(vec![(1, 1, "X".to_string())]);
+        assert_eq!(tracked.text(), "abc");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.char_map, vec![(0, 1), (1, 2), (2, 3)]);
+    }
+
+    /// A range that cuts through a committed replacement is a caller error:
+    /// absorbing it would leave the rest of that replacement unmapped.
+    #[test]
+    #[should_panic(expected = "must contain every replacement it overlaps")]
+    fn superseding_replacement_rejects_a_range_inside_a_replacement() {
+        let mut tracked = TrackedText::new("abcdef");
+        tracked.replace("bcd", "XYZ");
+        tracked.replace_byte_ranges_absorbing_replacements(vec![(2, 3, "Q".to_string())]);
     }
 
     /// char_map length == transformed codepoint length for nested replacement scenario.

@@ -2595,7 +2595,7 @@ fn assert_only_engine_alphabet(text: &str, case: &str) {
 
 #[test]
 fn pipeline_reads_every_markdown_construct() {
-    let cases: [(&str, &str); 24] = [
+    let cases: [(&str, &str); 25] = [
         ("atx", "## Установка\n\n### Ещё заголовок"),
         (
             "setext",
@@ -2605,6 +2605,10 @@ fn pipeline_reads_every_markdown_construct() {
         (
             "inline-code",
             "Вызови `get_user`, версия `v0.7.0`, хеш `f34168f`",
+        ),
+        (
+            "inline-code-apostrophe",
+            "Заголовок `Sheet::title` принимает `'static` и `impl IntoElement + 'static`",
         ),
         ("fenced", "```python\ndef hello():\n    print('hi')\n```"),
         ("fenced-tilde", "~~~rust\nfn main() {}\n~~~"),
@@ -2641,6 +2645,22 @@ fn pipeline_reads_every_markdown_construct() {
         let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
         assert_only_engine_alphabet(&out.text, case);
     }
+}
+
+/// GigaEdge folds `'` to `"` before the inline-code pass. The committed
+/// replacement inside `` `'static` `` used to make `TrackedText::sub` skip the
+/// whole span and leave its backticks in the engine input.
+#[test]
+fn inline_code_with_a_folded_apostrophe_is_still_read_as_code() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(
+        "`'static` и `impl IntoElement + 'static`",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(out.text, "статик и импл инто элемент статик");
+    assert_only_engine_alphabet(&out.text, "inline-code-apostrophe");
+    let mixed = pipeline.process_for_engine("'цитата' и `'static`", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(mixed.text, "\"цитата\" и статик");
 }
 
 #[test]

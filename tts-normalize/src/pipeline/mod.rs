@@ -1494,58 +1494,71 @@ impl TTSPipeline {
     // ── Private processing helpers ─────────────────────────────────────────────
 
     fn process_inline_code_tracked(&self, tracked: &mut TrackedText) {
-        tracked.sub(re_inline_code(), |caps| {
-            let code = caps.get(1).unwrap().as_str();
+        let snapshot = tracked.text().to_string();
+        let replacements: Vec<(usize, usize, String)> = re_inline_code()
+            .captures_iter(&snapshot)
+            .map(|caps| {
+                let whole = caps.get(0).expect("whole match");
+                let code = caps.get(1).expect("code capture").as_str();
+                (whole.start(), whole.end(), self.read_inline_code(code))
+            })
+            .collect();
+        // The quote phase folds `'` to `"` for GigaEdge before this pass, and
+        // other earlier phases may commit a glyph inside the span too. The
+        // span is still one construct: its reading supersedes those interior
+        // replacements instead of being skipped as an overlap.
+        tracked.replace_byte_ranges_absorbing_replacements(replacements);
+    }
 
-            // Pre-process Greek and special symbols
-            let mut processed = code.to_string();
-            let mut has_special = false;
+    fn read_inline_code(&self, code: &str) -> String {
+        // Pre-process Greek and special symbols
+        let mut processed = code.to_string();
+        let mut has_special = false;
 
-            for (ch, repl) in GREEK_LETTERS.iter() {
-                if processed.contains(*ch) {
-                    processed = processed.replace(*ch, &format!(" {} ", repl));
-                    has_special = true;
-                }
+        for (ch, repl) in GREEK_LETTERS.iter() {
+            if processed.contains(*ch) {
+                processed = processed.replace(*ch, &format!(" {} ", repl));
+                has_special = true;
             }
-            for (ch, repl) in ARROW_SYMBOLS.iter() {
-                if processed.contains(*ch) {
-                    processed = processed.replace(*ch, &format!(" {} ", repl));
-                    has_special = true;
-                }
+        }
+        for (ch, repl) in ARROW_SYMBOLS.iter() {
+            if processed.contains(*ch) {
+                processed = processed.replace(*ch, &format!(" {} ", repl));
+                has_special = true;
             }
-            processed = processed.split_whitespace().collect::<Vec<_>>().join(" ");
+        }
+        processed = processed.split_whitespace().collect::<Vec<_>>().join(" ");
 
-            // A filesystem path reads through the same normalizer as a path in
-            // prose: character-by-character code transliteration would turn
-            // `~/.dsh/cordis.patch.yml` into unpronounceable Cyrillic clusters
-            // («дсх», «паткх») that an engine skips entirely.
-            if is_filesystem_path(&processed) {
-                let url_norm =
-                    URLPathNormalizer::new(&self.english_normalizer, &self.number_normalizer)
-                        .with_user_dictionary(&self.user_dictionary, self.mark_stress);
-                return url_norm.normalize_filepath(&processed);
-            }
+        // A filesystem path reads through the same normalizer as a path in
+        // prose: character-by-character code transliteration would turn
+        // `~/.dsh/cordis.patch.yml` into unpronounceable Cyrillic clusters
+        // («дсх», «паткх») that an engine skips entirely.
+        if is_filesystem_path(&processed) {
+            let url_norm =
+                URLPathNormalizer::new(&self.english_normalizer, &self.number_normalizer)
+                    .with_user_dictionary(&self.user_dictionary, self.mark_stress);
+            return url_norm.normalize_filepath(&processed);
+        }
 
-            if has_special {
-                return self.normalize_code_words(&processed);
-            }
+        if has_special {
+            return self.normalize_code_words(&processed);
+        }
 
-            let user_dict = &self.user_dictionary;
-            if processed.contains('_') {
-                self.code_normalizer
-                    .normalize_snake_case(&processed, user_dict, self.mark_stress)
-            } else if processed.contains('-') && !processed.starts_with('-') {
-                self.code_normalizer
-                    .normalize_kebab_case(&processed, user_dict, self.mark_stress)
-            } else if processed.chars().skip(1).any(|c| c.is_uppercase())
-                && processed.chars().any(|c| c.is_lowercase())
-            {
-                self.code_normalizer
-                    .normalize_camel_case(&processed, user_dict, self.mark_stress)
-            } else {
-                self.normalize_code_words(&processed)
-            }
-        });
+        let user_dict = &self.user_dictionary;
+        if processed.contains('_') {
+            self.code_normalizer
+                .normalize_snake_case(&processed, user_dict, self.mark_stress)
+        } else if processed.contains('-') && !processed.starts_with('-') {
+            self.code_normalizer
+                .normalize_kebab_case(&processed, user_dict, self.mark_stress)
+        } else if processed.chars().skip(1).any(|c| c.is_uppercase())
+            && processed.chars().any(|c| c.is_lowercase())
+        {
+            self.code_normalizer
+                .normalize_camel_case(&processed, user_dict, self.mark_stress)
+        } else {
+            self.normalize_code_words(&processed)
+        }
     }
 
     fn normalize_code_words(&self, code: &str) -> String {

@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 
 ### Fixed
+- **Inline code with a folded apostrophe no longer leaks backticks on GigaEdge.**
+  A `'` inside a code span (`'static`, `impl IntoElement + 'static`) still
+  gets its span read as code even though the quote phase folded the character
+  first, so a pasted Markdown document previews without tripping the
+  unreadable-character gate on `` ` `` (U+0060).
 - **A slash ratio without a simple fraction reads both sides as numbers.**
   `23/28` reads «двадцать три слэш двадцать восемь» instead of leaving raw
   digits that Silero and GigaEdge drop; `18/18` and `13/22/24` read the same way.

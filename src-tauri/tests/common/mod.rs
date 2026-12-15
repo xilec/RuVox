@@ -118,6 +118,10 @@ pub fn all_profiles() -> Vec<(&'static str, &'static tts_contract::TextProfile)>
             &ruvox_tauri_lib::tts::profiles::NATIVE_EN_PROFILE,
         ),
         ("teratts", &ruvox_tauri_lib::tts::profiles::TERATTS_PROFILE),
+        (
+            "gigaedge",
+            &ruvox_tauri_lib::tts::profiles::GIGAEDGE_PROFILE,
+        ),
     ]
 }
 
