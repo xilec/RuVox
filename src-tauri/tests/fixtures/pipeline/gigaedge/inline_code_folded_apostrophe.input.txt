@@ -1,0 +1,1 @@
+Заголовок `Sheet::title` принимает `'static` и `impl IntoElement + 'static`
