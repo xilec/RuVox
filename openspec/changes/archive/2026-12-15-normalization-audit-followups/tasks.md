@@ -25,7 +25,7 @@
 
 ## 5. Verification
 
-- [x] 5.1 `cargo test --manifest-path tts-normalize/Cargo.toml` green (1205 unit tests, 371 locked corpus cases).
+- [x] 5.1 `cargo test --manifest-path tts-normalize/Cargo.toml` green (1206 unit tests, 371 locked corpus cases).
 - [x] 5.2 Re-run the normalization audit on the original source text with the fixed probe and all profiles; confirm the accepted rows read as expected and no new misreading appears.
 - [x] 5.3 `cargo fmt --check` and `cargo clippy -p tts-normalize --all-targets` clean.
 - [x] 5.4 `src-tauri` golden fixtures and the new OpenSpec change validation.

@@ -1085,6 +1085,9 @@ fn hex_hashes_read_character_by_character() {
             "`session-b7cd7a19-5d38-4cbd-aa89-b87685eac8e2`",
             "сэшон би семь си ди семь эй один девять пять д три восемь четыре кбд аа восемь девять би восемь семь шесть восемь пять и эй си восемь и два",
         ),
+        ("`f34168f;`", "эф три четыре один шесть восемь эф"),
+        ("`(b7cd7a19)`", "би семь си ди семь эй один девять"),
+        ("B7CD7A19", "би семь си ди семь эй один девять"),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -1095,6 +1098,21 @@ fn hex_hashes_read_character_by_character() {
     // An all-digit token is a number, not a hash.
     let digits = p.process_for_engine("506792", &profiles::SILERO_PROFILE);
     assert_eq!(digits.text, "пятьсот шесть тысяч семьсот девяносто два");
+}
+
+#[test]
+fn commit_hash_dictionary_override_and_native_route() {
+    let mut p = TTSPipeline::new();
+    let mut dict = UserDictionary::default();
+    dict.insert(DictionaryEntry::new("b7cd7a19", "би семь си"));
+    p.set_user_dictionary(dict);
+    let narrated = p.process_for_engine("b7cd7a19", &profiles::SILERO_PROFILE);
+    assert_eq!(narrated.text, "би семь си");
+
+    let mut native_pipeline = TTSPipeline::new();
+    let native = native_pipeline.process_for_engine("b7cd7a19", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "b7cd7a19");
+    assert_eq!(native.spans.len(), 1, "spans: {:?}", native.spans);
 }
 
 #[test]
@@ -2381,6 +2399,20 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
             "13/22/24",
             "тринадцать слэш двадцать два слэш двадцать четыре",
         ),
+        ("18/18", "восемнадцать слэш восемнадцать"),
+        (
+            "13/22/24",
+            "тринадцать слэш двадцать два слэш двадцать четыре",
+        ),
+        ("23/28 %", "двадцать три слэш двадцать восемь процентов"),
+        ("23/28 км", "двадцать три слэш двадцать восемь километров"),
+        ("23/28 ₽", "двадцать три слэш двадцать восемь рублей"),
+        ("23/28 тыс.", "двадцать три слэш двадцать восемь тысяч"),
+        ("1/0000123", "один слэш ноль ноль ноль ноль один два три"),
+        (
+            "2023/2024 г.",
+            "две тысячи двадцать три слэш две тысячи двадцать четвёртого года",
+        ),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -2391,6 +2423,19 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
             out.text
         );
     }
+
+    let out = p.process_for_engine("1/1000000000000 %", &profiles::SILERO_PROFILE);
+    assert!(
+        out.text.starts_with("один слэш один ноль"),
+        "unexpected ratio reading: {:?}",
+        out.text
+    );
+    assert!(
+        out.text.ends_with(" процентов"),
+        "trailing percent dropped: {:?}",
+        out.text
+    );
+    assert!(!out.text.contains(|c: char| c.is_ascii_alphanumeric()));
 }
 
 #[test]

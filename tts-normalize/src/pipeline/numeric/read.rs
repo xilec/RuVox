@@ -426,21 +426,7 @@ fn read_slash(
         .parse::<u64>()
         .ok()
         .filter(|value| *value <= MAX_CARDINAL);
-    let last_reading = match (last_value, trailing) {
-        (Some(value), Some(trailing)) => match trailing.kind {
-            TrailingKind::Percent => read_percent(value, case),
-            TrailingKind::Unit(unit) => read_unit(value, unit, case),
-            TrailingKind::Currency(currency) => read_currency(value, currency, case),
-            TrailingKind::Scale(scale) => read_scale(value, scale, trailing.currency, case),
-            TrailingKind::Plus => format!(
-                "{} и больше",
-                morphology::count(value, Gender::Masculine, case)
-            ),
-            TrailingKind::YearAbbreviation | TrailingKind::YearRange => ratio_side(last, case),
-        },
-        _ => ratio_side(last, case),
-    };
-    out.push_str(&last_reading);
+    out.push_str(&ratio_last_reading(last, last_value, trailing, case));
     Some(out)
 }
 
@@ -452,6 +438,92 @@ fn ratio_side(digits: &str, case: Case) -> String {
     match digits.parse::<u64>() {
         Ok(value) if value <= MAX_CARDINAL => morphology::count(value, Gender::Masculine, case),
         _ => digit_words(digits),
+    }
+}
+
+/// Spoken ending of a ratio's final side with its trailing construct.
+///
+/// An out-of-range or leading-zero denominator still reads digit by digit,
+/// and its percent/unit/currency/scale must not be dropped. Year abbreviations
+/// keep their year reading when the final side is a year.
+fn ratio_last_reading(
+    last: &str,
+    last_value: Option<u64>,
+    trailing: Option<Trailing>,
+    case: Case,
+) -> String {
+    let Some(trailing) = trailing else {
+        return ratio_side(last, case);
+    };
+    if let Some(value) = last_value {
+        match trailing.kind {
+            TrailingKind::Percent => return read_percent(value, case),
+            TrailingKind::Unit(unit) => return read_unit(value, unit, case),
+            TrailingKind::Currency(currency) => return read_currency(value, currency, case),
+            TrailingKind::Scale(scale) => return read_scale(value, scale, trailing.currency, case),
+            TrailingKind::Plus => {
+                return format!(
+                    "{} и больше",
+                    morphology::count(value, Gender::Masculine, case)
+                );
+            }
+            TrailingKind::YearAbbreviation if is_year(value) => {
+                return format!(
+                    "{} года",
+                    morphology::ordinal(value, Gender::Masculine, Case::Genitive)
+                );
+            }
+            TrailingKind::YearRange if is_year(value) => {
+                return format!(
+                    "{} год",
+                    morphology::ordinal(value, Gender::Masculine, Case::Accusative)
+                );
+            }
+            TrailingKind::YearAbbreviation | TrailingKind::YearRange => {
+                return ratio_side(last, case);
+            }
+        }
+    }
+
+    let side = ratio_side(last, case);
+    match trailing.kind {
+        TrailingKind::Percent => {
+            format!("{} {}", side, noun_after_count(0, PERCENT, case))
+        }
+        TrailingKind::Unit(unit) if unit.forms.fixed => {
+            format!("{} {}", side, unit.forms.sg_nom)
+        }
+        TrailingKind::Unit(unit) => format!(
+            "{} {}",
+            side,
+            append_tail(
+                &noun_after_count(
+                    0,
+                    (unit.forms.sg_nom, unit.forms.sg_gen, unit.forms.pl_gen),
+                    case
+                ),
+                unit.forms.tail
+            )
+        ),
+        TrailingKind::Currency(currency) => {
+            let forms = currency.forms();
+            format!(
+                "{} {}",
+                side,
+                noun_after_count(0, (forms.0, forms.1, forms.2), case)
+            )
+        }
+        TrailingKind::Scale(scale) => {
+            let forms = scale.forms();
+            let noun = noun_after_count(0, (forms.0, forms.1, forms.2), case);
+            let suffix = match trailing.currency {
+                Some(currency) => format!("{noun} {}", currency.forms().2),
+                None => noun,
+            };
+            format!("{side} {suffix}")
+        }
+        TrailingKind::Plus => format!("{side} и больше"),
+        TrailingKind::YearAbbreviation | TrailingKind::YearRange => side,
     }
 }
 

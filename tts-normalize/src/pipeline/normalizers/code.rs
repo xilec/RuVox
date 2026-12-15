@@ -13,6 +13,29 @@ pub(crate) fn is_commit_hash(token: &str) -> bool {
             .any(|character| character.is_ascii_alphabetic())
 }
 
+/// Reading of a commit hash: digits as numerals, letters by their English names.
+///
+/// Callers resolve a whole-token user-dictionary entry first.
+pub(crate) fn commit_hash_reading(token: &str) -> Option<String> {
+    if !is_commit_hash(token) {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(token.len());
+    for character in token.chars() {
+        if character.is_ascii_digit() {
+            parts.push(number_to_russian(
+                character
+                    .to_digit(10)
+                    .expect("an ASCII digit has a numeric value")
+                    .into(),
+            ));
+        } else {
+            parts.push(crate::pipeline::normalizers::english::letter_name(character)?.to_string());
+        }
+    }
+    Some(parts.join(" "))
+}
+
 /// Number words for small integers used inside code identifiers.
 /// Larger numbers are spelled out using a general routine.
 fn number_to_russian(n: u64) -> String {
@@ -472,31 +495,6 @@ impl CodeIdentifierNormalizer {
         }
     }
 
-    /// Reading of a commit hash inside an inline-code or identifier token.
-    ///
-    /// Digits read as numeral names, letters by their English names, so the
-    /// token never splits its digit runs as numbers (see `Letter-digit tokens`
-    /// in the spec). The caller resolves a whole-token dictionary entry first.
-    fn read_commit_hash(&self, token: &str) -> Option<String> {
-        if !is_commit_hash(token) {
-            return None;
-        }
-        let mut parts = Vec::with_capacity(token.len());
-        for character in token.chars() {
-            if character.is_ascii_digit() {
-                parts.push(number_to_russian(
-                    character
-                        .to_digit(10)
-                        .expect("an ASCII digit has a numeric value")
-                        .into(),
-                ));
-            } else {
-                parts.push(Self::letter_name(character).to_string());
-            }
-        }
-        Some(parts.join(" "))
-    }
-
     /// Convert camelCase or PascalCase identifier to speakable Russian text.
     pub fn normalize_camel_case(
         &self,
@@ -513,7 +511,11 @@ impl CodeIdentifierNormalizer {
         if let Some(reading) = user_dict.resolve(&identifier.to_lowercase(), mark_stress) {
             return reading;
         }
-        if let Some(reading) = self.read_commit_hash(identifier) {
+        let core = identifier.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if let Some(reading) = user_dict.resolve(&core.to_lowercase(), mark_stress) {
+            return reading;
+        }
+        if let Some(reading) = commit_hash_reading(core) {
             return reading;
         }
         let parts = self.split_camel_case(identifier);
@@ -683,8 +685,13 @@ impl CodeIdentifierNormalizer {
             // (change `user-dictionary`).
             return translation;
         }
-        if let Some(reading) = self.read_commit_hash(part) {
-            return reading;
+        if is_commit_hash(core) {
+            if let Some(translation) = user_dict.resolve(&core.to_lowercase(), mark_stress) {
+                return translation;
+            }
+            if let Some(reading) = commit_hash_reading(core) {
+                return reading;
+            }
         }
         // A curated reading outranks the split: `mp3` is «эм пэ три» in the
         // built-in table, not «мп три».

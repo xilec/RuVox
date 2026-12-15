@@ -15,7 +15,9 @@ use regex::Regex;
 use crate::dictionary::{KeyScript, UserDictionary};
 use crate::pipeline::constants::{ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS};
 use crate::pipeline::normalizers::abbreviations::AbbreviationNormalizer;
-use crate::pipeline::normalizers::code::{CodeIdentifierNormalizer, is_commit_hash};
+use crate::pipeline::normalizers::code::{
+    CodeIdentifierNormalizer, commit_hash_reading, is_commit_hash,
+};
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
 use crate::pipeline::normalizers::compat;
 use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
@@ -1912,26 +1914,11 @@ impl TTSPipeline {
     /// hex-shaped token that is not a hash (`cafe01`) still reads per
     /// character: it is a code token, not a word, and spelling it out beats
     /// guessing a word reading.
-    /// matched token reads character by character: digits as numerals, letters
-    /// by name, joined with single spaces.
+    ///
+    /// Within that shape, a matched token reads character by character:
+    /// digits as numerals, letters by name, joined with single spaces.
     fn hex_hash_reading(&self, token: &str, expand_digits: bool) -> Option<String> {
-        if !is_commit_hash(token) || !expand_digits {
-            return None;
-        }
-        let mut parts = Vec::with_capacity(token.len());
-        for character in token.chars() {
-            if character.is_ascii_digit() {
-                parts.push(
-                    self.number_normalizer
-                        .normalize_number(&character.to_string()),
-                );
-            } else {
-                parts.push(
-                    crate::pipeline::normalizers::english::letter_name(character)?.to_string(),
-                );
-            }
-        }
-        Some(parts.join(" "))
+        expand_digits.then(|| commit_hash_reading(token)).flatten()
     }
 
     /// Reading of a token that mixes letters and digits.

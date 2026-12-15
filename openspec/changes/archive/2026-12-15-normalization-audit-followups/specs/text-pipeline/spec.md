@@ -70,12 +70,14 @@ code spans (`` `code` ``) SHALL be processed as code (snake_case, kebab-case,
 or camelCase normalization applied to the span content, with Greek letters
 and arrows pre-expanded), and an English word in inline code SHALL read
 exactly as the same word reads in prose — the span SHALL NOT use the
-per-letter transliteration table. Digits inside an identifier or a code span
-SHALL be read as numbers, and a dot between two digits SHALL read as «точка» —
-no engine alphabet carries a digit, so `` `v0.7.0` `` reads «в ноль точка семь
-точка ноль» and `` `f34168f` `` reads «ф три четыре один шесть восемь ф»; other
-punctuation inside such a token SHALL carry no sound, and a table reading SHALL
-outrank the split (`mp3` keeps «эм пэ три»). When the span content is a
+per-letter transliteration table. Digits inside an ordinary identifier or code
+span SHALL be read as numbers, and a dot between two digits SHALL read as
+«точка» — no engine alphabet carries a digit, so `` `v0.7.0` `` reads «в ноль
+точка семь точка ноль»; a commit-hash token SHALL instead read character by
+character by its digit and letter names, so `` `f34168f` `` reads «эф три
+четыре один шесть восемь эф». Other punctuation inside such a token SHALL carry
+no sound, and a table reading SHALL outrank the split (`mp3` keeps «эм пэ три»).
+When the span content is a
 filesystem path (starts with `/`, `~`, `./` or `../` and contains `/`), it SHALL
 instead be read by the path normalizer, the same one a path in prose goes
 through. ATX headings (`#` through `######`) SHALL be stripped while the
