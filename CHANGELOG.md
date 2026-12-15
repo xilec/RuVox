@@ -4,7 +4,7 @@ Notable changes in RuVox, in chronological order.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## [0.7.1] — 2026-12-15
+## [0.7.1] — 2026-12-15 — Normalization Polish
 
 ### Added
 - **Markdown images gain a narration mode.** A new «Озвучка картинок»
