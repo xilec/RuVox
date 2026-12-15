@@ -36,7 +36,7 @@ export function waitForService(label, url, { timeoutMs = 60_000, intervalMs = 20
     label,
     async () => {
       try {
-        return (await fetch(url, init)).ok;
+        return (await fetch(url, { ...init, signal: AbortSignal.timeout(5_000) })).ok;
       } catch {
         return false;
       }

@@ -42,23 +42,25 @@ tampered artifacts.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `E2E_RUN_LABEL` | short git commit | Label under `artifacts/e2e/` for `just e2e`. |
-| `E2E_ARTIFACTS` | `artifacts/e2e/<label>` | Explicit artifact root for one scenario or the whole run. |
+| `E2E_ARTIFACTS` | `artifacts/e2e/<label>` | Explicit artifact root for one scenario or the whole run; it must stay under `artifacts/e2e/` or `tmp/` and is cleared before a run. |
 | `E2E_SCENARIOS` | all | Comma-separated subset for `run-all.mjs`. |
 | `E2E_GROUPS` | all | Comma-separated `use-cases-*` group names. |
-| `E2E_GIGAEDGE_BUNDLE` | installed GigaEdge bundle under `~/.local/share/ruvox/voices/gigaedge` | Real bundle linked into the isolated data root for `use-cases-real-synthesis`. |
+| `E2E_GIGAEDGE_BUNDLE` | installed GigaEdge bundle under `~/.local/share/ruvox/voices/gigaedge` | Real bundle linked into the isolated data root for `use-cases-real-synthesis`; when set, no other bundle is tried. |
 | `E2E_APP_BIN` | built by the runner | Prebuilt binary with the `e2e-bridge` feature. |
 | `E2E_SKIP_BUILD=1` | unset | Refuse to build; require `target/debug/ruvox-tauri`. |
 | `E2E_CHROME` | `chromium` in PATH or Nix store | Chrome/Chromium binary. |
 | `E2E_XVFB=external` | built-in Xvfb | Use an existing `DISPLAY` instead of starting Xvfb. |
 | `E2E_*_PORT` | per scenario table | Override a service port. |
 | `E2E_DISPLAY` | per scenario | Override the Xvfb display. |
-| `E2E_DATA_DIR` | `tmp/e2e/<scenario>/data` | Isolated `RUVOX_DATA_DIR`. |
+| `E2E_DATA_DIR` | `tmp/e2e/<scenario>/data` | Isolated `RUVOX_DATA_DIR`; must stay under `tmp/`. |
 | `E2E_KEEP_DATA=1` | unset | Do not wipe the data dir before a scenario. |
 | `E2E_COMMIT` | current short commit | Commit label written to manifests. |
 
 There is no fallback to `1420`/`9222`/`17890` (development-server defaults).
-Each scenario owns task-specific ports and a dedicated X display; services are
-started by the scenario unless `E2E_*` overrides point at prepared ones.
+Each scenario owns task-specific ports and a dedicated X display and starts its
+own Vite/Chrome/app services. `E2E_XVFB=external` reuses an existing display;
+the URL variables are endpoint overrides for the harness, not a way to skip
+starting a service.
 
 ## Scenarios
 
@@ -103,8 +105,10 @@ that scroll dismiss it with the shared `dismissFirstRunPrompt` helper.
 The `use-cases-real-synthesis` group links a verified local GigaEdge bundle into
 the scratch data root (`E2E_GIGAEDGE_BUNDLE`, default
 `~/.local/share/ruvox/voices/gigaedge`) and fails with a clear message when no
-such bundle is installed. The other scenarios and use-case groups still run
-offline against the tiny fixture channel; the suite never downloads a model.
+such bundle is installed. The other scenarios and use-case groups run offline:
+the model-dependent ones use the tiny fixture channel, while `smoke`,
+`settings-engine` and `preview-scroll` point the startup channel probe at a
+closed loopback port; the suite never downloads a model.
 
 The Tauri process still shares the user's session D-Bus, audio/PipeWire and
 other desktop services. Screenshots are Chromium rendering the real frontend

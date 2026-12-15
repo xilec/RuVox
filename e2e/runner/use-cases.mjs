@@ -28,7 +28,7 @@ import {
   Services,
   startImportServer,
 } from './services.mjs';
-import { sleep, waitFor, waitUntil } from './wait.mjs';
+import { waitFor, waitUntil } from './wait.mjs';
 
 const GROUP_FILTER = env('E2E_GROUPS', '').split(',').filter(Boolean);
 const NAME = 'use-cases';
@@ -57,9 +57,10 @@ const needsRealSynthesis = GROUP_FILTER.length === 0 || GROUP_FILTER.includes(RE
 process.env.E2E_APP_URL ??= `http://127.0.0.1:${VITE_PORT}`;
 process.env.E2E_CDP_URL ??= `http://127.0.0.1:${CDP_PORT}`;
 process.env.E2E_BRIDGE_URL ??= BRIDGE_URL;
-process.env.E2E_ARTIFACTS ??= path.resolve(defaultArtifactsRoot());
+process.env.E2E_ARTIFACTS = env('E2E_ARTIFACTS', path.resolve(defaultArtifactsRoot()));
 
 const services = new Services({ name: NAME, scratch: SCRATCH });
+services.installSignalCleanup();
 const results = [];
 let gigaEdgeBundlePath;
 let gigaEdgeManifest;
@@ -836,7 +837,6 @@ async function settingsGroup(state) {
           && config.reading_width === flow.changed.readingWidth
           && config.reading_scale === flow.changed.readingScale ? config : null;
       });
-      await sleep(300);
       const entriesBefore = (await invoke('get_entries')).length;
       await cdp.evaluate(`window.__E2E_CLIPBOARD_TEXT__ = ${JSON.stringify(GATE_TEXT)}`);
       await clickByText(cdp, 'Добавить');
@@ -924,7 +924,6 @@ async function realSynthesisGroup(state) {
           ? current
           : null;
       });
-      await sleep(300);
       await cdp.send('Page.reload', { ignoreCache: true });
       await cdp.waitForReady();
       await waitFor(
@@ -1127,10 +1126,10 @@ async function realSynthesisGroup(state) {
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 function gigaEdgeBundleCandidates() {
+  const explicit = env('E2E_GIGAEDGE_BUNDLE', '') || env('GIGAEDGE_BUNDLE', '');
+  if (explicit) return [explicit];
   const dataHome = process.env.XDG_DATA_HOME || path.join(homedir(), '.local', 'share');
   return [
-    env('E2E_GIGAEDGE_BUNDLE', ''),
-    process.env.GIGAEDGE_BUNDLE ?? '',
     path.join(dataHome, 'ruvox', 'voices', 'gigaedge'),
     path.join(homedir(), '.local', 'share', 'ruvox', 'voices', 'gigaedge'),
   ].filter((candidate, index, all) => candidate && all.indexOf(candidate) === index);

@@ -394,6 +394,7 @@ export function SettingsModal({
   }, [opened, dictionaryRevision]);
 
   useEffect(() => {
+    let cancelled = false;
     if (!opened) {
       setSettingsLoaded(false);
       return;
@@ -403,6 +404,7 @@ export function SettingsModal({
     probeAccent();
     Promise.all([commands.getConfig(), commands.getAvailableEngines()])
       .then(([config, probed]) => {
+        if (cancelled) return;
         setAvailability(probed);
         setAvailabilityProbed(true);
         const initial = computeEngineFormState(config, probed);
@@ -432,15 +434,16 @@ export function SettingsModal({
         // never picked is not reported as a change).
         setBaseline(loaded);
         setCoercedAlert(initial.coercedAwayFromUnavailable);
+        setSettingsLoaded(true);
       })
       .catch((err) => {
+        if (cancelled) return;
         notifications.show({
           title: tt('settings.load_failed.title'),
           message: formatError(err),
           color: 'red',
         });
-      })
-      .finally(() => setSettingsLoaded(true));
+      });
     commands.getCacheDir().then(setCacheDir).catch(() => setCacheDir(''));
     // A catalogue failure must not fail the dialog: the selector falls back
     // to the saved id and the availability reason explains the engine state.
@@ -454,6 +457,9 @@ export function SettingsModal({
     // and Linux AppImage; a failed probe hides it like .deb/nix do.
     updaterSupported().then(setUpdaterEnabled).catch(() => setUpdaterEnabled(false));
     // form is excluded intentionally: setValues is stable, re-running on form change would loop
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 

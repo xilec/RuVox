@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import path from 'node:path';
 
-import { env, ROOT } from './config.mjs';
+import { assertDataDir, env, ROOT } from './config.mjs';
 import { sleep, waitForService, waitUntil } from './wait.mjs';
 
 const CHROME_NAMES = ['chromium', 'google-chrome', 'chromium-browser'];
@@ -108,26 +108,13 @@ export async function ensureAppBinary({ logDir = path.join(ROOT, 'tmp', 'e2e', '
   return binary;
 }
 
-export async function waitForBridge(bridgeUrl, { timeoutMs = 180_000 } = {}) {
-  await waitUntil(
-    'E2E bridge',
-    async () => {
-      try {
-        const response = await fetch(`${bridgeUrl}/invoke`, { method: 'OPTIONS' });
-        return response.ok;
-      } catch {
-        return false;
-      }
-    },
-    { timeoutMs, intervalMs: 200 },
-  );
-}
 
-export async function bridgeInvoke(bridgeUrl, cmd, args = {}) {
+export async function bridgeInvoke(bridgeUrl, cmd, args = {}, { timeoutMs = 30_000 } = {}) {
   const response = await fetch(`${bridgeUrl}/invoke`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ cmd, args }),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const value = await response.json();
   if (!response.ok) throw new Error(`${cmd}: ${JSON.stringify(value)}`);
@@ -135,10 +122,12 @@ export async function bridgeInvoke(bridgeUrl, cmd, args = {}) {
 }
 
 export async function resetDataDir(dataDir) {
+  const target = assertDataDir(dataDir);
   if (env('E2E_KEEP_DATA', '0') !== '1') {
-    await rm(dataDir, { recursive: true, force: true });
+    await rm(target, { recursive: true, force: true });
   }
-  await mkdir(dataDir, { recursive: true });
+  await mkdir(target, { recursive: true });
+  return target;
 }
 
 export async function startImportServer(portNumber) {
@@ -157,7 +146,7 @@ export async function startImportServer(portNumber) {
 }
 
 function onceExit(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
   return new Promise((resolve) => {
     child.once('exit', () => resolve(true));
   });
@@ -351,7 +340,7 @@ export class Services {
         );
       }
       try {
-        const config = await bridgeInvoke(bridgeUrl, 'get_config');
+        const config = await bridgeInvoke(bridgeUrl, 'get_config', {}, { timeoutMs: 10_000 });
         if (typeof config.engine === 'string') return config;
       } catch {
         // Not listening yet.
@@ -363,6 +352,21 @@ export class Services {
       }
       await sleep(250);
     }
+  }
+
+  /** Stop owned services when the scenario process is interrupted. */
+  installSignalCleanup() {
+    if (this.signalHandlers) return;
+    let stopping = false;
+    const handle = (signal) => {
+      if (stopping) return;
+      stopping = true;
+      process.stderr.write(`${this.name}: ${signal}, stopping services\n`);
+      this.stop().catch(() => {}).finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+    };
+    this.signalHandlers = handle;
+    process.once('SIGINT', handle);
+    process.once('SIGTERM', handle);
   }
 
   async stop() {

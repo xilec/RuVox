@@ -755,6 +755,63 @@ describe('SettingsModal code block narration', () => {
     expect(updateConfig).toHaveBeenCalledTimes(2);
     expect(updateConfig.mock.calls[1][0]).not.toHaveProperty('engine');
   });
+  it('stays unloaded when the config load fails', async () => {
+    getConfig.mockRejectedValueOnce(new Error('ipc failed'));
+
+    await renderDialog();
+    await vi.waitFor(() => expect(showNotification).toHaveBeenCalled());
+
+    expect(
+      document.querySelector('[data-settings-loaded]')?.getAttribute('data-settings-loaded'),
+    ).toBe('false');
+  });
+
+  it('ignores a stale load after the dialog is reopened', async () => {
+    let resolveStale: (value: UIConfig) => void = () => {};
+    let resolveFresh: (value: UIConfig) => void = () => {};
+    const stale = new Promise<UIConfig>((resolve) => {
+      resolveStale = resolve;
+    });
+    const fresh = new Promise<UIConfig>((resolve) => {
+      resolveFresh = resolve;
+    });
+    getConfig.mockReturnValueOnce(stale).mockReturnValueOnce(fresh);
+
+    await renderDialog();
+    const loaded = () =>
+      document.querySelector('[data-settings-loaded]')?.getAttribute('data-settings-loaded');
+    expect(loaded()).toBe('false');
+
+    await act(async () => {
+      root!.render(
+        <MantineProvider>
+          <SettingsModal opened={false} onClose={() => {}} />
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+    });
+    await act(async () => {
+      root!.render(
+        <MantineProvider>
+          <SettingsModal opened onClose={() => {}} />
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+    });
+    expect(loaded()).toBe('false');
+
+    await act(async () => {
+      resolveStale(makeConfig());
+      await Promise.resolve();
+    });
+    expect(loaded()).toBe('false');
+
+    await act(async () => {
+      resolveFresh(makeConfig());
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(loaded()).toBe('true'));
+  });
 });
 
 describe('SettingsModal accentuation row', () => {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { defaultArtifactsRoot, env, port, ROOT } from './config.mjs';
+import { defaultArtifactsRoot, env, OFFLINE_CHANNEL_BASE, port, ROOT } from './config.mjs';
 import { dismissFirstRunPrompt, finishScenario, openScenario, step } from './harness.mjs';
 import { ensureAppBinary, resetDataDir, Services } from './services.mjs';
 
@@ -120,9 +120,10 @@ async function runScenario() {
   process.env.E2E_APP_URL ??= `http://127.0.0.1:${VITE_PORT}`;
   process.env.E2E_CDP_URL ??= `http://127.0.0.1:${CDP_PORT}`;
   process.env.E2E_BRIDGE_URL ??= `http://127.0.0.1:${BRIDGE_PORT}`;
-  process.env.E2E_ARTIFACTS ??= path.resolve(defaultArtifactsRoot());
+  process.env.E2E_ARTIFACTS = env('E2E_ARTIFACTS', path.resolve(defaultArtifactsRoot()));
 
   const services = new Services({ name: NAME, scratch: SCRATCH });
+  services.installSignalCleanup();
   let state;
   try {
     await resetDataDir(DATA_DIR);
@@ -138,6 +139,7 @@ async function runScenario() {
       bridgePort: BRIDGE_PORT,
       dataDir: DATA_DIR,
       display: DISPLAY,
+      channelBase: OFFLINE_CHANNEL_BASE,
     });
     state = await openScenario('preview-scroll', {
       title: 'Предпросмотр: синхронная прокрутка',
@@ -328,7 +330,7 @@ async function runScenario() {
     }));
     if (manifest.result !== 'pass') process.exitCode = 1;
   } catch (error) {
-    if (state) await finishScenario(state);
+    if (state) await finishScenario(state, error);
     throw error;
   } finally {
     await services.stop();

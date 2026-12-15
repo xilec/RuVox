@@ -39,7 +39,7 @@ const BRIDGE_URL = `http://127.0.0.1:${BRIDGE_PORT}`;
 process.env.E2E_APP_URL ??= `http://127.0.0.1:${VITE_PORT}`;
 process.env.E2E_CDP_URL ??= `http://127.0.0.1:${CDP_PORT}`;
 process.env.E2E_BRIDGE_URL ??= BRIDGE_URL;
-process.env.E2E_ARTIFACTS ??= path.resolve(defaultArtifactsRoot());
+process.env.E2E_ARTIFACTS = env('E2E_ARTIFACTS', path.resolve(defaultArtifactsRoot()));
 
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
@@ -101,6 +101,7 @@ async function clickButton(cdp, label) {
 }
 
 const services = new Services({ name: NAME, scratch: SCRATCH });
+services.installSignalCleanup();
 let fixture = null;
 let state = null;
 

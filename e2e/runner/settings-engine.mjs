@@ -2,7 +2,7 @@
 // The real backend answers through the test bridge; no bundle is downloaded.
 import path from 'node:path';
 
-import { defaultArtifactsRoot, env, port, ROOT } from './config.mjs';
+import { defaultArtifactsRoot, env, OFFLINE_CHANNEL_BASE, port, ROOT } from './config.mjs';
 import { dismissFirstRunPrompt, finishScenario, openScenario, step } from './harness.mjs';
 import { ensureAppBinary, resetDataDir, Services } from './services.mjs';
 import { waitFor } from './wait.mjs';
@@ -27,7 +27,7 @@ const DATA_DIR = path.resolve(env('E2E_DATA_DIR', path.join(SCRATCH, 'data')));
 process.env.E2E_APP_URL ??= `http://127.0.0.1:${VITE_PORT}`;
 process.env.E2E_CDP_URL ??= `http://127.0.0.1:${CDP_PORT}`;
 process.env.E2E_BRIDGE_URL ??= `http://127.0.0.1:${BRIDGE_PORT}`;
-process.env.E2E_ARTIFACTS ??= path.resolve(defaultArtifactsRoot());
+process.env.E2E_ARTIFACTS = env('E2E_ARTIFACTS', path.resolve(defaultArtifactsRoot()));
 
 async function closeEngineDropdown(cdp) {
   await cdp.evaluate(`(() => {
@@ -48,6 +48,7 @@ async function closeEngineDropdown(cdp) {
 }
 
 const services = new Services({ name: NAME, scratch: SCRATCH });
+services.installSignalCleanup();
 let state;
 try {
   await resetDataDir(DATA_DIR);
@@ -63,6 +64,7 @@ try {
     bridgePort: BRIDGE_PORT,
     dataDir: DATA_DIR,
     display: DISPLAY,
+    channelBase: OFFLINE_CHANNEL_BASE,
   });
   state = await openScenario('settings-engine', {
     title: 'Настройки: движок и голос без скачанных бандлов',
@@ -255,7 +257,7 @@ try {
   console.log(JSON.stringify({ result: manifest.result, steps: manifest.steps.length }));
   if (manifest.result !== 'pass') process.exitCode = 1;
 } catch (error) {
-  if (state) await finishScenario(state);
+  if (state) await finishScenario(state, error);
   console.error(error);
   process.exitCode = 1;
 } finally {
