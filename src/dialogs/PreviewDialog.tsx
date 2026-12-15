@@ -662,7 +662,6 @@ export function PreviewDialog({
 
             <Group
               className={classes.footer}
-              justify="space-between"
               gap="sm"
               wrap="wrap"
             >
@@ -727,7 +726,7 @@ export function PreviewDialog({
                 />
               </Group>
 
-              <Group gap="sm" align="center">
+              <Group className={classes.footerActions} gap="sm" align="center">
                 <Switch
                   label={tt('preview.read_now')}
                   checked={playWhenReady}
