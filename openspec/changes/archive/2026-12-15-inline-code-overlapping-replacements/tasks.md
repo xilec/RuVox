@@ -11,7 +11,7 @@
 
 ## 3. Verification
 
-- [x] 3.1 `cargo test --manifest-path tts-normalize/Cargo.toml` green (1208 unit tests, corpus included).
+- [x] 3.1 `cargo test --manifest-path tts-normalize/Cargo.toml` green (1212 unit tests, corpus included).
 - [x] 3.2 `cargo fmt --check` and `cargo clippy --manifest-path tts-normalize/Cargo.toml --all-targets --no-deps -- -D warnings` clean.
 - [x] 3.3 Confirm the reported source line normalizes without backticks on GigaEdge.
 - [x] 3.4 `src-tauri` golden fixtures: register the GigaEdge profile in the golden harness and add `gigaedge/inline_code_folded_apostrophe`; the app crate cannot be built in the sandbox (missing pkg-config Wayland), CI runs the suite.

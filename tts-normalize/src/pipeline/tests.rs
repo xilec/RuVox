@@ -2659,6 +2659,8 @@ fn inline_code_with_a_folded_apostrophe_is_still_read_as_code() {
     );
     assert_eq!(out.text, "статик и импл инто элемент статик");
     assert_only_engine_alphabet(&out.text, "inline-code-apostrophe");
+    let mixed = pipeline.process_for_engine("'цитата' и `'static`", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(mixed.text, "\"цитата\" и статик");
 }
 
 #[test]
