@@ -190,7 +190,7 @@ In the Add/import mode the dialog footer SHALL contain:
 | Control | Behavior |
 |---------|----------|
 | "Больше не показывать этот диалог" (Checkbox) | On synthesis, persists `preview_dialog_enabled: false` via `commands.updateConfig` (no threshold; disables the dialog globally) |
-| "Синхронный скроллинг" (Checkbox) | Mirrors scrolling between the two panes by relative position, with ping-pong protection via `syncingRef` |
+| "Синхронный скроллинг" (Checkbox) | Mirrors scrolling between the two panes by relative position, with ping-pong protection via `syncedTopRef`; checking it immediately aligns the right pane to the left pane's relative position |
 | "Read Now" (Switch, default ON) | Passed as `playWhenReady` to `addTextEntry`; ON plays after `ready`, OFF only enqueues |
 | "Отмена" (Button) | Closes the dialog without adding anything |
 | "Редактировать" (Button) | Switches the left pane to edit mode; hidden while editing |
@@ -209,6 +209,12 @@ disabling the only action would leave the entry unregenerable.
 - GIVEN "Синхронный скроллинг" is checked and both panes overflow
 - WHEN the user scrolls the left pane to 50% of its range
 - THEN the right pane scrolls to 50% of its own range, without echoing a scroll event back
+
+#### Scenario: Enabling synchronized scrolling aligns the panes immediately
+
+- GIVEN both panes overflow, synchronization is off, and the left pane is scrolled to 50% of its range
+- WHEN the user checks "Синхронный скроллинг"
+- THEN the right pane moves to 50% of its own range at once, without moving the left pane
 
 #### Scenario: Unreadable text blocks synthesis
 

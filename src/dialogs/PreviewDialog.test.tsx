@@ -742,7 +742,7 @@ describe('PreviewDialog synchronized scrolling', () => {
     host.remove();
   });
 
-  async function panesWithSync(): Promise<readonly [HTMLPreElement, HTMLPreElement]> {
+  async function panes(): Promise<readonly [HTMLPreElement, HTMLPreElement]> {
     act(() => {
       root.render(
         <MantineProvider>
@@ -763,13 +763,41 @@ describe('PreviewDialog synchronized scrolling', () => {
     Object.defineProperty(left, 'clientHeight', { configurable: true, value: 1000 });
     Object.defineProperty(right, 'scrollHeight', { configurable: true, value: 1600 });
     Object.defineProperty(right, 'clientHeight', { configurable: true, value: 1000 });
+    return [left, right];
+  }
+
+  function enableSync(): void {
     const checkboxLabel = Array.from(document.querySelectorAll('label')).find((l) =>
       l.textContent?.includes('Синхронный скроллинг'),
     );
     expect(checkboxLabel, 'sync checkbox rendered').toBeTruthy();
     act(() => checkboxLabel!.click());
-    return [left, right];
   }
+
+  async function panesWithSync(): Promise<readonly [HTMLPreElement, HTMLPreElement]> {
+    const rendered = await panes();
+    enableSync();
+    return rendered;
+  }
+
+  it('aligns the right pane to the left position as soon as sync is enabled', async () => {
+    const [left, right] = await panes();
+    act(() => {
+      left.scrollTop = 500;
+      left.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBe(500);
+    expect(right.scrollTop).toBe(0);
+
+    enableSync();
+
+    expect(right.scrollTop).toBeCloseTo(300, 0);
+    // The programmatic write must not echo back and move the left pane.
+    act(() => {
+      right.dispatchEvent(new Event('scroll'));
+    });
+    expect(left.scrollTop).toBe(500);
+  });
 
   it('mirrors consecutive scrolls in one frame and ignores the echo', async () => {
     const [left, right] = await panesWithSync();

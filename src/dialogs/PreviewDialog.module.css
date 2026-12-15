@@ -177,3 +177,9 @@
   flex: 0 0 auto;
   padding-top: var(--mantine-spacing-md);
 }
+
+/* When the action group wraps onto its own line on a narrow dialog, the auto
+ * margin keeps it pinned to the right instead of snapping back to the left. */
+.footerActions {
+  margin-left: auto;
+}

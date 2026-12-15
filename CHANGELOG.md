@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 
 ### Fixed
+- **Synchronized scrolling in the preview dialog aligns the panes as soon as it
+  is enabled.** The normalized pane jumps to the left pane's relative scroll
+  position instead of waiting for the next scroll event.
 - **Inline code with a folded apostrophe no longer leaks backticks on GigaEdge.**
   A `'` inside a code span (`'static`, `impl IntoElement + 'static`) still
   gets its span read as code even though the quote phase folded the character
