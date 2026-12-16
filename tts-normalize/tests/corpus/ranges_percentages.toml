@@ -369,6 +369,30 @@ expected = "сорок шесть тысяч"
 note = "the thousand scale is claimed without a prefix too; the abbreviation layer keeps other letter runs"
 
 [[case]]
+id = "ranges_percentages/decimal-letter-run-dot"
+subcategory = "decimal-letter"
+status = "locked"
+input = "4.5M токенов"
+expected = "четыре точка пять эм токенов"
+note = "a decimal keeps its reading and the glued Latin letter run is named, matching «4.5 M»"
+
+[[case]]
+id = "ranges_percentages/decimal-letter-run-comma"
+subcategory = "decimal-letter"
+status = "locked"
+input = "1,5M токенов"
+expected = "полтора эм токенов"
+note = "a comma decimal with a glued letter run uses the fractional reading and names the letters"
+
+[[case]]
+id = "ranges_percentages/decimal-letter-run-leading-dot"
+subcategory = "decimal-letter"
+status = "locked"
+input = ".5M"
+expected = "ноль точка пять эм"
+note = "a leading-dot decimal claims its glued letter run instead of leaving the letter glued to the word"
+
+[[case]]
 id = "ranges_percentages/model-name-range-shape"
 subcategory = "approx"
 status = "locked"

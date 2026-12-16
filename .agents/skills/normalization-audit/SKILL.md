@@ -6,10 +6,10 @@ description: >-
   variants, see what the engine actually receives, and report every misreading
   as a numbered table (inline for ≤3 rows, as an .xlsx file otherwise) — current
   reading, correct reading, suspected cause, fix or the reason not to fix, and a
-  10-point confidence. Use when asked to check
-  or re-check normalization, explain why a phrase sounds wrong, or verify a TTS
-  reading.
-whenToUse: Use when asked to check or re-check how normalization reads a text, how a fragment will sound, or why a phrase is pronounced wrong.
+  10-point confidence. Use when asked to check or re-check normalization,
+  explain why a phrase sounds wrong, verify a TTS reading, or after a
+  text-normalization fix to validate the full source text.
+whenToUse: Use when asked to check or re-check how normalization reads a text, how a fragment will sound, why a phrase is pronounced wrong, or after a text-normalization fix to validate the full source text.
 ---
 
 # Normalization audit
@@ -29,6 +29,38 @@ This skill is **read-only diagnostics**. Do not edit the pipeline while
 auditing: proposals go into the report, implementation goes through OpenSpec
 afterwards.
 
+## After a normalization fix — mandatory validation
+
+The audit itself is read-only; the fix lives in its own step. That step still
+owns this pass: **a text-normalization change is not done when its tests pass.
+Validate it on the full original source text before reporting it as done.**
+
+The preview's unreadable-character gate reports only the **first** character
+the engine cannot read. Fixing it exposes the next one: after the `~$5` fix the
+same source still reached GigaEdge as `4.пять эм` for `4.5M`. Checking only the
+reported row cannot see that.
+
+1. Take the full source text from the report (`bug-reports/*.txt`) and run
+   `norm-audit.sh` on it into a fresh `--out`, with at least the engine from the
+   report (all profiles by default). If the probe cannot build in your
+   environment, run an equivalent probe against the same profiles and source
+   and say in the report that the prepared script was replaced — never skip the
+   full-text pass.
+2. Read the whole normalized text and `candidates.md` for that engine: the
+   reported reading is fixed and **no digit, Latin letter or out-of-alphabet
+   character remains**. For an engine other than Silero, `model-input.txt` is
+   only a hint; check the engine's own alphabet (GigaEdge: the voice's
+   `supported_characters` after the engine's formatting).
+3. If anything remains, it is another bug in the same task: fix it and repeat
+   from step 1. Do not report the fix as done while an unexplained
+   digit/Latin/out-of-alphabet candidate remains.
+4. Record the source file, engine(s), command and clean result in the report or
+   PR. Passing tests, corpus cases and golden fixtures do not replace this
+   pass.
+
+The pass is required even when the fix was not requested through an audit and
+even when the reported character is the only one mentioned in the issue.
+
 ## Scripts — use them, never retype them
 
 All mechanics live next to this file:
@@ -36,7 +68,7 @@ All mechanics live next to this file:
 | File | Role |
 |---|---|
 | `scripts/norm-audit.sh` | orchestrator: normalizes the text for the whole profile matrix, extracts the model input, scans for suspicious fragments, removes the probe |
-| `scripts/normdump.rs` | the probe itself — a temporary `tts-normalize/src/bin/normdump.rs` target, copied in and removed by the orchestrator |
+| `scripts/normdump.rs` | the probe itself — a temporary `src-tauri/src/bin/normdump.rs` target, copied in and removed by the orchestrator |
 | `scripts/norm-scan.mjs` | Silero model-input filter (`model-input`) and the candidate scanner (`candidates`) |
 | `scripts/norm-table.mjs` | converts the markdown table into an `.xlsx` workbook (via LibreOffice) for long reports |
 
@@ -240,8 +272,5 @@ fall through to the English phase, which leaves the `/`.
 - A fix is not done until the phrase is in the corpus: `src-tauri/tests/fixtures/`
   for pipeline and dictionary readings, `tts-normalize/tests/corpus/` for numbers,
   ordinals and dates. Write the case first, then the code.
-- After the fix, re-run the audit on the same source text into a fresh `--out`
-  directory and read the fixed normalized text: every accepted row must now
-  read as expected, and no new candidate, gluing or leftover symbol may appear.
-  Passing tests and corpus cases do not replace this pass; report its result
-  with the fix.
+- After a fix, run the mandatory validation above. It is part of the fix, and
+  passing tests and corpus cases do not replace it.

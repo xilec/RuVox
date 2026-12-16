@@ -152,10 +152,15 @@ duplicate them. A new crate is not finished until its README exists.
 - `cargo test --manifest-path src-tauri/Cargo.toml` (incl. pipeline golden
   fixtures — a pipeline bug fix adds a fixture reproducing it).
 - A text-normalization fix is not done when the tests pass: re-run
-  `.agents/skills/normalization-audit/scripts/norm-audit.sh` on the original
-  source text, compare the fixed normalized output with the bug report, and
-  confirm every accepted reading is fixed and no new misreading or leftover
-  symbol appeared. Record that re-check in the report.
+- A text-normalization fix is not done when the tests pass: run
+  `.agents/skills/normalization-audit/scripts/norm-audit.sh` on the full
+  original source text from the report (at least the reported engine), read the
+  whole normalized output and `candidates.md`, and fix until no digit, Latin
+  letter, out-of-alphabet character or unexplained candidate remains. The
+  preview reports only the first unreadable character, so fixing it can expose
+  the next; repeat the pass on a fresh `--out` after every follow-up fix. Record
+  the source, engine(s), command and clean result in the report or PR. Passing
+  tests and corpus cases do not replace this pass.
 - `pnpm typecheck` and `pnpm test:unit`.
 - `cd ttsd && uv run ruff check && uv run python -m pytest`.
 - `pnpm dlx @fission-ai/openspec@1.6.0 validate --specs --strict` when specs change.

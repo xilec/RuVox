@@ -1230,6 +1230,29 @@ fn mixed_case_letter_digit_tokens_are_narrated_as_identifiers() {
 }
 
 #[test]
+fn decimal_letter_runs_are_narrated_as_one_span() {
+    // A decimal followed by a glued Latin letter run used to fall between the
+    // numeric and alphanumeric phases: `4.5M` left `4.` in the text and `.5M`
+    // left the `M` glued to the word. Both must read like the spaced form.
+    let mut p = TTSPipeline::new();
+    let cases = [
+        ("4.5M", "четыре точка пять эм"),
+        ("1,5M", "полтора эм"),
+        (".5M", "ноль точка пять эм"),
+        ("10.5k", "десять точка пять кей"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_alphanumeric()),
+            "Latin or digits left for a narrating profile: {input:?} -> {:?}",
+            out.text
+        );
+    }
+}
+
+#[test]
 fn a_whole_token_dictionary_entry_still_owns_a_mixed_case_letter_digit_token() {
     // A user who hit #450 could add the exact token to the dictionary; the
     // identifier phase claims it now, so the whole-token entry must outrank the
