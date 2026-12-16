@@ -376,6 +376,11 @@ impl Number {
             && self.half.is_none()
             && (self.comma_frac.is_some() || self.dot_groups.len() == 1)
     }
+
+    /// Whether the number is a plain integer or a decimal fraction.
+    fn is_plain_or_decimal(&self) -> bool {
+        self.is_plain_integer() || self.is_decimal()
+    }
 }
 
 /// A date whose day and month are known.
@@ -983,11 +988,12 @@ fn parse_plain(
                 end += 1;
             }
         }
-        // A range shares its letter run ("30–35B", "~30–35B"): without a
-        // prefix only plain bounds claim one, so the left bound is read too.
-        // A compound token ("4-35B-A3B") keeps the abbreviation layer.
-        let plain_pair = number.is_plain_integer() && right.is_plain_integer();
-        if trailing.is_none() && (letters == Letters::Allowed || plain_pair) {
+        // A range shares its letter run ("30–35B", "1.5–2.5M", "~30–35B"):
+        // without a prefix only bounds that can take a run (plain integers or
+        // decimals) claim one, so the left bound is read too. A compound token
+        // ("4-35B-A3B") keeps the abbreviation layer.
+        let numeric_pair = number.is_plain_or_decimal() && right.is_plain_or_decimal();
+        if trailing.is_none() && (letters == Letters::Allowed || numeric_pair) {
             if let Some((run, run_end)) = letter_run(text, end) {
                 // Only the prefix case may take a run that a dash continues:
                 // the token is a compound name, not a range with a suffix.

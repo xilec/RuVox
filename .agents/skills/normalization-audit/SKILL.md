@@ -48,9 +48,11 @@ reported row cannot see that.
    full-text pass.
 2. Read the whole normalized text and `candidates.md` for that engine: the
    reported reading is fixed and **no digit, Latin letter or out-of-alphabet
-   character remains**. For an engine other than Silero, `model-input.txt` is
-   only a hint; check the engine's own alphabet (GigaEdge: the voice's
-   `supported_characters` after the engine's formatting).
+   character remains in the narrated text**. Native code/identifier spans that
+   a Latin-reading engine (TeraTTS) reads itself are the only exception. The
+   Silero-filtered `model-input.txt` is only a hint for other engines: check
+   the engine's own alphabet (GigaEdge: the voice's `supported_characters`
+   after the engine's formatting).
 3. If anything remains, it is another bug in the same task: fix it and repeat
    from step 1. Do not report the fix as done while an unexplained
    digit/Latin/out-of-alphabet candidate remains.

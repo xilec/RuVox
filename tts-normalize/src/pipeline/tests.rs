@@ -1233,13 +1233,17 @@ fn mixed_case_letter_digit_tokens_are_narrated_as_identifiers() {
 fn decimal_letter_runs_are_narrated_as_one_span() {
     // A decimal followed by a glued Latin letter run used to fall between the
     // numeric and alphanumeric phases: `4.5M` left `4.` in the text and `.5M`
-    // left the `M` glued to the word. Both must read like the spaced form.
+    // left the `M` glued to the word. A decimal range sharing one run has the
+    // same gap. They must all read like the spaced forms.
     let mut p = TTSPipeline::new();
     let cases = [
         ("4.5M", "четыре точка пять эм"),
         ("1,5M", "полтора эм"),
         (".5M", "ноль точка пять эм"),
         ("10.5k", "десять точка пять кей"),
+        ("1.5–2.5M", "от полутора до двух с половиной эм"),
+        ("1,5–2,5M", "от полутора до двух с половиной эм"),
+        ("30–35.5M", "от тридцати до тридцати пяти с половиной эм"),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);

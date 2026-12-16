@@ -9,7 +9,10 @@ is claimed while its `M` remains glued to the replacement word.
 
 The spaced forms already read correctly: `4.5 M` → «четыре точка пять эм»,
 `1,5 M` → «полтора эм», `.5 M` → «ноль точка пять эм». The glued forms should
-produce the same output.
+produce the same output. A range whose bounds are decimals fails in the same
+way: `1.5–2.5M` leaves the left bound as raw digits because the range branch
+shares a run only between plain integers. Its spaced form, `1.5–2.5 M`, reads
+«от полутора до двух с половиной эм».
 
 ## Goals / Non-Goals
 
@@ -17,6 +20,8 @@ produce the same output.
 
 - A decimal (dot, comma or leading-dot) with a glued Latin letter run reads as
   one span, identical to the spaced form.
+- A decimal-bound range shares one glued run and reads both bounds plus the
+  letters' names once (`1.5–2.5M токенов`).
 - The exact reported text (`4.5M токенов`) no longer leaves a digit for
   GigaEdge.
 
@@ -44,7 +49,9 @@ dot group or a leading-dot decimal, and false for a plain integer, a dotted
 version, a time, a slash, an ordinal or a half. `parse_plain` and
 `parse_leading_dot` claim a letter run only when `trailing` is empty and the
 number is decimal, so plain integers (`3B`, `30k`) stay with the abbreviation
-layer and the existing range rules are untouched.
+layer. The range branch of `parse_plain` shares one run when both bounds are
+plain integers or decimals (`is_plain_or_decimal`): `30–35B` keeps working and
+`1.5–2.5M` matches `1.5–2.5 M`.
 
 ### D3. The existing letter-run guard stays
 
@@ -58,4 +65,6 @@ The preview reports only the first unreadable character. The post-fix rule
 therefore requires the whole original source text to be audited after the
 fix, and repeated until no unreadable character remains for the engine in the
 report. The wording moves out of the skill's buried Rules tail into a named
-mandatory section, and the conventions and PR template point at it.
+mandatory section, and the conventions and PR template point at it. The rule
+exempts native code/identifier spans that a Latin-reading engine (TeraTTS)
+reads itself.

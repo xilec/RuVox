@@ -45,9 +45,11 @@ instead of a letter name: the count takes the correctly declined
 approximation prefix and for a range whose right bound carries it ("~30k" →
 "около тридцати тысяч", "30–35k токенов" → "от тридцати до тридцати пяти
 тысяч токенов"). An upper-case "K" keeps the letter name, because it names a
-resolution standard ("4K" → "четыре кей"). A range of plain integer bounds
-SHALL share one Latin letter run and read both bounds plus the letters' names
-once ("30–35B токенов" → "от тридцати до тридцати пяти би токенов"), and
+resolution standard ("4K" → "четыре кей"). A range whose bounds are plain
+integers or decimal numbers SHALL share one Latin letter run and read both
+bounds plus the letters' names once ("30–35B токенов" → "от тридцати до
+тридцати пяти би токенов", "1.5–2.5M токенов" → "от полутора до двух с
+половиной эм токенов"), and
 any other Latin letter run glued to a plain integer without an approximation
 prefix SHALL stay with the abbreviation layer ("Qwen4-35B-A3B" → "квен
 четыре-тридцать пять би-эй три би"). A Latin letter run glued to a decimal
@@ -178,6 +180,14 @@ covered by one prose-Latin span.
 - WHEN the pipeline processes them with the reference profile
 - THEN they read as "четыре точка пять эм токенов", "полтора эм токенов" and
   "ноль точка пять эм", with no raw digit or Latin letter left in the output
+
+#### Scenario: Decimal range bounds share a glued letter run
+
+- GIVEN the inputs "1.5–2.5M токенов" and "30–35.5M токенов"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "от полутора до двух с половиной эм токенов" and "от
+  тридцати до тридцати пяти с половиной эм токенов", with no raw digit or
+  Latin letter left in the output
 
 #### Scenario: An approximated date reads before its nominative
 
