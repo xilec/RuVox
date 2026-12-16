@@ -63,6 +63,7 @@ nix develop -c pnpm tauri dev
 ├── tts-contract/           # Shared text contract: profile types + chunker (data only)
 ├── tts-engine/             # Shared engine contract: StreamingEngine trait, runtime types, conformance
 ├── tts-normalize/          # Normalization pipeline, user dictionary, reference profile
+├── tts-audit/              # Normalization-audit probe (engine profiles, no Tauri app)
 ├── Cargo.toml              # Cargo workspace root: app + engine/text crates, one lockfile
 ├── docs/                   # Documentation (this directory)
 ├── scripts/                # Utilities (launch-prod, rebuild_prod)
@@ -87,6 +88,7 @@ nix develop -c cargo test --manifest-path src-tauri/Cargo.toml                  
 nix develop -c cargo test --manifest-path tts-contract/Cargo.toml               # shared contract crate
 nix develop -c cargo test --manifest-path tts-engine/Cargo.toml                 # engine contract crate (conformance harness)
 nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml              # normalization pipeline + dictionary
+nix develop -c cargo test --manifest-path tts-audit/Cargo.toml                  # normalization-audit probe
 nix develop -c cargo test --manifest-path teratts/Cargo.toml                   # TeraTTSv2 engine (bundle-gated tests skip without TERATTS_BUNDLE)
 nix develop -c cargo test --manifest-path gigaedge/Cargo.toml                  # GigaEdge engine (bundle-gated tests skip without GIGAEDGE_BUNDLE)
 nix develop -c cargo test --manifest-path src-tauri/Cargo.toml --test golden    # golden tests only

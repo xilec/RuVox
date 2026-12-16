@@ -6,7 +6,7 @@
 #
 # Usage:
 #   norm-audit.sh --text FILE [--out DIR] [--engines LIST] [--reading MODE]
-#                 [--repo DIR] [--cargo CMD] [--keep-probe]
+#                 [--repo DIR] [--cargo CMD]
 #
 # Outputs, all under --out:
 #   source.txt                     snapshot of the audited text
@@ -16,9 +16,8 @@
 #   candidates.md                  fragments worth verifying
 #   summary.txt                    the summary printed at the end
 #
-# The temporary `src-tauri/src/bin/normdump.rs` is removed on exit unless
-# --keep-probe is given. It is a plain `bin` target, so a run costs a fraction
-# of a second once the workspace is warm.
+# The probe is the `normdump` binary of the `tts-audit` workspace crate; it
+# depends on the text and engine profile crates, not on `ruvox-tauri`.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -33,9 +32,8 @@ Usage: norm-audit.sh --text FILE [options]
                    (default: teratts,silero_native,piper,gigaedge)
   --reading MODE   auto | native | narrated (default: auto)
   --repo DIR       RuVox checkout (default: the checkout this skill lives in)
-  --cargo CMD      cargo command (default: $CARGO or "cargo"; outside the agent
-                   sandbox use --cargo "nix develop -c cargo")
-  --keep-probe     keep the temporary bin target (debugging only)
+  --cargo CMD      cargo command (default: $CARGO or "cargo"; run this script
+                   inside the dev shell, do not wrap cargo with nix develop)
   -h, --help       this help
 
 Exit status: 0 on success, 1 on a failed run, 2 on a usage error.
@@ -52,7 +50,6 @@ OUT=""
 REPO=""
 ENGINES="teratts,silero_native,piper,gigaedge"
 READING="auto"
-KEEP_PROBE=0
 CARGO_CMD=${CARGO:-cargo}
 
 while [ $# -gt 0 ]; do
@@ -63,7 +60,6 @@ while [ $# -gt 0 ]; do
     --engines) ENGINES=${2:-}; shift 2 ;;
     --reading) READING=${2:-}; shift 2 ;;
     --cargo) CARGO_CMD=${2:-}; shift 2 ;;
-    --keep-probe) KEEP_PROBE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
@@ -101,24 +97,6 @@ else
   cp -- "$TEXT" "$OUT/source.txt"
 fi
 
-PROBE_DIR="$REPO/src-tauri/src/bin"
-PROBE="$PROBE_DIR/normdump.rs"
-[ ! -e "$PROBE" ] \
-  || die "$PROBE already exists — remove it or audit another checkout"
-mkdir -p "$PROBE_DIR"
-cp -- "$SCRIPT_DIR/normdump.rs" "$PROBE"
-
-cleanup() {
-  if [ "$KEEP_PROBE" -eq 0 ]; then
-    rm -f "$PROBE"
-    rmdir "$PROBE_DIR" 2>/dev/null || true
-  fi
-}
-# Idempotent: called explicitly before the summary and again by the trap.
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
 # shellcheck disable=SC2206  # the list is comma- or space-separated on purpose
 ENGINE_LIST=(${ENGINES//,/ })
 [ "${#ENGINE_LIST[@]}" -gt 0 ] || die "--engines is empty"
@@ -129,8 +107,8 @@ for engine in "${ENGINE_LIST[@]}"; do
     *) die "unknown engine: $engine" ;;
   esac
 
-  # shellcheck disable=SC2086  # CARGO may carry arguments ("nix develop -c cargo")
-  if ! ( cd "$REPO" && $CARGO_CMD run -q -p ruvox-tauri --bin normdump -- \
+  # shellcheck disable=SC2086  # CARGO_CMD may carry arguments
+  if ! ( cd "$REPO" && $CARGO_CMD run -q -p tts-audit --bin normdump -- \
            "$engine" "$READING" ) \
          < "$OUT/source.txt" \
          > "$OUT/$engine.$READING.text.txt" \
@@ -165,8 +143,6 @@ else
     --out "$OUT/candidates.md"
 fi
 
-cleanup
-
 {
   printf 'repo: %s\n' "$REPO"
   printf 'source: %s (%s bytes)\n' \
@@ -199,11 +175,6 @@ cleanup
     printf 'model input: skipped (no narrated engine in --engines)\n'
   fi
   printf 'candidates: %s/candidates.md\n' "$OUT"
-  if [ "$KEEP_PROBE" -eq 1 ]; then
-    printf 'probe: kept at %s (remove it before committing)\n' "$PROBE"
-  else
-    printf 'probe: removed\n'
-  fi
 } > "$OUT/summary.txt"
 
 cat "$OUT/summary.txt"

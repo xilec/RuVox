@@ -1,0 +1,17 @@
+[package]
+name = "tts-audit"
+version = "0.1.0"
+description = "Normalization-audit probe: normalized text and spans for one engine profile"
+authors = []
+license = "GPL-3.0-only"
+repository = "https://github.com/xilec/RuVox"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+gigaedge = { path = "../gigaedge" }
+silero-native = { path = "../silero-native" }
+teratts = { path = "../teratts" }
+tts-contract = { path = "../tts-contract" }
+tts-normalize = { path = "../tts-normalize" }

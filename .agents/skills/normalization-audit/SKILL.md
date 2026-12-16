@@ -65,19 +65,20 @@ even when the reported character is the only one mentioned in the issue.
 
 ## Scripts — use them, never retype them
 
-All mechanics live next to this file:
+The orchestrator and filters live next to this file; the probe is a workspace
+binary so the audit never builds `ruvox-tauri`:
 
 | File | Role |
 |---|---|
-| `scripts/norm-audit.sh` | orchestrator: normalizes the text for the whole profile matrix, extracts the model input, scans for suspicious fragments, removes the probe |
-| `scripts/normdump.rs` | the probe itself — a temporary `src-tauri/src/bin/normdump.rs` target, copied in and removed by the orchestrator |
+| `scripts/norm-audit.sh` | orchestrator: normalizes the text for the whole profile matrix, extracts the model input, scans for suspicious fragments |
+| `tts-audit` (`bin/normdump`) | the probe itself — resolves the engine profiles directly and builds without the Tauri app |
 | `scripts/norm-scan.mjs` | Silero model-input filter (`model-input`) and the candidate scanner (`candidates`) |
 | `scripts/norm-table.mjs` | converts the markdown table into an `.xlsx` workbook (via LibreOffice) for long reports |
 
 The probe prints the normalized text on **stdout** and the spans on **stderr**;
-the orchestrator relies on that split. If the probe stops compiling, the
-public API changed — fix the probe from `tts-normalize/src/lib.rs`, do not
-skip the run.
+the orchestrator relies on that split. It is a workspace binary compiled by
+`cargo test -p tts-audit` and `just lint`, so a public API change fails the
+normal gates; fix `tts-audit/src/bin/normdump.rs`, do not skip the run.
 
 ## One command
 
@@ -99,20 +100,29 @@ It writes, under `--out` (default `<repo>/tmp/norm-audit`, gitignored):
 | `summary.txt` | the summary printed at the end |
 
 Options: `--engines` (default `teratts,silero_native,piper,gigaedge`),
-`--reading auto|native|narrated`, `--repo`, `--cargo`, `--keep-probe`,
+`--reading auto|native|narrated`, `--repo`, `--cargo`,
 `--text -` (read stdin). The default matrix answers the two questions that
 matter: what the shipped default hears (`teratts`) and what a Russian-only
 engine hears.
 
-Toolchain: inside the agent sandbox `nix develop` fails on the read-only nix
-cache, and plain `cargo` is the working path. Outside the sandbox pass the dev
-shell explicitly: `--cargo "nix develop -c cargo"`. The probe is a plain `bin`
-target, so a run costs a fraction of a second once the workspace is warm.
+Toolchain: run the whole script inside the dev shell. In the agent sandbox
+`nix develop` works with its caches redirected under the checkout:
 
-The orchestrator refuses to start if `src-tauri/src/bin/normdump.rs`
-already exists, and removes it on exit (on failure too). If the tree was dirty
-before the audit, say so in the report: the result describes the local tree,
-not `origin/main`.
+```bash
+XDG_CACHE_HOME="$PWD/tmp/xdg-cache" NIX_CACHE_HOME="$PWD/tmp/nix-cache" \
+  nix develop -c .agents/skills/normalization-audit/scripts/norm-audit.sh \
+    --text ./tmp/norm-source.txt --out ./tmp/norm-audit
+```
+
+Do not pass `--cargo "nix develop -c cargo"`: the dev-shell hook prints its
+banner on stdout, which would corrupt the probe text. The probe is a workspace
+binary that depends on the text and engine profile crates, not on `src-tauri`;
+it builds without Tauri/WebKit libraries and costs seconds once those crates
+are warm.
+
+The script writes only under `--out` and leaves the tree untouched. If the tree
+was dirty before the audit, say so in the report: the result describes the local
+tree, not `origin/main`.
 
 ## Reading the artefacts
 
