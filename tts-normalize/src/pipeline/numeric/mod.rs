@@ -526,6 +526,12 @@ mod tests {
     }
 
     #[test]
+    fn approximation_prefix_reads_before_a_currency() {
+        assert_eq!(read_all("~$5", true), "около пяти долларов");
+        assert_eq!(read_all("≈$5", true), "примерно пять долларов");
+    }
+
+    #[test]
     fn year_range_outside_the_nineteen_hundreds() {
         assert_eq!(
             read_all("1812–1814 годы", true),
