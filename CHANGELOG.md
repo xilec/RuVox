@@ -18,6 +18,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   leaving the tilde in the normalized text, where GigaEdge reports it as
   unreadable.
 
+- **A decimal with a glued Latin letter run is read whole.** `4.5M` reads
+  «четыре точка пять эм», `1,5M` reads «полтора эм», and decimal range bounds
+  share one run (`1.5–2.5M` reads «от полутора до двух с половиной эм»).
+  GigaEdge no longer reports the leftover digits or glued letter as unreadable.
+
 ## [0.7.1] — 2026-12-15 — Normalization Polish
 
 ### Added

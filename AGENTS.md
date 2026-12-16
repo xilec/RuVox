@@ -109,6 +109,7 @@ retry the call.
 ├── tts-contract/     # Shared text contract crate: profile types and the chunker
 ├── tts-engine/       # Shared engine contract crate: StreamingEngine trait, runtime types, conformance suite
 ├── tts-normalize/    # Normalization pipeline, user dictionary, EngineKind, reference profile
+├── tts-audit/        # Normalization-audit probe binary (engine profiles, no Tauri app)
 ├── Cargo.toml        # Cargo workspace root: app + engine/text crates, one lockfile
 ├── ai/rules/         # conventions.md + code-quality.md — hard rules & craft standard
 ├── docs/             # Project documentation (process docs; behavior specs live in openspec/)
@@ -143,7 +144,7 @@ General branch/workspace rules live in the global `~/.agents/AGENTS.md` (work in
       **Reduced gate for small but risky diffs.** Size does not exempt release-critical workflow changes (`.github/workflows/release.yml`, `scripts/release-*.sh`) or user-facing claims (README, `docs/`, `CHANGELOG` highlights, the landing page): they get one reviewer shard with the *content & facts* brief below and a 10-call budget.
       **Reviewer model.** Where the harness allows choosing it, use DeepSeek so the review comes from a model other than the one that wrote the code: in DSH, check `list_subagent_models` and pass the available DeepSeek entry as `provider`/`model` to override the `model: opus` pin in `.claude/agents/ruvox-reviewer.md`. Harnesses without that override keep the agent definition.
       **Over ~50 changed files, shard the review before launching.** One wide reviewer stops being a review: the diff no longer fits its context, reads get truncated, and the tail is skimmed. Instead:
-      - **Partition by subsystem, disjointly** — every changed file belongs to exactly one shard: `src/` (frontend), `src-tauri/src/{commands,tray,lib}` (Tauri glue), `src-tauri/src/{pipeline,storage,tts,player}`, `tts-normalize/` + `tts-contract/` + `tts-engine/`, `silero-native/`, `ttsd/`, `teratts/`, `scripts/` + `.github/` + `nix/`, `openspec/` + `docs/`. A shard still over ~15 changed files is split one level deeper (crate → directory → module): an agent cannot review what it cannot read.
+      - **Partition by subsystem, disjointly** — every changed file belongs to exactly one shard: `src/` (frontend), `src-tauri/src/{commands,tray,lib}` (Tauri glue), `src-tauri/src/{pipeline,storage,tts,player}`, `tts-normalize/` + `tts-audit/` + `tts-contract/` + `tts-engine/`, `silero-native/`, `ttsd/`, `teratts/`, `scripts/` + `.github/` + `nix/`, `openspec/` + `docs/`. A shard still over ~15 changed files is split one level deeper (crate → directory → module): an agent cannot review what it cannot read.
       - **Launch the shards in one message, in parallel**, each with the *Shard brief* from `.claude/agents/ruvox-reviewer.md` — same findings schema, the same `BASE` sha, a disjoint `PATHS` list, a hard tool-call budget (default 50). Homogeneous briefs are what makes the reports mergeable.
       - **Merge the reports yourself** — dedupe rows naming the same seam, keep the higher priority, re-sort globally by severity, and fold cross-shard halves (an IPC shape reimplemented on both sides, a rule mirrored across crates) into one `reuse` finding.
       - **A shard with uncovered files leaves the branch not review-clean.** Re-run that shard narrower or with a bigger budget, or carry the gap explicitly into the report to the user — never call the branch clean over a declared coverage gap.
@@ -233,6 +234,7 @@ nix develop -c cargo test --manifest-path gigaedge/Cargo.toml              # Gig
 nix develop -c cargo test --manifest-path tts-contract/Cargo.toml          # shared profile types and chunker
 nix develop -c cargo test --manifest-path tts-engine/Cargo.toml            # engine contract: conformance harness self-check
 nix develop -c cargo test --manifest-path tts-normalize/Cargo.toml         # normalization: pipeline, dictionary, reference profile
+nix develop -c cargo test --manifest-path tts-audit/Cargo.toml             # normalization-audit probe (profile mapping)
 nix develop -c pnpm typecheck                                              # TS typecheck
 nix develop -c pnpm test:unit                                              # TS unit tests
 nix develop -c bash -c "cd ttsd && uv run python -m pytest"                # Python subprocess tests

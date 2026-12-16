@@ -966,12 +966,18 @@ instead of a letter name: the count takes the correctly declined
 approximation prefix and for a range whose right bound carries it ("~30k" →
 "около тридцати тысяч", "30–35k токенов" → "от тридцати до тридцати пяти
 тысяч токенов"). An upper-case "K" keeps the letter name, because it names a
-resolution standard ("4K" → "четыре кей"). A range of plain integer bounds
-SHALL share one Latin letter run and read both bounds plus the letters' names
-once ("30–35B токенов" → "от тридцати до тридцати пяти би токенов"), and
-any other Latin letter run glued to a single number without an approximation
+resolution standard ("4K" → "четыре кей"). A range whose bounds are plain
+integers or decimal numbers SHALL share one Latin letter run and read both
+bounds plus the letters' names once ("30–35B токенов" → "от тридцати до
+тридцати пяти би токенов", "1.5–2.5M токенов" → "от полутора до двух с
+половиной эм токенов"), and
+any other Latin letter run glued to a plain integer without an approximation
 prefix SHALL stay with the abbreviation layer ("Qwen4-35B-A3B" → "квен
-четыре-тридцать пять би-эй три би"). A compound token whose run a dash
+четыре-тридцать пять би-эй три би"). A Latin letter run glued to a decimal
+number (`4.5M`, `1,5M`, `.5M`) SHALL be read with the decimal as one span,
+matching the same number with a space before the letters: `4.5M` →
+«четыре точка пять эм», `1,5M` → «полтора эм», `.5M` → «ноль точка пять эм».
+A compound token whose run a dash
 continues ("4-35B-A3B") SHALL stay with the abbreviation layer as well. A
 construct that carries a Latin letter run SHALL read in the Russian register on
 every route: the letters' names come from the shared Russian table and have no
@@ -1088,6 +1094,21 @@ covered by one prose-Latin span.
 - GIVEN the input "Qwen4-35B-A3B"
 - WHEN the pipeline processes it with the reference profile
 - THEN it reads as "квен четыре-тридцать пять би-эй три би"
+
+#### Scenario: A decimal with a glued letter run
+
+- GIVEN the inputs "4.5M токенов", "1,5M токенов" and ".5M"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "четыре точка пять эм токенов", "полтора эм токенов" and
+  "ноль точка пять эм", with no raw digit or Latin letter left in the output
+
+#### Scenario: Decimal range bounds share a glued letter run
+
+- GIVEN the inputs "1.5–2.5M токенов" and "30–35.5M токенов"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "от полутора до двух с половиной эм токенов" and "от
+  тридцати до тридцати пяти с половиной эм токенов", with no raw digit or
+  Latin letter left in the output
 
 #### Scenario: An approximated date reads before its nominative
 

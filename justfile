@@ -14,7 +14,7 @@ dev:
     pnpm tauri dev
 
 # Run all tests (Rust + TS + Python)
-test: test-rust test-silero-native test-contract test-engine test-normalize test-teratts test-gigaedge test-ts test-python
+test: test-rust test-silero-native test-contract test-engine test-normalize test-audit test-teratts test-gigaedge test-ts test-python
 
 # Rust tests (incl. golden pipeline fixtures)
 test-rust:
@@ -31,6 +31,10 @@ test-engine:
 # Text normalization: pipeline, user dictionary, reference profile
 test-normalize:
     cargo test --manifest-path tts-normalize/Cargo.toml
+
+# Normalization audit probe (engine profiles without the Tauri app)
+test-audit:
+    cargo test --manifest-path tts-audit/Cargo.toml
 
 # silero-native engine tests
 test-silero-native:

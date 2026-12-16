@@ -318,9 +318,9 @@ pub(crate) struct Number {
     pub currency_prefix: Option<Currency>,
     pub int: String,
     pub grouped: bool,
-    /// A Latin letter run glued to the digits ("3B", "30k"). Only an
-    /// approximation prefix claims one; every other digit+letter token stays
-    /// with the abbreviation layer.
+    /// A Latin letter run glued to the digits ("3B", "30k", "4.5M"). An
+    /// approximation prefix or a decimal number claims one; a run glued to a
+    /// plain integer stays with the abbreviation layer.
     pub letters: Option<String>,
     pub dot_groups: Vec<String>,
     pub comma_frac: Option<String>,
@@ -364,6 +364,22 @@ impl Number {
             && self.version_suffix.is_none()
             && !self.leading_dot
             && self.half.is_none()
+    }
+
+    /// Whether the number is a decimal with a fraction: a single dotted
+    /// group, a comma fraction or a leading-dot decimal.
+    fn is_decimal(&self) -> bool {
+        self.time.is_none()
+            && self.slash_groups.is_empty()
+            && self.ordinal_suffix.is_none()
+            && self.version_suffix.is_none()
+            && self.half.is_none()
+            && (self.comma_frac.is_some() || self.dot_groups.len() == 1)
+    }
+
+    /// Whether the number is a plain integer or a decimal fraction.
+    fn is_plain_or_decimal(&self) -> bool {
+        self.is_plain_integer() || self.is_decimal()
     }
 }
 
@@ -637,13 +653,19 @@ fn parse_leading_dot(text: &str, pos: usize, expand_units: bool) -> Option<Span>
     }
     let mut parser = NumParser::new(text, after_dot);
     let frac = parser.digits()?;
-    let number = Number {
+    let mut number = Number {
         int: "0".to_string(),
         leading_dot: true,
         comma_frac: Some(frac),
         ..Number::default()
     };
-    let (trailing, end) = parse_trailing(text, parser.pos, &number, expand_units)?;
+    let (trailing, mut end) = parse_trailing(text, parser.pos, &number, expand_units)?;
+    if trailing.is_none() && number.is_decimal() {
+        if let Some((run, run_end)) = letter_run(text, end) {
+            number.letters = Some(run);
+            end = run_end;
+        }
+    }
     Some(Span {
         start: pos,
         end,
@@ -867,7 +889,7 @@ fn parse_phone(text: &str, pos: usize, labeled: bool) -> Option<Span> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Letters {
     /// A digit glued to a letter is an alphanumeric token ("3d", "46k") that
-    /// the abbreviation phase reads as a whole.
+    /// the abbreviation phase reads as a whole; a decimal claims its run anyway.
     Denied,
     /// The approximation prefix claims the token, so the numeric layer reads
     /// the number and names the letters ("~3B").
@@ -966,11 +988,12 @@ fn parse_plain(
                 end += 1;
             }
         }
-        // A range shares its letter run ("30–35B", "~30–35B"): without a
-        // prefix only plain bounds claim one, so the left bound is read too.
-        // A compound token ("4-35B-A3B") keeps the abbreviation layer.
-        let plain_pair = number.is_plain_integer() && right.is_plain_integer();
-        if trailing.is_none() && (letters == Letters::Allowed || plain_pair) {
+        // A range shares its letter run ("30–35B", "1.5–2.5M", "~30–35B"):
+        // without a prefix only bounds that can take a run (plain integers or
+        // decimals) claim one, so the left bound is read too. A compound token
+        // ("4-35B-A3B") keeps the abbreviation layer.
+        let numeric_pair = number.is_plain_or_decimal() && right.is_plain_or_decimal();
+        if trailing.is_none() && (letters == Letters::Allowed || numeric_pair) {
             if let Some((run, run_end)) = letter_run(text, end) {
                 // Only the prefix case may take a run that a dash continues:
                 // the token is a compound name, not a range with a suffix.
@@ -1017,9 +1040,10 @@ fn parse_plain(
         }
     }
 
-    // The approximation prefix is the one caller that reads a digit+letter
-    // token itself, so it opens the letter run here.
-    if trailing.is_none() && letters == Letters::Allowed {
+    // An approximation prefix or a decimal number reads a glued letter run
+    // itself (the decimal matches its spaced form); a plain integer's letter
+    // run stays with the abbreviation layer.
+    if trailing.is_none() && (letters == Letters::Allowed || number.is_decimal()) {
         if let Some((run, run_end)) = letter_run(text, end) {
             number.letters = Some(run);
             end = run_end;

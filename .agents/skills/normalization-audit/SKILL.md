@@ -6,10 +6,10 @@ description: >-
   variants, see what the engine actually receives, and report every misreading
   as a numbered table (inline for ≤3 rows, as an .xlsx file otherwise) — current
   reading, correct reading, suspected cause, fix or the reason not to fix, and a
-  10-point confidence. Use when asked to check
-  or re-check normalization, explain why a phrase sounds wrong, or verify a TTS
-  reading.
-whenToUse: Use when asked to check or re-check how normalization reads a text, how a fragment will sound, or why a phrase is pronounced wrong.
+  10-point confidence. Use when asked to check or re-check normalization,
+  explain why a phrase sounds wrong, verify a TTS reading, or after a
+  text-normalization fix to validate the full source text.
+whenToUse: Use when asked to check or re-check how normalization reads a text, how a fragment will sound, why a phrase is pronounced wrong, or after a text-normalization fix to validate the full source text.
 ---
 
 # Normalization audit
@@ -29,21 +29,56 @@ This skill is **read-only diagnostics**. Do not edit the pipeline while
 auditing: proposals go into the report, implementation goes through OpenSpec
 afterwards.
 
+## After a normalization fix — mandatory validation
+
+The audit itself is read-only; the fix lives in its own step. That step still
+owns this pass: **a text-normalization change is not done when its tests pass.
+Validate it on the full original source text before reporting it as done.**
+
+The preview's unreadable-character gate reports only the **first** character
+the engine cannot read. Fixing it exposes the next one: after the `~$5` fix the
+same source still reached GigaEdge as `4.пять эм` for `4.5M`. Checking only the
+reported row cannot see that.
+
+1. Take the full source text from the report (`bug-reports/*.txt`) and run
+   `norm-audit.sh` on it into a fresh `--out`, with at least the engine from the
+   report (all profiles by default). If the probe cannot build in your
+   environment, run an equivalent probe against the same profiles and source
+   and say in the report that the prepared script was replaced — never skip the
+   full-text pass.
+2. Read the whole normalized text and `candidates.md` for that engine: the
+   reported reading is fixed and **no digit, Latin letter or out-of-alphabet
+   character remains in the narrated text**. Native code/identifier spans that
+   a Latin-reading engine (TeraTTS) reads itself are the only exception. The
+   Silero-filtered `model-input.txt` is only a hint for other engines: check
+   the engine's own alphabet (GigaEdge: the voice's `supported_characters`
+   after the engine's formatting).
+3. If anything remains, it is another bug in the same task: fix it and repeat
+   from step 1. Do not report the fix as done while an unexplained
+   digit/Latin/out-of-alphabet candidate remains.
+4. Record the source file, engine(s), command and clean result in the report or
+   PR. Passing tests, corpus cases and golden fixtures do not replace this
+   pass.
+
+The pass is required even when the fix was not requested through an audit and
+even when the reported character is the only one mentioned in the issue.
+
 ## Scripts — use them, never retype them
 
-All mechanics live next to this file:
+The orchestrator and filters live next to this file; the probe is a workspace
+binary so the audit never builds `ruvox-tauri`:
 
 | File | Role |
 |---|---|
-| `scripts/norm-audit.sh` | orchestrator: normalizes the text for the whole profile matrix, extracts the model input, scans for suspicious fragments, removes the probe |
-| `scripts/normdump.rs` | the probe itself — a temporary `tts-normalize/src/bin/normdump.rs` target, copied in and removed by the orchestrator |
+| `scripts/norm-audit.sh` | orchestrator: normalizes the text for the whole profile matrix, extracts the model input, scans for suspicious fragments |
+| `tts-audit` (`bin/normdump`) | the probe itself — resolves the engine profiles directly and builds without the Tauri app |
 | `scripts/norm-scan.mjs` | Silero model-input filter (`model-input`) and the candidate scanner (`candidates`) |
 | `scripts/norm-table.mjs` | converts the markdown table into an `.xlsx` workbook (via LibreOffice) for long reports |
 
 The probe prints the normalized text on **stdout** and the spans on **stderr**;
-the orchestrator relies on that split. If the probe stops compiling, the
-public API changed — fix the probe from `tts-normalize/src/lib.rs`, do not
-skip the run.
+the orchestrator relies on that split. It is a workspace binary compiled by
+`cargo test -p tts-audit` and `just lint`, so a public API change fails the
+normal gates; fix `tts-audit/src/bin/normdump.rs`, do not skip the run.
 
 ## One command
 
@@ -65,20 +100,29 @@ It writes, under `--out` (default `<repo>/tmp/norm-audit`, gitignored):
 | `summary.txt` | the summary printed at the end |
 
 Options: `--engines` (default `teratts,silero_native,piper,gigaedge`),
-`--reading auto|native|narrated`, `--repo`, `--cargo`, `--keep-probe`,
+`--reading auto|native|narrated`, `--repo`, `--cargo`,
 `--text -` (read stdin). The default matrix answers the two questions that
 matter: what the shipped default hears (`teratts`) and what a Russian-only
 engine hears.
 
-Toolchain: inside the agent sandbox `nix develop` fails on the read-only nix
-cache, and plain `cargo` is the working path. Outside the sandbox pass the dev
-shell explicitly: `--cargo "nix develop -c cargo"`. The probe is a plain `bin`
-target, so a run costs a fraction of a second once the workspace is warm.
+Toolchain: run the whole script inside the dev shell. In the agent sandbox
+`nix develop` works with its caches redirected under the checkout:
 
-The orchestrator refuses to start if `src-tauri/src/bin/normdump.rs`
-already exists, and removes it on exit (on failure too). If the tree was dirty
-before the audit, say so in the report: the result describes the local tree,
-not `origin/main`.
+```bash
+XDG_CACHE_HOME="$PWD/tmp/xdg-cache" NIX_CACHE_HOME="$PWD/tmp/nix-cache" \
+  nix develop -c .agents/skills/normalization-audit/scripts/norm-audit.sh \
+    --text ./tmp/norm-source.txt --out ./tmp/norm-audit
+```
+
+Do not pass `--cargo "nix develop -c cargo"`: the script rejects it because
+the dev-shell hook prints its banner on stdout, which would corrupt the probe
+text. The probe is a workspace binary that depends on the text and engine
+profile crates, not on `src-tauri`; it builds without Tauri/WebKit libraries and
+costs seconds once those crates are warm.
+
+The script writes only under `--out` and leaves the tree untouched. If the tree
+was dirty before the audit, say so in the report: the result describes the local
+tree, not `origin/main`.
 
 ## Reading the artefacts
 
@@ -240,8 +284,5 @@ fall through to the English phase, which leaves the `/`.
 - A fix is not done until the phrase is in the corpus: `src-tauri/tests/fixtures/`
   for pipeline and dictionary readings, `tts-normalize/tests/corpus/` for numbers,
   ordinals and dates. Write the case first, then the code.
-- After the fix, re-run the audit on the same source text into a fresh `--out`
-  directory and read the fixed normalized text: every accepted row must now
-  read as expected, and no new candidate, gluing or leftover symbol may appear.
-  Passing tests and corpus cases do not replace this pass; report its result
-  with the fix.
+- After a fix, run the mandatory validation above. It is part of the fix, and
+  passing tests and corpus cases do not replace it.

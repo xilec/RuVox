@@ -110,6 +110,9 @@ and the first to rot.
 - Run the project's gates: `just test` (Rust incl. golden fixtures, TS
   typecheck + unit, ttsd pytest) and `just lint` (fmt, clippy, ruff). Green,
   with the new test among them.
+- For text-normalization fixes, also run the whole-source post-fix validation
+  (`normalization-audit` skill, "After a normalization fix"): the preview
+  reports only the first unreadable character, so tests passing is not enough.
 
 ## Anti-patterns (the ways this goes wrong)
 
