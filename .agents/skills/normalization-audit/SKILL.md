@@ -114,11 +114,11 @@ XDG_CACHE_HOME="$PWD/tmp/xdg-cache" NIX_CACHE_HOME="$PWD/tmp/nix-cache" \
     --text ./tmp/norm-source.txt --out ./tmp/norm-audit
 ```
 
-Do not pass `--cargo "nix develop -c cargo"`: the dev-shell hook prints its
-banner on stdout, which would corrupt the probe text. The probe is a workspace
-binary that depends on the text and engine profile crates, not on `src-tauri`;
-it builds without Tauri/WebKit libraries and costs seconds once those crates
-are warm.
+Do not pass `--cargo "nix develop -c cargo"`: the script rejects it because
+the dev-shell hook prints its banner on stdout, which would corrupt the probe
+text. The probe is a workspace binary that depends on the text and engine
+profile crates, not on `src-tauri`; it builds without Tauri/WebKit libraries and
+costs seconds once those crates are warm.
 
 The script writes only under `--out` and leaves the tree untouched. If the tree
 was dirty before the audit, say so in the report: the result describes the local

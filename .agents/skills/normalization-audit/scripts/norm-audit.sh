@@ -72,6 +72,12 @@ case "$READING" in
   *) die "unknown --reading: $READING (auto|native|narrated)" ;;
 esac
 
+case "$CARGO_CMD" in
+  *"nix develop"*|*"nix-shell"*)
+    die 'do not wrap cargo with nix develop or nix-shell: the shell hook prints its banner on stdout and corrupts the probe text; run this script inside the dev shell instead'
+    ;;
+esac
+
 if [ -z "$REPO" ]; then
   REPO=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || pwd)
 fi
