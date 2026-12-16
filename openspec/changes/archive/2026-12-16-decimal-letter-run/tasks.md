@@ -20,10 +20,10 @@
 
 - [x] 4.1 `cargo test --manifest-path tts-normalize/Cargo.toml` green; `cargo fmt --check` and `cargo clippy --all-targets` clean.
 - [x] 4.2 Re-run the audit on the full report source for the reported engine; no raw digit, Latin or out-of-alphabet character remains.
-- [ ] 4.3 Reviewer pass over the branch diff.
-- [ ] 4.4 After the range follow-up and review fixes, rerun tests, fmt, clippy and the full-source audit.
+- [x] 4.3 Reviewer pass over the branch diff.
+- [x] 4.4 After the range follow-up and review fixes, rerun tests, fmt, clippy and the full-source audit.
 
 ## 5. Wrap up
 
 - [x] 5.1 `CHANGELOG.md` `[Unreleased]` note.
-- [ ] 5.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
+- [x] 5.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
