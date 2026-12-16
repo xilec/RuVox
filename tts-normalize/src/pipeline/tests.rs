@@ -866,6 +866,28 @@ fn markdown_list_numbers_follow_the_digits_route() {
 }
 
 #[test]
+fn indented_and_doubled_space_numbered_list_markers_are_structure() {
+    let mut p = TTSPipeline::new();
+    let input = "    1.  Трансляция адресов\n    2.  Защита\n\n1.  Драйвер\n2.  Устройство";
+    let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "первое:Трансляция адресов\nвторое:Защита\n\nпервое:Драйвер\nвторое:Устройство"
+    );
+}
+
+#[test]
+fn doubled_spaces_do_not_keep_structural_markers() {
+    let mut p = TTSPipeline::new();
+    let input = "##   Заголовок\n\n*   пункт\n+   ещё\n\n>   цитата\n\n- [ ]   задача\n\nШаблон {{   name   }}";
+    let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "Заголовок\n\nпункт\nещё\n\nцитата\n\nзадача\n\nШаблон нейм"
+    );
+}
+
+#[test]
 fn a_glued_link_keeps_its_number_readable() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine("CVE.[12](#fn:12)\n\nТекст", &profiles::TERATTS_PROFILE);
