@@ -2101,6 +2101,13 @@ fn a_bare_approximated_number_keeps_the_russian_reading() {
 }
 
 #[test]
+fn approximate_money_reads_before_the_currency_on_gigaedge() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("**~$5**", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "около пяти долларов");
+}
+
+#[test]
 fn function_words_use_the_curated_readings() {
     let mut p = TTSPipeline::new();
     for input in ["The API and the cache", "THE API AND the cache"] {

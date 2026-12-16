@@ -544,35 +544,27 @@ fn parse_approx(text: &str, pos: usize, approx: Approx, expand_units: bool) -> O
     }
     let symbol_len = text[pos..].chars().next()?.len_utf8();
     let cursor = skip_spaces(text, pos + symbol_len);
-    if !text[cursor..].starts_with(|c: char| c.is_ascii_digit()) {
-        return None;
-    }
-    let span = parse_at_digit(text, cursor, None, expand_units, Letters::Allowed)?;
-    let body = match span.body {
-        Body::Number(mut number) => {
-            number.approx = Some(approx);
-            Body::Number(number)
-        }
+    // The prefix may modify a bare number/date/range or a currency amount:
+    // `~$5` is the same approximation as `~5`, just with the currency sign in
+    // front. Without this branch the tilde survives into the engine input,
+    // where the alphabet-gated engines cannot read it.
+    let mut span = if text[cursor..].starts_with(|c: char| c.is_ascii_digit()) {
+        parse_at_digit(text, cursor, None, expand_units, Letters::Allowed)?
+    } else {
+        parse_currency_prefix(text, cursor, expand_units)?
+    };
+    match &mut span.body {
+        Body::Number(number) => number.approx = Some(approx),
         // The prefix of a range lives in its left bound: `read_range` renders
         // it once, and the bound's own reading ignores it.
-        Body::Range { mut left, right } => {
-            left.approx = Some(approx);
-            Body::Range { left, right }
-        }
+        Body::Range { left, .. } => left.approx = Some(approx),
         // A date keeps its own case, so the prefix reads «примерно» and the
         // date is not forced into the genitive the numeric bodies take.
-        Body::Date(mut date) => {
-            date.approx = Some(approx);
-            Body::Date(date)
-        }
+        Body::Date(date) => date.approx = Some(approx),
         _ => return None,
-    };
-    Some(Span {
-        start: pos,
-        end: span.end,
-        body,
-        trailing: span.trailing,
-    })
+    }
+    span.start = pos;
+    Some(span)
 }
 
 fn parse_currency_prefix(text: &str, pos: usize, expand_units: bool) -> Option<Span> {

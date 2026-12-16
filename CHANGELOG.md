@@ -13,6 +13,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   a word boundary instead of being reported as unreadable; TeraTTS and GigaEdge
   keep them.
 
+- **An approximation sign before a currency amount is spoken.** `~$5` reads
+  «около пяти долларов» and `≈$5` reads «примерно пять долларов» instead of
+  leaving the tilde in the normalized text, where GigaEdge reports it as
+  unreadable.
+
 ## [0.7.1] — 2026-12-15 — Normalization Polish
 
 ### Added
