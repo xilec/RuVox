@@ -33,7 +33,7 @@ use crate::pipeline::spans::{
     record_native_excluding, resolve_spans,
 };
 use crate::pipeline::tracked_text::{CharMapping, TrackedText};
-use tts_contract::{Digits, Reading, Stress, TextProfile, Units};
+use tts_contract::{Digits, Parentheses, Reading, Stress, TextProfile, Units};
 
 // ── Static compiled regexes ───────────────────────────────────────────────────
 
@@ -151,8 +151,8 @@ fn re_md_bullet() -> &'static Regex {
 /// diagram. Structure, not speech: it reads as a word boundary instead of
 /// reaching the engine.
 ///
-/// ASCII stays: its punctuation is what every engine's own frontend already
-/// handles, and the profile decides whether `%` or `|` is speech. Combining marks
+/// ASCII stays: the phases above own its structural punctuation, with
+/// profile-level exceptions in `read_leftover_symbols` (parentheses). Combining marks
 /// and the private-use range (the placeholders of Native code blocks, restored
 /// after the leftover phase) are not structure either.
 fn is_unread_symbol(character: char) -> bool {
@@ -580,6 +580,10 @@ pub struct TTSPipeline {
     /// from the profile at the start of every `process_for_engine` run, so an
     /// engine switch cannot inherit the previous run's decision.
     mark_stress: bool,
+    /// Whether prose parentheses are dropped as a word boundary: derived from
+    /// the profile at the start of every `process_for_engine` run so an engine
+    /// switch cannot inherit the previous run's decision.
+    drop_parentheses: bool,
     /// How the user wants Latin prose read (the `english_reading` config
     /// value), resolved against the engine capability per run.
     english_reading: EnglishReading,
@@ -603,6 +607,7 @@ impl TTSPipeline {
             code_normalizer: CodeIdentifierNormalizer::new(),
             user_dictionary: UserDictionary::default(),
             mark_stress: false,
+            drop_parentheses: false,
             // Implicit default matches the `english_reading` config default
             // (auto = follow the engine); production code always sets the
             // preference from config.
@@ -732,6 +737,7 @@ impl TTSPipeline {
         // active engine renders it; the dictionary carries the decision for the
         // lookup sites that never see the profile.
         self.mark_stress = profile.stress != Stress::None;
+        self.drop_parentheses = profile.parentheses == Parentheses::Drop;
 
         // The language the engine reads a native fragment in — the same one a
         // `Native` span carries.
@@ -1287,6 +1293,7 @@ impl TTSPipeline {
             && !transformed.contains('|')
             && !transformed.contains('}')
             && !transformed.chars().any(is_unread_symbol)
+            && !(self.drop_parentheses && (transformed.contains('(') || transformed.contains(')')))
         {
             return;
         }
@@ -1351,16 +1358,21 @@ impl TTSPipeline {
                 index = end;
                 continue;
             }
-            // A bracket, a backslash, a brace, a percent or a dollar sign that
-            // survived every phase (an unpaired marker, a template fragment, a
-            // delimiter of a construct not recognized as math) is structure, not
-            // speech: no engine alphabet carries it, so it reads as a separator.
-            // A price keeps its currency word from the numeric phase, which
+            // A bracket, a backslash, a brace or a dollar sign that survived
+            // every phase (an unpaired marker, a template fragment, a delimiter
+            // of a construct not recognized as math) is structure, not speech:
+            // no engine alphabet carries it, so it reads as a separator. A
+            // price keeps its currency word from the numeric phase, which
             // consumed the sign before this point. A backslash that survived the
             // escape, path and math passes is a literal backslash (an escape of
             // a non-punctuation character, a LaTeX command, a UNC prefix): no
-            // engine reads it, so it reads as a separator too.
-            if matches!(character, '_' | '[' | ']' | '\\' | '{' | '}' | '$') {
+            // engine reads it, so it reads as a separator too. Parentheses are
+            // the same only for an engine whose alphabet lacks them (Silero);
+            // dropping them uncompensated would glue their neighbours, so a
+            // Drop profile treats them as the same word boundary.
+            if matches!(character, '_' | '[' | ']' | '\\' | '{' | '}' | '$')
+                || (self.drop_parentheses && matches!(character, '(' | ')'))
+            {
                 if glued {
                     text.push(' ');
                     char_map.push((range.0, mapping.char_map[end - 1].1));

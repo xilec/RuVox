@@ -11,7 +11,8 @@
 //! engine's own frontend and needs no shared constant.
 
 use tts_contract::{
-    Charset, Chunk, Digits, Limit, Pauses, Reading, Route, SingleQuote, Stress, TextProfile, Units,
+    Charset, Chunk, Digits, Limit, Parentheses, Pauses, Reading, Route, SingleQuote, Stress,
+    TextProfile, Units,
 };
 
 /// The text contract the pipeline normalizes for.
@@ -27,6 +28,7 @@ pub static PROFILE: TextProfile = TextProfile {
     stress: Stress::Manual,
     charset: Charset::ModelAlphabet,
     single_quote: SingleQuote::Keep,
+    parentheses: Parentheses::Keep,
 };
 
 /// The decoder's call limit and the pauses between paragraphs and segments.
