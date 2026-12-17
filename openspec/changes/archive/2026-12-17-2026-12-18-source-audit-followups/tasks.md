@@ -18,9 +18,9 @@
 - [x] 3.2 App golden and span-invariant tests green.
 - [x] 3.3 `cargo fmt --check` and clippy for `tts-normalize` clean.
 - [x] 3.4 Full-source re-audit on the original report text: GigaEdge has no digit, Latin letter or out-of-alphabet character; Silero Native and Piper have no digit or Latin letter.
-- [ ] 3.5 Reviewer pass over the branch diff (re-run after the review fixes).
+- [x] 3.5 Reviewer pass over the branch diff (re-run after the review fixes).
 
 ## 4. Wrap up
 
 - [x] 4.1 `CHANGELOG.md` `[Unreleased]` notes.
-- [ ] 4.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
+- [x] 4.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.

@@ -16,9 +16,9 @@
 - [x] 3.2 GigaEdge golden fixture generated from the fixed pipeline and green.
 - [x] 3.3 `cargo fmt --check` and clippy for `tts-normalize` clean.
 - [x] 3.4 Full-source GigaEdge audit on the original report text: no digit, Latin letter, or out-of-alphabet character in the narrated output.
-- [ ] 3.5 Reviewer pass over the branch diff.
+- [x] 3.5 Reviewer pass over the branch diff.
 
 ## 4. Wrap up
 
 - [x] 4.1 `CHANGELOG.md` `[Unreleased]` note.
-- [ ] 4.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
+- [x] 4.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
