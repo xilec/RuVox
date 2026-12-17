@@ -888,6 +888,28 @@ fn doubled_spaces_do_not_keep_structural_markers() {
 }
 
 #[test]
+fn escaped_markers_at_line_start_stay_literal() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        (r"\# Заголовок", "решётка Заголовок"),
+        (r"\+ пункт", "плюс пункт"),
+        (r"1\. Пункт", "один. Пункт"),
+        (r"\+  пункт", "плюс пункт"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+    }
+}
+
+#[test]
+fn doubled_spaces_do_not_keep_footnote_markers() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("Текст[^1]\n\n  [^1]:  сноска", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "Текст\n\nсноска");
+}
+
+#[test]
 fn a_glued_link_keeps_its_number_readable() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine("CVE.[12](#fn:12)\n\nТекст", &profiles::TERATTS_PROFILE);

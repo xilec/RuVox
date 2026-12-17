@@ -16,6 +16,10 @@ SHALL absorb the interior whitespace replacement and cover the marker's whole
 original range in the character mapping; no marker characters or leading
 padding SHALL remain in the output.
 
+A marker match that overlaps a committed replacement whose current text is not
+whitespace SHALL be skipped instead of absorbed, so an escaped literal at line
+start (`\#`, `\+`, `1\.`) stays literal and is not treated as structure.
+
 #### Scenario: Indented numbered-list markers with doubled spaces
 
 - GIVEN the input "    1.  Трансляция адресов\n    2.  Защита\n\n1.  Драйвер\n2.  Устройство"
@@ -27,3 +31,10 @@ padding SHALL remain in the output.
 - GIVEN the input "##   Заголовок\n\n*   пункт\n+   ещё\n\n>   цитата\n\n- [ ]   задача\n\nШаблон {{   name   }}"
 - WHEN the pipeline processes it with the GigaEdge profile
 - THEN the output is "Заголовок\n\nпункт\nещё\n\nцитата\n\nзадача\n\nШаблон нейм"
+
+
+#### Scenario: Escaped markers stay literal
+
+- GIVEN the input "\# Заголовок\n\+ пункт\n1\. Пункт"
+- WHEN the pipeline processes it with the GigaEdge profile
+- THEN the output is "решётка Заголовок\nплюс пункт\nодин. Пункт"

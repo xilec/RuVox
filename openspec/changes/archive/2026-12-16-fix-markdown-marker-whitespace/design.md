@@ -40,6 +40,9 @@ match may contain a committed whitespace entry. A helper collects regex
 matches from a snapshot and feeds the whole match spans through the absorbing
 replacement, so the collapsed padding is dropped with the marker and the
 mapping covers the original span.
+A match that overlaps a committed replacement whose current text is not
+whitespace is skipped: the escape pass has already turned `\#` into a literal
+`#`, and the marker must not consume it. Only whitespace entries are absorbed.
 
 Alternative rejected: `replace_byte_ranges_around_replacements` with the
 Markdown linker approach. It leaves the collapsed padding in place, producing

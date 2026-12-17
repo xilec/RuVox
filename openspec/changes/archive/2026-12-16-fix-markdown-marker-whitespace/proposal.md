@@ -31,6 +31,10 @@ checkboxes, footnote definitions and references, and template markers.
 - Markdown structure passes that remove or replace a marker use an absorbing
   span replacement: a marker match containing collapsed whitespace supersedes
   the interior whitespace entry instead of being skipped.
+- A marker match that overlaps a committed replacement whose current text is
+  not whitespace (an escaped literal such as `\#` or `1\.`) is skipped, so
+  escaped line-start markers stay literal.
+
 - Regression tests cover indented and doubled-space numbered lists and the
   other affected structural markers, and a GigaEdge golden fixture pins the
   normalized nested list from the report.
