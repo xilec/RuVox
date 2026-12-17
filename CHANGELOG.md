@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **Indented Markdown list markers with extra spaces no longer break narration.**
+  Nested items like `    1.  Пункт` read as «первое:Пункт» instead of leaking a
+  standalone «один.» sentence.
+
 - **Silero preview no longer blocks text that contains parentheses.** Silero
   has no parentheses in its model alphabet, so prose parentheses are dropped as
   a word boundary instead of being reported as unreadable; TeraTTS and GigaEdge

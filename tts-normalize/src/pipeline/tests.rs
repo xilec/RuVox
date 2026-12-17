@@ -866,6 +866,50 @@ fn markdown_list_numbers_follow_the_digits_route() {
 }
 
 #[test]
+fn indented_and_doubled_space_numbered_list_markers_are_structure() {
+    let mut p = TTSPipeline::new();
+    let input = "    1.  Трансляция адресов\n    2.  Защита\n\n1.  Драйвер\n2.  Устройство";
+    let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "первое:Трансляция адресов\nвторое:Защита\n\nпервое:Драйвер\nвторое:Устройство"
+    );
+}
+
+#[test]
+fn doubled_spaces_do_not_keep_structural_markers() {
+    let mut p = TTSPipeline::new();
+    let input = "##   Заголовок\n\n*   пункт\n+   ещё\n\n>   цитата\n\n- [ ]   задача\n\nШаблон {{   name   }}";
+    let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "Заголовок\n\nпункт\nещё\n\nцитата\n\nзадача\n\nШаблон нейм"
+    );
+}
+
+#[test]
+fn escaped_markers_at_line_start_stay_literal() {
+    let mut p = TTSPipeline::new();
+    let cases = [
+        (r"\# Заголовок", "решётка Заголовок"),
+        (r"\+ пункт", "плюс пункт"),
+        (r"1\. Пункт", "один. Пункт"),
+        (r"\+  пункт", "плюс пункт"),
+    ];
+    for (input, expected) in cases {
+        let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+    }
+}
+
+#[test]
+fn doubled_spaces_do_not_keep_footnote_markers() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("Текст[^1]\n\n  [^1]:  сноска", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(out.text, "Текст\n\nсноска");
+}
+
+#[test]
 fn a_glued_link_keeps_its_number_readable() {
     let mut p = TTSPipeline::new();
     let out = p.process_for_engine("CVE.[12](#fn:12)\n\nТекст", &profiles::TERATTS_PROFILE);

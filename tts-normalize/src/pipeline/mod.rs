@@ -314,7 +314,9 @@ fn speak_entity(entity: &str) -> String {
 
 fn re_md_list_number() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^(\d+)\.\s+").expect("valid regex"))
+    // The same optional indentation as the bullet pass: nested numbered items
+    // are indented by their parent list's content column.
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*(\d+)\.\s+").expect("valid regex"))
 }
 
 fn re_camel_lower() -> &'static Regex {
@@ -1644,6 +1646,42 @@ impl TTSPipeline {
         tracked.replace_byte_ranges_around_replacements(ranges);
     }
 
+    /// Replace a structural match even when an earlier phase committed a
+    /// replacement inside it.
+    ///
+    /// The whitespace phase collapses a run of two or more spaces into one
+    /// committed replacement. A marker regex that includes its padding then
+    /// overlaps that replacement, and `TrackedText::sub` skips the whole
+    /// match, so "1.  Пункт" leaked into the number phase as "один. Пункт".
+    /// A marker is one construct: feed its match through the absorbing
+    /// replacement so the collapsed padding goes with the marker.
+    fn replace_markdown_structure<F>(
+        &self,
+        tracked: &mut TrackedText,
+        pattern: &Regex,
+        mut replacement: F,
+    ) where
+        F: FnMut(&regex::Captures<'_>) -> String,
+    {
+        let blocked = tracked.non_whitespace_replacement_byte_ranges();
+        let snapshot = tracked.text().to_string();
+        let mut ranges = Vec::new();
+        let mut blocked_index = 0;
+        for caps in pattern.captures_iter(&snapshot) {
+            let whole = caps.get(0).expect("whole match");
+            // An escaped literal (`\#`, `1\.`) is not structure: keep the
+            // rule `TrackedText::sub` has for any non-whitespace replacement.
+            while blocked_index < blocked.len() && blocked[blocked_index].1 <= whole.start() {
+                blocked_index += 1;
+            }
+            if blocked_index < blocked.len() && blocked[blocked_index].0 < whole.end() {
+                continue;
+            }
+            ranges.push((whole.start(), whole.end(), replacement(&caps)));
+        }
+        tracked.replace_byte_ranges_absorbing_replacements(ranges);
+    }
+
     fn process_markdown_tracked(&self, tracked: &mut TrackedText, expand_digits: bool) {
         // An HTML entity encodes one character, not a word: `&amp;` is an
         // ampersand, `&nbsp;` a space, `&#8212;` an em dash. Decoding runs before
@@ -1671,25 +1709,25 @@ impl TTSPipeline {
         // Strikethrough is formatting like emphasis: `~~текст~~` is its text,
         // while a lone `~` (an approximation sign) has no pair and stays.
         self.strip_markdown_markers(tracked, re_md_strikethrough(), 1);
-        tracked.sub(re_heading(), |_| String::new());
+        self.replace_markdown_structure(tracked, re_heading(), |_| String::new());
         // A setext heading underline (`===` / `---` on its own line) is
         // structure: the heading text above it already carries the content, and
         // the operator phase would otherwise read the line as `строго равно`.
         tracked.sub(re_md_setext_underline(), |_| String::new());
         // Blockquote markers are structure, not speech; leaving them in the
         // text also trips the TeraTTS tag validation on a leading `>`.
-        tracked.sub(re_blockquote(), |_| String::new());
+        self.replace_markdown_structure(tracked, re_blockquote(), |_| String::new());
         // Bullet markers are structure as well: a `*` bullet would otherwise
         // read as "умножить", a `+` bullet as "плюс".
-        tracked.sub(re_md_bullet(), |_| String::new());
+        self.replace_markdown_structure(tracked, re_md_bullet(), |_| String::new());
 
         // Task-list checkboxes, footnote and link reference definitions are
         // structure too. A footnote keeps its text; a link definition goes
         // whole, because the URL it carries is not speech.
-        tracked.sub(re_md_task_marker(), |_| String::new());
-        tracked.sub(re_md_footnote_definition(), |_| String::new());
+        self.replace_markdown_structure(tracked, re_md_task_marker(), |_| String::new());
+        self.replace_markdown_structure(tracked, re_md_footnote_definition(), |_| String::new());
         tracked.sub(re_md_reference_definition(), |_| String::new());
-        tracked.sub(re_md_footnote_reference(), |_| String::new());
+        self.replace_markdown_structure(tracked, re_md_footnote_reference(), |_| String::new());
         self.strip_markdown_markers(tracked, re_md_reference_link(), 1);
         images::normalize(tracked, self.image_mode);
 
@@ -1717,7 +1755,7 @@ impl TTSPipeline {
             }
         }
         // A template's markers are render syntax: `{{ name }}` reads its name.
-        tracked.sub(re_md_template(), |_| " ".to_string());
+        self.replace_markdown_structure(tracked, re_md_template(), |_| " ".to_string());
         // An autolink keeps its address and loses the angle brackets; the URL
         // phase then reads the address the same way it reads a bare one.
         self.strip_markdown_markers(tracked, re_md_autolink(), 1);
@@ -1767,7 +1805,7 @@ impl TTSPipeline {
         // need it spelled out.
         if expand_digits {
             let num = &self.number_normalizer;
-            tracked.sub(re_md_list_number(), |caps| {
+            self.replace_markdown_structure(tracked, re_md_list_number(), |caps| {
                 let n: u32 = caps.get(1).unwrap().as_str().parse().unwrap_or(0);
                 let ordinal = match n {
                     1 => "первое".to_string(),

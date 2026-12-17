@@ -473,6 +473,25 @@ impl TrackedText {
         self.apply_accepted(accepted);
     }
 
+    /// Current byte ranges of committed replacements whose text is not
+    /// whitespace.
+    ///
+    /// Structural markers absorb a collapsed whitespace run, but they must
+    /// keep `TrackedText::sub`'s rule for an escaped literal such as `\#`:
+    /// the unescape replacement is not whitespace, so the marker pass has to
+    /// skip matches overlapping one of these ranges. Computed once per pass so
+    /// checking all marker matches stays linear.
+    pub(crate) fn non_whitespace_replacement_byte_ranges(&mut self) -> Vec<(usize, usize)> {
+        self.flush_pending();
+        let mut ranges = Vec::new();
+        for (start, end) in self.replacement_byte_ranges() {
+            if !self.current[start..end].chars().all(char::is_whitespace) {
+                ranges.push((start, end));
+            }
+        }
+        ranges
+    }
+
     /// Regex substitution with a callback, tracking positions for `CharMapping`.
     ///
     /// Matches that overlap already-replaced regions are skipped — exactly
