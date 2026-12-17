@@ -147,13 +147,13 @@ fn dense_markup_scaling_is_near_linear() {
 /// overlaps a collapsed whitespace entry, so a per-match scan of the whole
 /// text would make the pass quadratic.
 #[test]
-fn markdown_list_128kb_normalizes_within_budget() {
+fn markdown_list_1mb_normalizes_within_budget() {
     let _guard = PERF_LOCK
         .lock()
         .expect("perf test serialization lock poisoned");
     let mut pipeline = TTSPipeline::new();
-    let mut input = String::with_capacity(128_064);
-    while input.len() < 128_000 {
+    let mut input = String::with_capacity(1_000_064);
+    while input.len() < 1_000_000 {
         input.push_str("    1.  Пункт списка\n    2.  Второй пункт\n\n");
     }
 
@@ -163,6 +163,6 @@ fn markdown_list_128kb_normalizes_within_budget() {
 
     assert!(
         elapsed < Duration::from_secs(10),
-        "128 KB Markdown list normalized in {elapsed:?}, budget is 10 s"
+        "1 MB Markdown list normalized in {elapsed:?}, budget is 10 s"
     );
 }

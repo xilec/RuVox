@@ -23,7 +23,7 @@
 - [x] 3.5 Add the `[Unreleased]` CHANGELOG note.
 - [x] 3.6 Validate and archive the change with the pinned OpenSpec CLI, then run the reviewer pass.
 - [x] 3.7 Address the reviewer finding: keep escaped markers literal and add the footnote doubled-space test.
-- [x] 3.8 Add a 128 KB Markdown-list release perf lock and verify the perf suite.
+- [x] 3.8 Add a 1 MB Markdown-list release perf lock and verify the perf suite.
 
 ## 4. Wrap up
 
