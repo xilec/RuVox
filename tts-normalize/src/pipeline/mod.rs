@@ -1207,6 +1207,11 @@ impl TTSPipeline {
                 |text| {
                     re_mixed_alnum()
                         .find_iter(text)
+                        .chain(
+                            re_accented_alnum()
+                                .find_iter(text)
+                                .filter(|m| !m.as_str().is_ascii()),
+                        )
                         .map(|m| (m.start(), m.end()))
                         .collect()
                 },

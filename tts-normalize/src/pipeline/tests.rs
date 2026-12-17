@@ -3090,6 +3090,17 @@ fn accented_latin_tokens_with_digits_are_read() {
         assert_eq!(out.text, expected, "source {source:?}");
         assert_only_engine_alphabet(&out.text, source);
     }
+
+    let native = pipeline.process_for_engine("Société2 и 1ère", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "Société2 и 1ère");
+    assert_eq!(
+        native
+            .spans
+            .iter()
+            .filter(|span| span.kind == SpanKind::CodeIdentifier)
+            .count(),
+        2
+    );
 }
 
 /// A Cyrillic name followed by a hyphenated year is not a Latin identifier; the

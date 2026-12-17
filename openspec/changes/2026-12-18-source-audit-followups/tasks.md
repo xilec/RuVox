@@ -10,7 +10,7 @@
 - [x] 2.1 Compose the English word scan to NFC, match Unicode Latin letters and combining marks, fold diacritics/ligatures, and make `transliterate_simple` character-aware.
 - [x] 2.2 Read a leftover `%` when units are expanded; keep it for native units.
 - [x] 2.3 Allow a numeric start after a Cyrillic letter-hyphen while keeping the Latin/underscore guard.
-- [x] 2.4 Claim accented Latin letter-digit tokens without disturbing the ASCII camelCase rule.
+- [x] 2.4 Claim accented Latin letter-digit tokens on both routes without disturbing the ASCII camelCase rule; annotate them as `CodeIdentifier` on the native route.
 
 ## 3. Validation
 

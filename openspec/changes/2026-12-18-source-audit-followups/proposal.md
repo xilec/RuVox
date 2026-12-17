@@ -28,6 +28,9 @@ The narrated output still contains those characters, so the audit is not clean.
   (`Société2`, `1ère`, `2ème`), including a capitalized word before digits. Its
   Latin run SHALL use the same folding English path; ASCII camelCase identifiers
   keep their existing owner.
+
+  The `Native` route SHALL leave the token unchanged and annotate it as a code
+  identifier.
 - A bare `%` SHALL read «процент» when the active profile expands units; a
   profile that keeps units native SHALL keep the sign.
 - The numeric layer SHALL allow a digit run after a hyphen preceded by a

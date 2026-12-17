@@ -61,6 +61,9 @@ folding English path and digit runs SHALL be narrated when digits are expanded,
 so no raw Latin letter reaches an alphabet-gated engine. ASCII camelCase
 identifiers SHALL keep their existing owner.
 
+On a `Native` profile, the token SHALL remain unchanged and SHALL be annotated as
+a code-identifier span.
+
 #### Scenario: A French ordinal and a capitalized name with a digit are narrated
 
 - GIVEN the inputs `1ère école` and `Société2` and the GigaEdge profile
@@ -73,6 +76,11 @@ identifiers SHALL keep their existing owner.
 - WHEN the pipeline processes it
 - THEN the output is `два им` and contains no Latin letter or ASCII digit
 
+#### Scenario: Native route annotates the accented token
+
+- GIVEN the input `Société2` and a profile that reads Latin natively
+- WHEN the pipeline processes it
+- THEN the text is unchanged and the token has a code-identifier span
 
 ### Requirement: A bare percent sign follows the units route
 
