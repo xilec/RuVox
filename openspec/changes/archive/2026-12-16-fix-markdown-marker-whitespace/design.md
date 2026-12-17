@@ -44,6 +44,11 @@ A match that overlaps a committed replacement whose current text is not
 whitespace is skipped: the escape pass has already turned `\#` into a literal
 `#`, and the marker must not consume it. Only whitespace entries are absorbed.
 
+The skip check must not rescan the text per marker: each structural pass
+precomputes the non-whitespace replacement byte ranges once and walks the
+sorted matches with a two-pointer scan. A 128 KB Markdown-list case in
+`tts-normalize/tests/perf.rs` keeps that linear.
+
 Alternative rejected: `replace_byte_ranges_around_replacements` with the
 Markdown linker approach. It leaves the collapsed padding in place, producing
 leading spaces on indented headings/bullets and extra spaces in the marker
@@ -77,10 +82,12 @@ those whole-line constructs is a separate change.
 ### D4. Locks
 
 Two pipeline unit tests pin indented/doubled-space numbered markers and the
-remaining migrated markers with doubled spaces. A GigaEdge golden fixture
-(`gigaedge/nested_numbered_list`) pins the normalized nested list and its
-character mapping. The inline-code `TrackedText` unit tests continue to guard
-the absorbing primitive itself.
+remaining migrated markers with doubled spaces. Further regression tests pin
+escaped line-start markers and doubled-space footnote markers. A GigaEdge golden
+fixture (`gigaedge/nested_numbered_list`) pins the normalized nested list and its
+character mapping. A 128 KB Markdown-list case in `tts-normalize/tests/perf.rs`
+guards the linear marker pass. The inline-code `TrackedText` unit tests continue
+to guard the absorbing primitive itself.
 
 ## Risks / Trade-offs
 

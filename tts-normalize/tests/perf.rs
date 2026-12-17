@@ -142,3 +142,27 @@ fn dense_markup_scaling_is_near_linear() {
         "time(2n)={time_2n:?} must be < 4x time(n)={time_n:?}"
     );
 }
+
+/// A Markdown list run exercises the structural marker passes. Every marker
+/// overlaps a collapsed whitespace entry, so a per-match scan of the whole
+/// text would make the pass quadratic.
+#[test]
+fn markdown_list_128kb_normalizes_within_budget() {
+    let _guard = PERF_LOCK
+        .lock()
+        .expect("perf test serialization lock poisoned");
+    let mut pipeline = TTSPipeline::new();
+    let mut input = String::with_capacity(128_064);
+    while input.len() < 128_000 {
+        input.push_str("    1.  Пункт списка\n    2.  Второй пункт\n\n");
+    }
+
+    let start = Instant::now();
+    let _ = pipeline.process_with_char_mapping(&input);
+    let elapsed = start.elapsed();
+
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "128 KB Markdown list normalized in {elapsed:?}, budget is 10 s"
+    );
+}

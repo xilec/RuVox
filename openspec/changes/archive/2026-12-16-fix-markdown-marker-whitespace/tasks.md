@@ -12,6 +12,7 @@
 - [x] 2.3 Route heading, blockquote, bullet, task-list, footnote, template and numbered-list marker passes through the helper.
 - [x] 2.4 Leave whole-line setext and reference-definition constructs on `tracked.sub`.
 - [x] 2.5 Skip a marker match that overlaps a non-whitespace committed replacement.
+- [x] 2.6 Precompute non-whitespace replacement ranges once per structural pass so the skip check stays linear.
 
 ## 3. Verification
 
@@ -22,6 +23,7 @@
 - [x] 3.5 Add the `[Unreleased]` CHANGELOG note.
 - [x] 3.6 Validate and archive the change with the pinned OpenSpec CLI, then run the reviewer pass.
 - [x] 3.7 Address the reviewer finding: keep escaped markers literal and add the footnote doubled-space test.
+- [x] 3.8 Add a 128 KB Markdown-list release perf lock and verify the perf suite.
 
 ## 4. Wrap up
 

@@ -170,6 +170,7 @@ fn byte_to_char_idx(s: &str, byte_offset: usize) -> usize {
 }
 
 /// Convert a codepoint index to the byte offset in a string.
+#[allow(dead_code)]
 pub fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
     s.char_indices()
         .nth(char_idx)
@@ -472,37 +473,23 @@ impl TrackedText {
         self.apply_accepted(accepted);
     }
 
-    /// Whether `[byte_start, byte_end)` overlaps a committed replacement whose
-    /// current text is not whitespace.
+    /// Current byte ranges of committed replacements whose text is not
+    /// whitespace.
     ///
     /// Structural markers absorb a collapsed whitespace run, but they must
     /// keep `TrackedText::sub`'s rule for an escaped literal such as `\#`:
     /// the unescape replacement is not whitespace, so the marker pass has to
-    /// skip that match.
-    pub(crate) fn overlaps_non_whitespace_replacement(
-        &mut self,
-        byte_start: usize,
-        byte_end: usize,
-    ) -> bool {
+    /// skip matches overlapping one of these ranges. Computed once per pass so
+    /// checking all marker matches stays linear.
+    pub(crate) fn non_whitespace_replacement_byte_ranges(&mut self) -> Vec<(usize, usize)> {
         self.flush_pending();
-        let char_start = char_len(&self.current[..byte_start]);
-        let char_end = char_start + char_len(&self.current[byte_start..byte_end]);
-        let first = partition_point(self.offset_entries.len(), |i| {
-            self.entry_current_end(i) <= char_start as i64
-        });
-        for i in first..self.offset_entries.len() {
-            let entry_start = self.entry_current_start(i);
-            if entry_start >= char_end as i64 {
-                break;
-            }
-            let entry_end = self.entry_current_end(i);
-            let start = char_to_byte_idx(&self.current, entry_start as usize);
-            let end = char_to_byte_idx(&self.current, entry_end as usize);
+        let mut ranges = Vec::new();
+        for (start, end) in self.replacement_byte_ranges() {
             if !self.current[start..end].chars().all(char::is_whitespace) {
-                return true;
+                ranges.push((start, end));
             }
         }
-        false
+        ranges
     }
 
     /// Regex substitution with a callback, tracking positions for `CharMapping`.

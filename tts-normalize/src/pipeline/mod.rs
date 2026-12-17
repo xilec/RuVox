@@ -1663,13 +1663,18 @@ impl TTSPipeline {
     ) where
         F: FnMut(&regex::Captures<'_>) -> String,
     {
+        let blocked = tracked.non_whitespace_replacement_byte_ranges();
         let snapshot = tracked.text().to_string();
         let mut ranges = Vec::new();
+        let mut blocked_index = 0;
         for caps in pattern.captures_iter(&snapshot) {
             let whole = caps.get(0).expect("whole match");
             // An escaped literal (`\#`, `1\.`) is not structure: keep the
             // rule `TrackedText::sub` has for any non-whitespace replacement.
-            if tracked.overlaps_non_whitespace_replacement(whole.start(), whole.end()) {
+            while blocked_index < blocked.len() && blocked[blocked_index].1 <= whole.start() {
+                blocked_index += 1;
+            }
+            if blocked_index < blocked.len() && blocked[blocked_index].0 < whole.end() {
                 continue;
             }
             ranges.push((whole.start(), whole.end(), replacement(&caps)));
