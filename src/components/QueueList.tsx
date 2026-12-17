@@ -352,6 +352,9 @@ function QueueItem({
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelect(entry);
+          if (e.key === 'Enter' && canPlay) {
+            onPlay(entry.id);
+          }
         }
       }}
     >
@@ -443,6 +446,7 @@ export function QueueList({ onRegenerate }: QueueListProps) {
   const [playingId, setPlayingId] = useState<EntryId | null>(null);
   const [playingVisible, setPlayingVisible] = useState(true);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const { selectedId, setSelectedEntry } = useSelectedEntry();
   const { query } = useSearchQuery();
   const filteredEntries = useMemo(() => {
@@ -607,6 +611,70 @@ export function QueueList({ onRegenerate }: QueueListProps) {
     return () => observer.disconnect();
   }, [playingId, filteredEntries]);
 
+  const filteredEntriesRef = useRef(filteredEntries);
+  const selectedIdRef = useRef(selectedId);
+  const handlePlayRef = useRef<(id: string) => Promise<void>>(() => Promise.resolve());
+
+  useEffect(() => {
+    filteredEntriesRef.current = filteredEntries;
+  }, [filteredEntries]);
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const active = document.activeElement as HTMLElement | null;
+      const container = containerRef.current;
+      const searchInput = document.querySelector<HTMLInputElement>('[data-search-input]');
+      const inContainer = !!container && !!active && container.contains(active);
+      const inSearch = !!searchInput && active === searchInput;
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && !(e.key === 'Enter' && inSearch)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.isComposing) return;
+      if (!inContainer && !inSearch) return;
+      const list = filteredEntriesRef.current;
+      if (list.length === 0) return;
+      if (e.key === 'Enter' && inSearch) {
+        const selected = list.find((entry) => entry.id === selectedIdRef.current);
+        if (
+          selected !== undefined &&
+          (selected.status === 'ready' || selected.status === 'playing')
+        ) {
+          e.preventDefault();
+          void handlePlayRef.current(selected.id);
+        }
+        return;
+      }
+      const idx = list.findIndex((entry) => entry.id === selectedIdRef.current);
+      if (e.key === 'ArrowUp' && idx === 0) {
+        e.preventDefault();
+        searchInput?.focus();
+        return;
+      }
+      const nextIdx =
+        e.key === 'ArrowDown'
+          ? idx < 0
+            ? 0
+            : Math.min(list.length - 1, idx + 1)
+          : idx < 0
+            ? list.length - 1
+            : Math.max(0, idx - 1);
+      if (nextIdx === idx && idx >= 0) return;
+      const next = list[nextIdx];
+      if (!next) return;
+      e.preventDefault();
+      setSelectedEntry(next);
+      const card = container?.querySelector<HTMLElement>(
+        `[data-entry-id="${CSS.escape(next.id)}"]`,
+      );
+      if (card) card.focus();
+      card?.scrollIntoView({ block: 'nearest' });
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [setSelectedEntry]);
+
   const handleJumpToPlaying = useCallback(() => {
     if (!playingId || !viewportRef.current) return;
     if (selectedId !== playingId) {
@@ -630,6 +698,10 @@ export function QueueList({ onRegenerate }: QueueListProps) {
       });
     }
   }, [tt]);
+
+  useEffect(() => {
+    handlePlayRef.current = handlePlay;
+  }, [handlePlay]);
 
   const handleCancelSynthesis = useCallback(async (id: string) => {
     if (cancellingIdsRef.current.has(id)) return;
@@ -729,7 +801,7 @@ export function QueueList({ onRegenerate }: QueueListProps) {
   );
 
   return (
-    <div className={classes.container}>
+    <div className={classes.container} ref={containerRef}>
       {entries.length === 0 ? (
         <Text c="dimmed" size="sm" ta="center" mt="md">
           {tt('queue.empty')}

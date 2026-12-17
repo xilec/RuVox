@@ -32,7 +32,7 @@ While content is dragged over the window, AppShell SHALL render a full-window dr
 #### Scenario: Search hotkey focuses the queue filter
 
 - GIVEN the application window is focused
-- WHEN the user presses Ctrl+F (or Cmd+F)
+- WHEN the user presses Ctrl+F (or Cmd+F), or the same physical key in a non-Latin layout (e.g. Ctrl+а on a Russian layout)
 - THEN focus moves to the "Поиск по записям" input and the webview's built-in find-in-page is suppressed
 
 ### Requirement: Brand mark and accent discipline
@@ -58,6 +58,8 @@ Each queue item SHALL show a 60-character preview of `original_text`, the durati
 Right-clicking an item SHALL open a context menu with "Воспроизвести", "Сохранить аудио как…", "Перегенерировать аудио" and "Удалить". The "Сохранить аудио как…" item SHALL be enabled under the same gate as Play (`ready`/`playing` entries). Activating it SHALL call `commands.pickExportAudioPath(entryId)`; a `null` result (cancelled dialog) SHALL be a silent no-op; a chosen path SHALL be handed to `commands.exportAudio(entryId, path)`, and on success a confirmation notification SHALL show the target path. Failures SHALL surface the localized red error notification. Deletion MUST be confirmed via `modals.openConfirmModal` before calling `commands.deleteEntry`.
 
 The navbar search input SHALL filter entries case-insensitively by `original_text` substring; when the playing entry is scrolled out of view, a floating "К читаемому" button SHALL appear that selects and scrolls to the playing entry.
+
+Arrow keys SHALL navigate the (filtered) queue: `↑`/`↓` move the selection and, when focus is in the search field, move focus to the selected card; `↑` on the first record returns focus to the search field. `Tab`/`Shift+Tab` move focus between records and card buttons; `Enter` starts playback of the focused record when its audio is ready/playing; `Space` selects the record. `Enter` pressed in the search field starts playback of the selected ready/playing record.
 
 #### Scenario: New entry appears at the top
 
@@ -120,7 +122,7 @@ The system SHALL provide playback controls in `src/components/Player.tsx` as a w
 
 The Player SHALL synchronize its state from `events.playbackStarted`, `playbackPaused`, `playbackStopped`, `playbackFinished` and `playbackPosition`. The position slider MUST apply optimistic updates while dragging (`draggingRef`) and seek only on `onChangeEnd`.
 
-Hotkeys via `useHotkeys` SHALL be: `Space` (play/pause), `ArrowLeft` (seek −5 s), `ArrowRight` (seek +5 s). The mouse wheel over the speed input SHALL adjust speed by ±0.1 using a native non-passive wheel listener.
+Hotkeys via `useHotkeys` SHALL be: `Space` (play/pause), `ArrowLeft` (seek −5 s), `ArrowRight` (seek +5 s), `[`/`]` (speed ∓0.1, also `х`/`ъ` on a Russian layout). The mouse wheel over the speed input SHALL adjust speed by ±0.1 using a native non-passive wheel listener.
 
 #### Scenario: Space toggles playback
 

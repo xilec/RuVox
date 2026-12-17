@@ -5,6 +5,17 @@ Notable changes in RuVox, in chronological order.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
+## [Unreleased]
+
+### Added
+
+- **Queue navigation with the keyboard.** `↑`/`↓` move the selection through
+  the queue (also from the search field); `Tab`/`Shift+Tab` move focus between
+  records and card buttons; `Enter` starts playback of a ready record, `Space`
+  selects the focused record.
+
+- **Playback speed hotkeys.** `[`/`]` (and `х`/`ъ` on a Russian layout)
+  decrease/increase playback speed by 0.1.
 
 ### Fixed
 
