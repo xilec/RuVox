@@ -28,15 +28,12 @@ changing profiles or engine alphabets.
 
 ### D1. Fold diacritics in the English word phase, not globally
 
-`re_english_words` becomes `\b([\p{Latin}]+)\b`, so `Société` and `Lourenço` are
-whole words instead of ASCII fragments. The narrated path folds precomposed
-Latin accents with NFD (`é` → `e`, `ç` → `c`) and maps common non-decomposing
-letters/ligatures (`æ`, `œ`, `ß`, `ø`, `ł`, `đ`, `ð`, `þ`, `ħ`, `ı`, `ŋ`, `ŧ`,
-`ſ`). Folding only ASCII-base Latin and skipping non-Latin keeps Cyrillic `й`
-intact. The scan must not be a global replacement because the `Native` route has
-to preserve the original spelling and mark the word `ProseLatin`.
-`transliterate_simple` also walks characters instead of bytes so a remaining
-non-ASCII character cannot be corrupted.
+`re_english_words` becomes `\b([\p{Latin}][\p{Latin}\p{M}]*)\b`, so precomposed and decomposed `Société` / `Lourenço` are whole words instead of ASCII fragments. The narrated path composes the input with NFC first, then folds each character with NFKD + compatibility recursion (`é` → `e`, `ç` → `c`, `ǆ` → `dz`, `ﬁ` → `fi`) and maps common non-decomposing letters/ligatures (`æ`, `œ`, `ß`, `ø`, `ł`, `đ`, `ð`, `þ`, `ħ`, `ı`, `ŋ`, `ŧ`, `ſ`). Marks attached to a foldable base are dropped (including lowercase `İ` → `i` + combining dot); non-Latin characters and their marks are left untouched, so a Cyrillic `й` is not reduced to `и`. The scan must not be a global replacement because the `Native` route has to preserve the original spelling and mark the word `ProseLatin`.
+`transliterate_simple` also walks characters instead of bytes so a remaining non-ASCII character cannot be corrupted.
+
+### D4. Accented Latin alphanumeric tokens get their own scan
+
+`re_mixed_alnum` stays the ASCII/case-rule owner, so camelCase identifiers still belong to the identifier phase. `re_accented_alnum` matches any Latin word+digit or digit+Latin-word shape (including a capitalized word before digits), and the caller keeps only matches that are not all-ASCII. `mixed_alnum_reading` now passes through runs only when every character is Cyrillic (`is_cyrillic`), and routes non-ASCII Latin runs to `english_word_reading`; the previous `!run.is_ascii()` branch would have passed accented Latin through raw.
 
 ### D2. Percent follows the units route
 

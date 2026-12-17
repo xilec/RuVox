@@ -3027,6 +3027,7 @@ fn a_number_before_a_cyrillic_letter_is_read() {
         ("из таблиц 1 и 1а", "из таблиц один и один а"),
         ("1а, 2б и 10в", "один а, два б и десять в"),
         ("2ГИС ведет", "два ГИС ведет"),
+        ("а1", "а один"),
     ] {
         let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
         assert_eq!(out.text, expected, "source {source:?}");
@@ -3055,6 +3056,8 @@ fn accented_latin_words_are_narrated() {
             "сосит дес трамвэйс алджеринс",
         ),
         ("Lourenço Marques", "лауренко марквес"),
+        ("Socie\u{301}te\u{301}", "сосит"),
+        ("İstanbul", "истанбул"),
     ] {
         let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
         assert_eq!(out.text, expected, "source {source:?}");
@@ -3065,6 +3068,28 @@ fn accented_latin_words_are_narrated() {
     assert_eq!(native.text, "Société");
     assert_eq!(native.spans.len(), 1);
     assert_eq!(native.spans[0].kind, SpanKind::ProseLatin);
+
+    let native_decomposed =
+        pipeline.process_for_engine("Socie\u{301}te\u{301}", &profiles::TERATTS_PROFILE);
+    assert_eq!(native_decomposed.text, "Socie\u{301}te\u{301}");
+    assert_eq!(native_decomposed.spans.len(), 1);
+    assert_eq!(native_decomposed.spans[0].kind, SpanKind::ProseLatin);
+}
+
+/// Accented Latin letter-digit tokens are not claimed by the ASCII mixed scan,
+/// and a capitalized word before digits has no camelCase identifier owner.
+#[test]
+fn accented_latin_tokens_with_digits_are_read() {
+    let mut pipeline = TTSPipeline::new();
+    for (source, expected) in [
+        ("1ère école", "один ир екоул"),
+        ("2ème", "два им"),
+        ("Société2", "сосит два"),
+    ] {
+        let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+        assert_only_engine_alphabet(&out.text, source);
+    }
 }
 
 /// A Cyrillic name followed by a hyphenated year is not a Latin identifier; the
@@ -3082,6 +3107,9 @@ fn a_cyrillic_name_with_a_hyphenated_year_is_narrated() {
 
     let latin = pipeline.process_for_engine("UTF-8 and GLM-5", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(latin.text, "ю ти эф восемь энд джи эл эм пять");
+
+    let native_digits = pipeline.process_for_engine("Кимберли-1882", &profiles::NATIVE_EN_PROFILE);
+    assert_eq!(native_digits.text, "Кимберли-1882");
 }
 
 /// A bare percent sign in a heading is not attached to a number; when units are
@@ -3097,6 +3125,8 @@ fn a_bare_percent_sign_is_spoken_when_units_are_expanded() {
     assert_only_engine_alphabet(&out.text, "bare-percent");
 
     let native = pipeline.process_for_engine("12.5%", &profiles::NATIVE_EN_PROFILE);
+    let native_bare = pipeline.process_for_engine("%", &profiles::NATIVE_EN_PROFILE);
+    assert_eq!(native_bare.text, "%");
     assert_eq!(native.text, "12.5%");
 }
 

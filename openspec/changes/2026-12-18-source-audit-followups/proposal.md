@@ -16,12 +16,18 @@ The narrated output still contains those characters, so the audit is not clean.
 
 ## What Changes
 
-- The English word scan SHALL match Unicode Latin letters, not only ASCII, so an
-  accented word is one prose word. On a `Narrate` profile, Latin diacritics and
-  common ligatures SHALL fold to their ASCII base before lookup/transliteration;
-  `Société` reads «сосит», `Lourenço` reads «лауренко». Non-Latin characters
-  stay untouched, and the `Native` route keeps the original spelling with a
-  `ProseLatin` annotation.
+- The English word scan SHALL match Unicode Latin letters and combining marks,
+  not only ASCII, so an accented word is one prose word whether the accent is
+  precomposed or decomposed. On a `Narrate` profile, Latin diacritics, attached
+  combining marks and common ligatures SHALL fold to their ASCII base before
+  lookup/transliteration; `Société` reads «сосит», `Lourenço` reads «лауренко».
+  Non-Latin characters stay untouched, and the `Native` route keeps the original
+  spelling with a `ProseLatin` annotation.
+- On a `Narrate` profile, the mixed-token phase SHALL also claim an accented
+  Latin letter-digit token
+  (`Société2`, `1ère`, `2ème`), including a capitalized word before digits. Its
+  Latin run SHALL use the same folding English path; ASCII camelCase identifiers
+  keep their existing owner.
 - A bare `%` SHALL read «процент» when the active profile expands units; a
   profile that keeps units native SHALL keep the sign.
 - The numeric layer SHALL allow a digit run after a hyphen preceded by a

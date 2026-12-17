@@ -28,7 +28,7 @@ use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
 use crate::pipeline::normalizers::urls::{URLPathNormalizer, is_known_tld};
 use crate::pipeline::numeric::{
-    NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word, fraction_words,
+    NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word, fraction_words, is_cyrillic,
 };
 use crate::pipeline::spans::{
     RecordedSpan, byte_to_char_offsets, debug_assert_spans, record_byte_ranges, record_native,
@@ -462,7 +462,7 @@ fn re_english_words() -> &'static Regex {
     // Single letters included: a lone "x" or "I" must also become speakable
     // Cyrillic (read by letter name in process_english_tracked). Accented Latin
     // letters belong to the word so `Société` folds to a single reading.
-    RE.get_or_init(|| Regex::new(r"\b([\p{Latin}]+)\b").expect("valid regex"))
+    RE.get_or_init(|| Regex::new(r"\b([\p{Latin}][\p{Latin}\p{M}]*)\b").expect("valid regex"))
 }
 
 fn re_mixed_alnum() -> &'static Regex {
@@ -477,6 +477,20 @@ fn re_mixed_alnum() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(
             r"\b(?:[a-z]+\d+[a-z0-9]*|[A-Z]+\d+[A-Z0-9]*|\d+[a-z]+[a-z0-9]*|\d+[A-Z]+[A-Z0-9]*|[а-яёА-ЯЁ]+\d+[0-9а-яёА-ЯЁ]*|\d+[а-яёА-ЯЁ]+[0-9а-яёА-ЯЁ]*)\b",
+        )
+        .expect("valid regex")
+    })
+}
+
+/// Latin tokens that carry a diacritic or combining mark and a digit
+/// (`Société2`, `1ère`, `2ème`). The ASCII case rule in [`re_mixed_alnum`]
+/// remains the owner of camelCase identifiers; this scan adds only non-ASCII
+/// Latin tokens, which the caller selects by `!is_ascii()`.
+fn re_accented_alnum() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"\b(?:\p{Latin}[\p{Latin}\p{M}]*\d+[\p{Latin}\p{M}0-9]*|\d+\p{Latin}[\p{Latin}\p{M}]*[\p{Latin}\p{M}0-9]*)\b",
         )
         .expect("valid regex")
     })
@@ -2036,13 +2050,15 @@ impl TTSPipeline {
                 } else {
                     parts.push(run);
                 }
-            } else if !run.is_ascii() {
+            } else if run.chars().all(is_cyrillic) {
                 // Cyrillic letters are already readable by the engine; only
                 // the digit run needs words. Joining the runs with a space
                 // separates them: `1а` reads «один а».
                 parts.push(run);
             } else if run.len() == 1 {
                 parts.push(CodeIdentifierNormalizer::spell_abbreviation(&run));
+            } else if !run.is_ascii() {
+                parts.push(self.english_word_reading(&run));
             } else if let Some(reading) = self.code_normalizer.builtin_reading(&run.to_lowercase())
             {
                 parts.push(reading.to_string());
@@ -2104,6 +2120,21 @@ impl TTSPipeline {
                 self.mixed_alnum_reading(m.as_str(), expand_digits),
             )
         }));
+        matches.extend(
+            re_accented_alnum()
+                .captures_iter(&snapshot)
+                .filter_map(|caps| {
+                    let m = caps.get(0).unwrap();
+                    if m.as_str().is_ascii() {
+                        return None;
+                    }
+                    Some((
+                        m.start(),
+                        m.end(),
+                        self.mixed_alnum_reading(m.as_str(), expand_digits),
+                    ))
+                }),
+        );
         matches.retain(|(start, end, _)| !overlaps_ranges(&protected, *start, *end));
         matches.sort_unstable_by_key(|(start, _, _)| *start);
 
