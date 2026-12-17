@@ -120,6 +120,11 @@ export function AppShell() {
       () => searchInputRef.current?.focus(),
       { preventDefault: true },
     ],
+    [
+      'mod+а',
+      () => searchInputRef.current?.focus(),
+      { preventDefault: true },
+    ],
   ]);
 
   function onNavResizeDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -792,6 +797,7 @@ export function AppShell() {
           </Group>
           <TextInput
             ref={searchInputRef}
+            data-search-input
             placeholder={tt('app.search.placeholder')}
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}

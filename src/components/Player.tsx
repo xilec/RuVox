@@ -237,6 +237,10 @@ export function Player({ onOpenSettings }: PlayerProps = {}) {
     ['Space', (e) => { e.preventDefault(); void handlePlayPause(); }],
     ['ArrowLeft', (e) => { e.preventDefault(); void handleSeek(Math.max(0, state.position - 5)); }],
     ['ArrowRight', (e) => { e.preventDefault(); void handleSeek(Math.min(state.duration || 0, state.position + 5)); }],
+    ['[', (e) => { e.preventDefault(); void handleSpeedChange(Math.round((speedRef.current - 0.1) * 10) / 10); }],
+    [']', (e) => { e.preventDefault(); void handleSpeedChange(Math.round((speedRef.current + 0.1) * 10) / 10); }],
+    ['х', (e) => { e.preventDefault(); void handleSpeedChange(Math.round((speedRef.current - 0.1) * 10) / 10); }],
+    ['ъ', (e) => { e.preventDefault(); void handleSpeedChange(Math.round((speedRef.current + 0.1) * 10) / 10); }],
   ]);
 
   const maxProgress = state.duration > 0 ? state.duration : 1;

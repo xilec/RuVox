@@ -10,6 +10,10 @@
   background-color: var(--mantine-color-default-hover);
 }
 
+.item:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-5);
+  outline-offset: -2px;
+}
 .itemSelected {
   background-color: var(--mantine-color-default-hover);
   border-color: var(--mantine-color-default-border);
