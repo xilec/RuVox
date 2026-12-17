@@ -1,5 +1,6 @@
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
+use unicode_normalization::UnicodeNormalization;
 
 /// English letter names — the single home for letter-name readings
 /// (issue #120). Used by abbreviation spelling, code-identifier spelling,
@@ -429,6 +430,53 @@ pub fn curated_reading(lower: &str) -> Option<&'static str> {
         .or_else(|| ENGLISH_WORDS.get(lower))
         .or_else(|| FUNCTION_WORDS.get(lower))
         .copied()
+}
+
+/// Fold Latin diacritics and common ligatures to their ASCII base letters.
+///
+/// Latin prose reaches the English-word phase as it was written; French names
+/// such as `Société` or `Lourenço` must fold before transliteration so the
+/// ASCII spelling rules can read the whole word. Non-Latin characters
+/// (Cyrillic, Greek) are left untouched, so a Cyrillic `й` is not reduced to
+/// `и`.
+pub(crate) fn fold_latin_diacritics(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for character in text.chars() {
+        let ligature = match character {
+            'ß' => Some("ss"),
+            'æ' | 'Æ' => Some("ae"),
+            'œ' | 'Œ' => Some("oe"),
+            'ø' | 'Ø' => Some("o"),
+            'ł' | 'Ł' => Some("l"),
+            'đ' | 'Đ' | 'ð' | 'Ð' => Some("d"),
+            'þ' | 'Þ' => Some("th"),
+            'ħ' | 'Ħ' => Some("h"),
+            'ı' => Some("i"),
+            'ŋ' | 'Ŋ' => Some("n"),
+            'ŧ' | 'Ŧ' => Some("t"),
+            'ſ' => Some("s"),
+            _ => None,
+        };
+        if let Some(replacement) = ligature {
+            folded.push_str(replacement);
+            continue;
+        }
+        if character.is_ascii() {
+            folded.push(character);
+            continue;
+        }
+        let mut decomposed = character.nfd();
+        let first = decomposed.next();
+        let combining_only = decomposed.all(|mark| ('\u{0300}'..='\u{036F}').contains(&mark));
+        if combining_only {
+            if let Some(base) = first.filter(|base| base.is_ascii_alphabetic()) {
+                folded.push(base);
+                continue;
+            }
+        }
+        folded.push(character);
+    }
+    folded
 }
 
 /// Common function words whose reading the spelling rules get wrong.
@@ -863,7 +911,7 @@ impl EnglishNormalizer {
             return text.to_string();
         }
 
-        let text_lower = text.to_lowercase();
+        let text_lower = fold_latin_diacritics(&text.to_lowercase());
 
         // 1. Built-in curated tables: IT_TERMS, then everyday English words.
         if let Some(v) = IT_TERMS.get(text_lower.as_str()) {
@@ -874,7 +922,7 @@ impl EnglishNormalizer {
         }
 
         // 2. Bounded morphology for known IT stems (base reading + suffix reading)
-        if let Some(composed) = self.compose_inflection(text) {
+        if let Some(composed) = self.compose_inflection(&text_lower) {
             return composed;
         }
 
@@ -1007,20 +1055,22 @@ fn es_reading_is_syllabic(stem: &str) -> bool {
 /// `ck`/`qu`/`x`/`-le`, and the common `-age`/`-ive`/`-ate`/`-ade` endings.
 pub fn transliterate_simple(input: &str) -> String {
     let input_lower = input.to_lowercase();
-    let bytes = input_lower.as_bytes();
     let mut result = String::with_capacity(input_lower.len() * 2);
-    let mut i = 0;
+    let mut chars = input_lower.chars().peekable();
 
-    while i < bytes.len() {
-        if bytes[i].is_ascii_alphabetic() {
-            let start = i;
-            while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-                i += 1;
+    while let Some(character) = chars.next() {
+        if character.is_ascii_alphabetic() {
+            let mut word = String::from(character);
+            while let Some(next) = chars.peek().copied() {
+                if !next.is_ascii_alphabetic() {
+                    break;
+                }
+                word.push(next);
+                chars.next();
             }
-            result.push_str(&transliterate_word(&input_lower[start..i]));
+            result.push_str(&transliterate_word(&word));
         } else {
-            result.push(bytes[i] as char);
-            i += 1;
+            result.push(character);
         }
     }
 

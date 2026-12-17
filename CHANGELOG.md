@@ -38,6 +38,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   share one run (`1.5–2.5M` reads «от полутора до двух с половиной эм»).
   GigaEdge no longer reports the leftover digits or glued letter as unreadable.
 
+- **A number with a glued Cyrillic letter is read as a table label.** `Таблица
+  1а` reads «Таблица один а» and the reported `**Таблица 1а. Доколониальные
+  города и Эфиопия**` line no longer leaves the digit for GigaEdge; a Cyrillic
+  letter run glued to digits (`2ГИС`, `а1`) is split and read the same way.
+
+- **Accented Latin words are transliterated.** `Société` and `Lourenço` now read
+  in Russian (for example «сосит» and «лауренко») instead of leaving Latin
+  letters that GigaEdge cannot read.
+
+- **A bare `%` in a heading is spoken.** With units expanded, `Владение
+  техникой, % домохозяйств` reads «Владение техникой, процент домохозяйств»; a
+  profile that reads units natively keeps the sign.
+
+- **A hyphenated year after a Cyrillic name is read.** `Кимберли-1882,
+  Иджора-1923` reads «Кимберли-тысяча восемьсот восемьдесят два,
+  Иджора-тысяча девятьсот двадцать три» instead of leaving the digits.
+
 ## [0.7.1] — 2026-12-15 — Normalization Polish
 
 ### Added

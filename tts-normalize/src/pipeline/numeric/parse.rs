@@ -7,6 +7,7 @@
 //! parser does not classify: it records the shape and leaves the reading to
 //! [`super::read`], so a construct is either consumed whole or not at all.
 
+use super::context::is_cyrillic;
 use super::lexicon::{self, Currency, DEGREE, DEGREE_CELSIUS, Reference, Scale, UNIT_TOKENS, Unit};
 
 /// First year the layer reads as a calendar year.
@@ -516,10 +517,10 @@ fn digit_start_allowed(text: &str, pos: usize) -> bool {
         return false;
     }
     if prev == '-' {
-        return !text[..pos - 1]
+        return text[..pos - 1]
             .chars()
             .next_back()
-            .is_some_and(|c| c.is_alphabetic() || c == '_');
+            .is_none_or(|c| is_cyrillic(c) || (!c.is_alphabetic() && c != '_'));
     }
     true
 }
@@ -1050,7 +1051,7 @@ fn parse_plain(
         }
     }
 
-    // A digit glued to a letter is an alphanumeric token ("3d", "42x") that the
+    // A digit glued to a letter is an alphanumeric token ("3d", "42x", "1а") that the
     // mixed-token phase reads as a whole; a known unit ("100MB") already
     // claimed the letters above. A Greek letter is not an identifier part: in a
     // formula the number stands on its own ("2π" reads «два пи»).

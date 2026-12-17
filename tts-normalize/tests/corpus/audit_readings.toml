@@ -239,3 +239,31 @@ subcategory = "dictionary"
 status = "locked"
 input = "макс width"
 expected = "макс видс"
+
+[[case]]
+id = "audit_readings/french-accented-latin"
+subcategory = "latin"
+status = "locked"
+input = "Société des tramways algériens"
+expected = "сосит дес трамвэйс алджеринс"
+
+[[case]]
+id = "audit_readings/portuguese-accented-latin"
+subcategory = "latin"
+status = "locked"
+input = "Lourenço Marques"
+expected = "лауренко марквес"
+
+[[case]]
+id = "audit_readings/bare-percent"
+subcategory = "percent"
+status = "locked"
+input = "Владение техникой, % домохозяйств"
+expected = "Владение техникой, процент домохозяйств"
+
+[[case]]
+id = "audit_readings/cyrillic-hyphen-year"
+subcategory = "hyphen"
+status = "locked"
+input = "Кимберли-1882, Иджора-1923"
+expected = "Кимберли-тысяча восемьсот восемьдесят два, Иджора-тысяча девятьсот двадцать три"
