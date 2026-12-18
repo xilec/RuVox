@@ -2038,7 +2038,11 @@ SHALL NOT be rewritten by any narrating phase. A fragment routed `Narrate`
 SHALL NOT be annotated as native, and SHALL NOT be presented to the adapter as
 something to read. A native identifier SHALL stay verbatim even when the
 effective prose route is `Narrate`: the identifier route is the profile's
-decision and the English block SHALL NOT re-read it.
+decision and the English block SHALL NOT re-read it. Native routing covers
+Latin letters only: when the profile expands digits (`digits: Expanded`), a
+token containing a digit SHALL be narrated as specified by the letter-digit
+tokens requirement instead of staying verbatim, because the model alphabet has
+no digit.
 
 #### Scenario: Identifier routed Native survives verbatim
 
@@ -2061,6 +2065,15 @@ decision and the English block SHALL NOT re-read it.
 - WHEN the pipeline processes "Kubernetes и getUserData()"
 - THEN "Kubernetes" is transliterated with no native span, while "getUserData"
   stays Latin and carries an identifier span
+
+#### Scenario: Digit-bearing native fragment is narrated
+
+- GIVEN the TeraTTS profile, which routes Latin prose and identifiers `Native`
+  and expands digits
+- WHEN the pipeline processes "C602 и Wav2Vec2 и getUserData"
+- THEN "C602" and "Wav2Vec2" are narrated with no digit or Latin letter left
+  and carry no native span, while "getUserData" stays Latin and carries an
+  identifier span
 
 #### Scenario: Code block routed Native survives verbatim
 
@@ -2213,14 +2226,15 @@ inside such a token as a filesystem path separator.
 The pipeline SHALL recognize a token that mixes ASCII Latin letters and digits
 (`p95`, `v2`, `x86`, `sha256`, `H264`, `3d`) in the English-word phase.
 
-When the active profile routes Latin prose `Narrate`, the token SHALL be
-replaced by speakable Cyrillic. A curated whole-token reading SHALL win when
-one exists (`mp3` → "эм пэ три"). Otherwise the token SHALL be split into
-maximal letter and digit runs, and each run SHALL be read by its existing
-owner: a single letter by its letter name, a curated code word by its
-`CODE_WORDS` reading, any other letter run by the English-word resolution
-order, and a digit run as Russian numerals. The readings SHALL be joined with
-single spaces, and the output SHALL contain no ASCII Latin letters.
+When the active profile expands digits (`digits: Expanded`), the token SHALL be
+replaced by speakable Russian on every prose route, including `Native`. A
+curated whole-token reading SHALL win when one exists (`mp3` → "эм пэ три").
+Otherwise the token SHALL be split into maximal letter and digit runs, and each
+run SHALL be read by its existing owner: a single letter by its letter name, a
+curated code word by its `CODE_WORDS` reading, any other letter run by the
+English-word resolution order, and a digit run as Russian numerals. The
+readings SHALL be joined with single spaces, and the output SHALL contain no
+ASCII Latin letters or digits for the token.
 
 A token whose letter run mixes letter cases and ends with a digit run (`Qwen4`,
 `Web3`, `getUserData2`, `ChatGPT4`), and an all-caps run followed by a digit run
@@ -2230,7 +2244,7 @@ with single spaces plus the digit run as Russian numerals (`Qwen4` → «кве�
 четыре», `getUserData2` → «гет юзер дата два»). A dot between two digit runs of
 the suffix SHALL read as «точка» (`Qwen2.5` → «квен два точка пять»). The
 letter-digit split SHALL NOT own a token that matches either shape, and the
-output for it SHALL contain no ASCII Latin letters.
+output for it SHALL contain no ASCII Latin letters or digits.
 
 A token made only of ASCII hex characters (`0-9a-f`, either case) with at
 least six characters, at least one digit and at least one letter is a commit
@@ -2243,11 +2257,22 @@ token SHALL be treated as one unit — `50c6792` reads «пять ноль си 
 that is all digits, or all letters, or contains a character outside `[0-9a-f]`
 SHALL NOT match this rule and keeps the split reading.
 
-When the active profile routes Latin prose `Native`, the token SHALL survive
+When the active profile expands digits, a token that mixes letters and digits
+SHALL NOT survive verbatim even when the active profile routes Latin prose and
+identifiers `Native` (`TeraTTSv2`): the model alphabet has no digit, so the
+token SHALL be narrated as on the `Narrate` route and SHALL NOT receive a
+native code-identifier or prose-Latin span. This covers the mixed-token shapes
+above and digit-bearing identifiers owned by the identifier phase (`Wav2Vec2`,
+`getUserData2`, `UTF-8`, `GLM-5`, `my_app2`, `b7cd7a19`): the identifier route
+SHALL leave verbatim and annotate only identifiers without digits.
+
+When the active profile leaves digits `Native`, a digit run SHALL be left as
+written: on a `Narrate` prose route the letter runs are narrated and the digits
+survive (`p95` → «пи 95»); on a `Native` prose route the token SHALL survive
 unchanged and SHALL be annotated as a code-identifier span carrying the
-profile's native language; the number phase SHALL NOT split it. A mixed-case
-token with a digit suffix (`Qwen4`, `getUserData2`) and an all-caps run with a
-lower-case tail (`GPT4o`) SHALL be annotated the same way.
+profile's native language, and the number phase SHALL NOT split it. A
+mixed-case token with a digit suffix (`Qwen4`, `getUserData2`) and an all-caps
+run with a lower-case tail (`GPT4o`) SHALL be annotated the same way.
 
 #### Scenario: Lowercase token is narrated
 
@@ -2283,10 +2308,42 @@ lower-case tail (`GPT4o`) SHALL be annotated the same way.
 
 #### Scenario: Native route leaves and annotates the token
 
-- GIVEN the input `p95 и sha256` and a profile that routes Latin prose `Native`
+- GIVEN the input `p95 и sha256` and a profile with `digits: Native` that
+  routes Latin prose `Native`
 - WHEN the pipeline processes it
 - THEN the text is unchanged and both tokens carry code-identifier spans with
   the profile's native language
+
+#### Scenario: Digits Native on a narrating route leaves the digit run
+
+- GIVEN the input `p95` and a profile with `digits: Native` that routes Latin
+  prose `Narrate`
+- WHEN the pipeline processes it
+- THEN the output is `пи 95`: the letter run is narrated and the digits stay as
+  written
+
+#### Scenario: TeraTTS reads the reported letter-digit token
+
+- GIVEN the TeraTTS profile and the input `Taylor C602`
+- WHEN the pipeline processes it
+- THEN the output is `Taylor си шестьсот два`: `Taylor` stays Latin with a
+  prose-Latin span, `C602` becomes Russian with no digit, and no native span
+  covers it
+
+#### Scenario: TeraTTS reads digit-bearing identifiers
+
+- GIVEN the TeraTTS profile and the input `Wav2Vec2, getUserData2 и getUserData`
+- WHEN the pipeline processes it
+- THEN the two digit-bearing identifiers read `вав два век два` and `гет юзер
+  дата два` with no digit or Latin letter left and no native span, while
+  `getUserData` stays Latin and carries an identifier span
+
+#### Scenario: TeraTTS reads Cyrillic and accented letter-digit tokens
+
+- GIVEN the TeraTTS profile and the input `1а и Société2`
+- WHEN the pipeline processes it
+- THEN the output is `один а и сосит два` with no digit or Latin letter left
+  for either token and no native span
 
 #### Scenario: Mixed-case identifier is not split
 
@@ -2315,8 +2372,8 @@ lower-case tail (`GPT4o`) SHALL be annotated the same way.
 
 #### Scenario: The native route keeps and annotates a mixed-case token
 
-- GIVEN the input `Qwen4 и getUserData2` and a profile that routes Latin prose
-  `Native`
+- GIVEN the input `Qwen4 и getUserData2` and a profile with `digits: Native`
+  that routes Latin prose `Native`
 - WHEN the pipeline processes it
 - THEN the text is unchanged and both tokens carry code-identifier spans with
   the profile's native language
