@@ -496,13 +496,27 @@ impl TrackedText {
     ///
     /// Matches that overlap already-replaced regions are skipped — exactly
     /// replicating Python `TrackedText.sub` behaviour.
-    pub fn sub<F>(&mut self, pattern: &regex::Regex, mut replacer: F)
+    pub fn sub<F>(&mut self, pattern: &regex::Regex, replacer: F)
     where
+        F: FnMut(&regex::Captures) -> String,
+    {
+        self.sub_matching(pattern, |_| true, replacer);
+    }
+
+    /// Regex substitution with a match filter, tracking positions for
+    /// `CharMapping`.
+    ///
+    /// Matches rejected by `keep` stay untouched. Accepted matches that overlap
+    /// already-replaced regions are skipped — exactly replicating Python
+    /// `TrackedText.sub` behaviour.
+    pub fn sub_matching<P, F>(&mut self, pattern: &regex::Regex, mut keep: P, mut replacer: F)
+    where
+        P: FnMut(&regex::Captures) -> bool,
         F: FnMut(&regex::Captures) -> String,
     {
         self.flush_pending();
 
-        // Take the text out for iteration (the replacer only sees captures,
+        // Take the text out for iteration (the callbacks only see captures,
         // never `self`), avoiding a full-text clone per phase.
         let snapshot = std::mem::take(&mut self.current);
 
@@ -511,13 +525,16 @@ impl TrackedText {
         // a batch cannot change the result; ascending order enables a single
         // left-to-right splice pass in flush_pending.
         self.pending
-            .extend(pattern.captures_iter(&snapshot).map(|caps| {
+            .extend(pattern.captures_iter(&snapshot).filter_map(|caps| {
+                if !keep(&caps) {
+                    return None;
+                }
                 let m = caps.get(0).unwrap();
-                PendingReplace {
+                Some(PendingReplace {
                     byte_start: m.start(),
                     byte_end: m.end(),
                     to: replacer(&caps),
-                }
+                })
             }));
         // Move the text back (O(1)) so flush_pending splices the real string.
         self.current = snapshot;
@@ -973,6 +990,19 @@ mod tests {
         tracked.sub(&pat, |_| "мир".to_string());
 
         assert_eq!(tracked.text(), "Hello мир");
+    }
+
+    #[test]
+    fn test_sub_matching_keeps_rejected_matches_untouched() {
+        let mut tracked = TrackedText::new("p95 v2");
+        let pat = Regex::new(r"[a-z]\d+").unwrap();
+        tracked.sub_matching(
+            &pat,
+            |caps| caps.get(0).unwrap().as_str().starts_with('v'),
+            |caps| format!("<{}>", caps.get(0).unwrap().as_str()),
+        );
+
+        assert_eq!(tracked.text(), "p95 <v2>");
     }
 
     /// Python: TestTrackedTextBasic::test_chaining

@@ -3179,6 +3179,23 @@ fn teratts_reads_the_reported_letter_digit_token() {
     assert_eq!(kinds, vec![SpanKind::ProseLatin, SpanKind::CodeIdentifier]);
 }
 
+#[test]
+fn teratts_narrated_setting_reads_digit_tokens_and_keeps_digit_free_identifiers() {
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_english_reading(EnglishReading::Narrated);
+    let out = pipeline.process_for_engine(
+        "Taylor C602 и getUserData и getUserData2",
+        &profiles::TERATTS_PROFILE,
+    );
+    assert_eq!(
+        out.text,
+        "тэйлор си шестьсот два и getUserData и гет юзер дата два"
+    );
+    assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
+    assert_eq!(out.spans[0].kind, SpanKind::CodeIdentifier);
+    assert_eq!(span_text(&out.text, &out.spans[0]), "getUserData");
+}
+
 /// A Cyrillic name followed by a hyphenated year is not a Latin identifier; the
 /// numeric layer used to leave the year raw because the hyphen follows a letter.
 #[test]

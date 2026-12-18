@@ -399,19 +399,11 @@ fn re_kebab() -> &'static Regex {
 /// the profile leaves identifiers to the engine while the user asked for
 /// Russian prose.
 fn find_identifier_ranges(text: &str) -> Vec<(usize, usize)> {
-    let mut ranges: Vec<(usize, usize)> = [
-        re_camel_lower(),
-        re_pascal(),
-        re_mixed_case_alnum(),
-        re_alnum_tail(),
-        re_digit_inside(),
-        re_snake(),
-        re_kebab(),
-    ]
-    .into_iter()
-    .flat_map(|pattern| pattern.find_iter(text))
-    .map(|m| (m.start(), m.end()))
-    .collect();
+    let mut ranges: Vec<(usize, usize)> = IdentifierKind::ALL
+        .into_iter()
+        .flat_map(|kind| kind.pattern().find_iter(text))
+        .map(|m| (m.start(), m.end()))
+        .collect();
     ranges.sort_unstable();
     // The kebab pattern claims a whole token while the camel or Pascal pattern
     // claims an identifier nested in it (`my-app-getUserData-flag`: both
@@ -426,6 +418,42 @@ fn find_identifier_ranges(text: &str) -> Vec<(usize, usize)> {
         }
     }
     merged
+}
+
+/// One identifier scan owned by Phase 15 and the native-route annotation.
+#[derive(Clone, Copy)]
+enum IdentifierKind {
+    CamelLower,
+    Pascal,
+    MixedCaseAlnum,
+    AlnumTail,
+    DigitInside,
+    Snake,
+    Kebab,
+}
+
+impl IdentifierKind {
+    const ALL: [Self; 7] = [
+        Self::CamelLower,
+        Self::Pascal,
+        Self::MixedCaseAlnum,
+        Self::AlnumTail,
+        Self::DigitInside,
+        Self::Snake,
+        Self::Kebab,
+    ];
+
+    fn pattern(self) -> &'static Regex {
+        match self {
+            Self::CamelLower => re_camel_lower(),
+            Self::Pascal => re_pascal(),
+            Self::MixedCaseAlnum => re_mixed_case_alnum(),
+            Self::AlnumTail => re_alnum_tail(),
+            Self::DigitInside => re_digit_inside(),
+            Self::Snake => re_snake(),
+            Self::Kebab => re_kebab(),
+        }
+    }
 }
 
 /// Whether `[start, end)` intersects a sorted, non-overlapping range list.
@@ -444,19 +472,19 @@ fn replace_identifier_matches<F>(
 ) where
     F: FnMut(&str) -> String,
 {
-    if replace_all {
-        tracked.sub(pattern, |caps| {
-            reading(caps.get(0).expect("whole match").as_str())
-        });
-        return;
-    }
-    let snapshot = tracked.text().to_string();
-    let replacements: Vec<(usize, usize, String)> = pattern
-        .find_iter(&snapshot)
-        .filter(|matched| matched.as_str().chars().any(|c| c.is_ascii_digit()))
-        .map(|matched| (matched.start(), matched.end(), reading(matched.as_str())))
-        .collect();
-    tracked.replace_byte_ranges(replacements);
+    tracked.sub_matching(
+        pattern,
+        |caps| {
+            replace_all
+                || caps
+                    .get(0)
+                    .expect("whole match")
+                    .as_str()
+                    .chars()
+                    .any(|c| c.is_ascii_digit())
+        },
+        |caps| reading(caps.get(0).expect("whole match").as_str()),
+    );
 }
 
 fn re_alnum_abbrev() -> &'static Regex {
@@ -1136,44 +1164,11 @@ impl TTSPipeline {
         // why identifier routing implies prose routing (see `TextProfile`).
         if narrate_identifiers || expand_digits {
             let replace_all = narrate_identifiers;
-            let code = &self.code_normalizer;
-            let user_dict = &self.user_dictionary;
-            let mark_stress = self.mark_stress;
-            replace_identifier_matches(&mut tracked, re_camel_lower(), replace_all, |token| {
-                code.normalize_camel_case(token, user_dict, mark_stress)
-            });
-            replace_identifier_matches(&mut tracked, re_pascal(), replace_all, |token| {
-                code.normalize_camel_case(token, user_dict, mark_stress)
-            });
-            replace_identifier_matches(&mut tracked, re_mixed_case_alnum(), replace_all, |token| {
-                code.normalize_camel_case(token, user_dict, mark_stress)
-            });
-            replace_identifier_matches(&mut tracked, re_alnum_tail(), replace_all, |token| {
-                code.normalize_camel_case(token, user_dict, mark_stress)
-            });
-            replace_identifier_matches(&mut tracked, re_digit_inside(), replace_all, |token| {
-                // A token without a lower-case letter is an acronym spelled with
-                // a digit (`WAV2VEC`): its lower-case form reads as words, which
-                // is what the rest of the pipeline does with acronyms.
-                let lowered;
-                let token = if token
-                    .chars()
-                    .filter(|character| character.is_alphabetic())
-                    .all(|character| character.is_uppercase())
-                {
-                    lowered = token.to_lowercase();
-                    lowered.as_str()
-                } else {
-                    token
-                };
-                code.normalize_camel_case(token, user_dict, mark_stress)
-            });
-            replace_identifier_matches(&mut tracked, re_snake(), replace_all, |token| {
-                code.normalize_snake_case(token, user_dict, mark_stress)
-            });
-            replace_identifier_matches(&mut tracked, re_kebab(), replace_all, |token| {
-                code.normalize_kebab_case(token, user_dict, mark_stress)
-            });
+            for kind in IdentifierKind::ALL {
+                replace_identifier_matches(&mut tracked, kind.pattern(), replace_all, |token| {
+                    self.identifier_reading(kind, token)
+                });
+            }
         }
         if !narrate_identifiers {
             // The identifiers that carried no digit stay for the engine and are
@@ -1214,8 +1209,7 @@ impl TTSPipeline {
             // mixed token as on the narrating route; digit-free words remain
             // native below.
             if expand_digits {
-                let snapshot = tracked.text().to_string();
-                let mixed = self.mixed_alnum_readings(&snapshot, expand_digits);
+                let mixed = self.mixed_alnum_readings(tracked.text(), expand_digits);
                 if !mixed.is_empty() {
                     tracked.replace_byte_ranges(mixed);
                 }
@@ -2147,6 +2141,38 @@ impl TTSPipeline {
         );
         matches.sort_unstable_by_key(|(start, _, _)| *start);
         matches
+    }
+
+    /// Reads one match of an identifier pattern with its owning normalizer.
+    fn identifier_reading(&self, kind: IdentifierKind, token: &str) -> String {
+        let code = &self.code_normalizer;
+        let user_dict = &self.user_dictionary;
+        let mark_stress = self.mark_stress;
+        match kind {
+            IdentifierKind::CamelLower
+            | IdentifierKind::Pascal
+            | IdentifierKind::MixedCaseAlnum
+            | IdentifierKind::AlnumTail => code.normalize_camel_case(token, user_dict, mark_stress),
+            IdentifierKind::DigitInside => {
+                // A token without a lower-case letter is an acronym spelled with
+                // a digit (`WAV2VEC`): its lower-case form reads as words, which
+                // is what the rest of the pipeline does with acronyms.
+                let lowered;
+                let token = if token
+                    .chars()
+                    .filter(|character| character.is_alphabetic())
+                    .all(|character| character.is_uppercase())
+                {
+                    lowered = token.to_lowercase();
+                    lowered.as_str()
+                } else {
+                    token
+                };
+                code.normalize_camel_case(token, user_dict, mark_stress)
+            }
+            IdentifierKind::Snake => code.normalize_snake_case(token, user_dict, mark_stress),
+            IdentifierKind::Kebab => code.normalize_kebab_case(token, user_dict, mark_stress),
+        }
     }
 
     /// Transliterates English words, abbreviations and letter-digit tokens.

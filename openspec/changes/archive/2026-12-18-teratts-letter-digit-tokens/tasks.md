@@ -15,7 +15,7 @@
 - [x] 3.2 TeraTTS golden fixture and span invariants green.
 - [x] 3.3 `cargo fmt --check` and clippy for `tts-normalize` clean.
 - [x] 3.4 Post-fix readability audit on the reported line with the TeraTTS indexer and profile; no digit or out-of-alphabet character in the text the engine receives.
-- [ ] 3.5 Reviewer pass over the branch diff.
+- [x] 3.5 Reviewer pass over the branch diff.
 
 ## 4. Wrap up
 
