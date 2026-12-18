@@ -774,12 +774,22 @@ fn narrated_prose_keeps_native_identifiers() {
 fn a_latin_token_with_an_internal_digit_is_a_native_identifier() {
     let mut p = TTSPipeline::new();
     p.set_english_reading(EnglishReading::Narrated);
-    let out = p.process_for_engine("Модель Wav2Vec2 работает", &profiles::TERATTS_PROFILE);
+    let out = p.process_for_engine("Модель Wav2Vec2 работает", native_profile());
     assert_eq!(out.text, "Модель Wav2Vec2 работает");
     assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
     let span = &out.spans[0];
     assert_eq!(span.kind, SpanKind::CodeIdentifier);
     assert_eq!(span_text(&out.text, span), "Wav2Vec2");
+}
+
+/// TeraTTS reads Latin natively but expands digits; a digit-bearing token
+/// cannot stay for the engine because its alphabet has no digit.
+#[test]
+fn a_latin_token_with_an_internal_digit_is_narrated_when_teratts_expands_digits() {
+    let mut p = TTSPipeline::new();
+    let out = p.process_for_engine("Модель Wav2Vec2 работает", &profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "Модель вав два век два работает");
+    assert!(out.spans.is_empty(), "spans: {:?}", out.spans);
 }
 
 #[test]
@@ -1177,7 +1187,11 @@ fn commit_hash_dictionary_override_and_native_route() {
     assert_eq!(inline.text, "би семь си");
 
     let mut native_pipeline = TTSPipeline::new();
-    let native = native_pipeline.process_for_engine("b7cd7a19", &profiles::TERATTS_PROFILE);
+    let teratts = native_pipeline.process_for_engine("b7cd7a19", &profiles::TERATTS_PROFILE);
+    assert_eq!(teratts.text, "би семь си ди семь эй один девять");
+    assert!(teratts.spans.is_empty(), "spans: {:?}", teratts.spans);
+
+    let native = native_pipeline.process_for_engine("b7cd7a19", native_profile());
     assert_eq!(native.text, "b7cd7a19");
     assert_eq!(native.spans[0].kind, SpanKind::CodeIdentifier);
     assert_eq!(native.spans[0].lang, Some("en"));
@@ -3033,7 +3047,11 @@ fn a_number_before_a_cyrillic_letter_is_read() {
         assert_eq!(out.text, expected, "source {source:?}");
         assert_only_engine_alphabet(&out.text, source);
     }
-    let native = pipeline.process_for_engine("1а и 2ГИС", &profiles::TERATTS_PROFILE);
+    let narrated = pipeline.process_for_engine("1а и 2ГИС", &profiles::TERATTS_PROFILE);
+    assert_eq!(narrated.text, "один а и два ГИС");
+    assert!(narrated.spans.is_empty(), "spans: {:?}", narrated.spans);
+
+    let native = pipeline.process_for_engine("1а и 2ГИС", native_profile());
     assert_eq!(native.text, "1а и 2ГИС");
     assert_eq!(native.spans.len(), 2);
     assert!(
@@ -3091,7 +3109,11 @@ fn accented_latin_tokens_with_digits_are_read() {
         assert_only_engine_alphabet(&out.text, source);
     }
 
-    let native = pipeline.process_for_engine("Société2 и 1ère", &profiles::TERATTS_PROFILE);
+    let teratts = pipeline.process_for_engine("Société2 и 1ère", &profiles::TERATTS_PROFILE);
+    assert_eq!(teratts.text, "сосит два и один ир");
+    assert!(teratts.spans.is_empty(), "spans: {:?}", teratts.spans);
+
+    let native = pipeline.process_for_engine("Société2 и 1ère", native_profile());
     assert_eq!(native.text, "Société2 и 1ère");
     assert_eq!(
         native
@@ -3101,6 +3123,60 @@ fn accented_latin_tokens_with_digits_are_read() {
             .count(),
         2
     );
+}
+
+/// TeraTTS expands digits while routing Latin prose and identifiers natively;
+/// every digit-bearing token must be read (issue #494, `Taylor C602`).
+#[test]
+fn teratts_reads_the_reported_letter_digit_token() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine("Taylor C602", &profiles::TERATTS_PROFILE);
+    assert_eq!(out.text, "Taylor си шестьсот два");
+    assert_eq!(out.spans.len(), 1, "spans: {:?}", out.spans);
+    assert_eq!(out.spans[0].kind, SpanKind::ProseLatin);
+    assert_eq!(span_text(&out.text, &out.spans[0]), "Taylor");
+
+    let cases = [
+        ("p95", "пи девяносто пять"),
+        ("v2", "ви два"),
+        ("x86", "икс восемьдесят шесть"),
+        ("sha256", "ша двести пятьдесят шесть"),
+        ("H264", "эйч двести шестьдесят четыре"),
+        ("3d", "три ди"),
+        ("Qwen4", "квен четыре"),
+        ("getUserData2", "гет юзер дата два"),
+        ("GPT4o", "джи пи ти четыре о"),
+        ("Wav2Vec2", "вав два век два"),
+        ("1а", "один а"),
+        ("2ГИС", "два ГИС"),
+        ("Société2", "сосит два"),
+        ("1ère", "один ир"),
+        ("b7cd7a19", "би семь си ди семь эй один девять"),
+        ("UTF-8", "ю ти эф восемь"),
+        ("GLM-5", "джи эл эм пять"),
+        ("my_app2", "май апп два"),
+        ("get_user_data2", "гет юзер дата два"),
+        ("Qwen2.5", "квен два точка пять"),
+    ];
+    for (source, expected) in cases {
+        let out = pipeline.process_for_engine(source, &profiles::TERATTS_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_digit()),
+            "a digit reached TeraTTS for {source:?}: {:?}",
+            out.text
+        );
+        assert!(
+            out.spans.is_empty(),
+            "spans for {source:?}: {:?}",
+            out.spans
+        );
+    }
+
+    let pure = pipeline.process_for_engine("Kubernetes и getUserData", &profiles::TERATTS_PROFILE);
+    assert_eq!(pure.text, "Kubernetes и getUserData");
+    let kinds: Vec<_> = pure.spans.iter().map(|span| span.kind).collect();
+    assert_eq!(kinds, vec![SpanKind::ProseLatin, SpanKind::CodeIdentifier]);
 }
 
 /// A Cyrillic name followed by a hyphenated year is not a Latin identifier; the

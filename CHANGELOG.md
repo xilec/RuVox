@@ -55,6 +55,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   Иджора-1923` reads «Кимберли-тысяча восемьсот восемьдесят два,
   Иджора-тысяча девятьсот двадцать три» instead of leaving the digits.
 
+- **TeraTTS reads letter-digit tokens instead of dropping them.** With digits
+  expanded and Latin prose and identifiers routed natively, `Taylor C602` reads
+  «Taylor си шестьсот два» and digit-bearing tokens (`Wav2Vec2`,
+  `getUserData2`, `UTF-8`, `b7cd7a19`, `Société2`) are narrated as on the
+  narrating route instead of leaving a digit the engine cannot read.
+
 ## [0.7.1] — 2026-12-15 — Normalization Polish
 
 ### Added

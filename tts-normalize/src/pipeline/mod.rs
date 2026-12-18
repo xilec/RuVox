@@ -434,6 +434,31 @@ pub(crate) fn overlaps_ranges(ranges: &[(usize, usize)], start: usize, end: usiz
     first_after > 0 && ranges[first_after - 1].1 > start
 }
 
+/// Apply one identifier pattern: all matches on the narrated identifier route,
+/// or only digit-bearing matches when a Native route still expands digits.
+fn replace_identifier_matches<F>(
+    tracked: &mut TrackedText,
+    pattern: &Regex,
+    replace_all: bool,
+    mut reading: F,
+) where
+    F: FnMut(&str) -> String,
+{
+    if replace_all {
+        tracked.sub(pattern, |caps| {
+            reading(caps.get(0).expect("whole match").as_str())
+        });
+        return;
+    }
+    let snapshot = tracked.text().to_string();
+    let replacements: Vec<(usize, usize, String)> = pattern
+        .find_iter(&snapshot)
+        .filter(|matched| matched.as_str().chars().any(|c| c.is_ascii_digit()))
+        .map(|matched| (matched.start(), matched.end(), reading(matched.as_str())))
+        .collect();
+    tracked.replace_byte_ranges(replacements);
+}
+
 fn re_alnum_abbrev() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Alphanumeric tokens the model alphabet cannot read as one word:
@@ -1109,24 +1134,24 @@ impl TTSPipeline {
         // A profile that routes identifiers `Native` keeps them verbatim for the
         // engine; the English phase below must not re-read them either, which is
         // why identifier routing implies prose routing (see `TextProfile`).
-        if narrate_identifiers {
+        if narrate_identifiers || expand_digits {
+            let replace_all = narrate_identifiers;
             let code = &self.code_normalizer;
             let user_dict = &self.user_dictionary;
             let mark_stress = self.mark_stress;
-            tracked.sub(re_camel_lower(), |caps| {
-                code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            replace_identifier_matches(&mut tracked, re_camel_lower(), replace_all, |token| {
+                code.normalize_camel_case(token, user_dict, mark_stress)
             });
-            tracked.sub(re_pascal(), |caps| {
-                code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            replace_identifier_matches(&mut tracked, re_pascal(), replace_all, |token| {
+                code.normalize_camel_case(token, user_dict, mark_stress)
             });
-            tracked.sub(re_mixed_case_alnum(), |caps| {
-                code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            replace_identifier_matches(&mut tracked, re_mixed_case_alnum(), replace_all, |token| {
+                code.normalize_camel_case(token, user_dict, mark_stress)
             });
-            tracked.sub(re_alnum_tail(), |caps| {
-                code.normalize_camel_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            replace_identifier_matches(&mut tracked, re_alnum_tail(), replace_all, |token| {
+                code.normalize_camel_case(token, user_dict, mark_stress)
             });
-            tracked.sub(re_digit_inside(), |caps| {
-                let token = caps.get(0).unwrap().as_str();
+            replace_identifier_matches(&mut tracked, re_digit_inside(), replace_all, |token| {
                 // A token without a lower-case letter is an acronym spelled with
                 // a digit (`WAV2VEC`): its lower-case form reads as words, which
                 // is what the rest of the pipeline does with acronyms.
@@ -1143,16 +1168,18 @@ impl TTSPipeline {
                 };
                 code.normalize_camel_case(token, user_dict, mark_stress)
             });
-            tracked.sub(re_snake(), |caps| {
-                code.normalize_snake_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            replace_identifier_matches(&mut tracked, re_snake(), replace_all, |token| {
+                code.normalize_snake_case(token, user_dict, mark_stress)
             });
-            tracked.sub(re_kebab(), |caps| {
-                code.normalize_kebab_case(caps.get(0).unwrap().as_str(), user_dict, mark_stress)
+            replace_identifier_matches(&mut tracked, re_kebab(), replace_all, |token| {
+                code.normalize_kebab_case(token, user_dict, mark_stress)
             });
-        } else {
-            // The identifiers stay for the engine: annotate them. The prose scan
-            // below would claim the same fragment, and `keep_specific_spans`
-            // resolves that overlap in original coordinates.
+        }
+        if !narrate_identifiers {
+            // The identifiers that carried no digit stay for the engine and are
+            // annotated here; the prose scan below would claim the same fragment,
+            // and `keep_specific_spans` resolves that overlap in original
+            // coordinates.
             record_native_excluding(
                 &mut tracked,
                 SpanKind::CodeIdentifier,
@@ -1181,6 +1208,18 @@ impl TTSPipeline {
             // re-read a fragment the identifier route left to the engine.
             self.process_english_tracked(&mut tracked, expand_digits, !narrate_identifiers);
         } else {
+            // A Native route keeps pure Latin prose, but a token carrying a
+            // digit cannot stay verbatim: the model alphabet has no digit
+            // (`TeraTTSv2` routes Latin natively and expands digits). Read the
+            // mixed token as on the narrating route; digit-free words remain
+            // native below.
+            if expand_digits {
+                let snapshot = tracked.text().to_string();
+                let mixed = self.mixed_alnum_readings(&snapshot, expand_digits);
+                if !mixed.is_empty() {
+                    tracked.replace_byte_ranges(mixed);
+                }
+            }
             // Words the numeric phase produced are already inside its span:
             // annotating them here would split a spelled number or construct
             // into word-sized fragments (a reference reading reuses a source
@@ -1200,6 +1239,8 @@ impl TTSPipeline {
             );
             // A letter+digit token is identifier-like: the adapter sends it to
             // the engine's native language, not to the Russian number phase.
+            // After the replacement above only digit-free mixed tokens remain
+            // for this annotation (the `digits: Native` route).
             record_native(
                 &mut tracked,
                 SpanKind::CodeIdentifier,
@@ -2075,6 +2116,39 @@ impl TTSPipeline {
         parts.join(" ")
     }
 
+    /// Letter-digit tokens matched by the mixed-token patterns with their
+    /// readings, sorted by position.
+    fn mixed_alnum_readings(
+        &mut self,
+        text: &str,
+        expand_digits: bool,
+    ) -> Vec<(usize, usize, String)> {
+        let mut matches: Vec<(usize, usize, String)> = re_mixed_alnum()
+            .find_iter(text)
+            .map(|matched| {
+                (
+                    matched.start(),
+                    matched.end(),
+                    self.mixed_alnum_reading(matched.as_str(), expand_digits),
+                )
+            })
+            .collect();
+        matches.extend(
+            re_accented_alnum()
+                .find_iter(text)
+                .filter(|matched| !matched.as_str().is_ascii())
+                .map(|matched| {
+                    (
+                        matched.start(),
+                        matched.end(),
+                        self.mixed_alnum_reading(matched.as_str(), expand_digits),
+                    )
+                }),
+        );
+        matches.sort_unstable_by_key(|(start, _, _)| *start);
+        matches
+    }
+
     /// Transliterates English words, abbreviations and letter-digit tokens.
     ///
     /// `protect_native_identifiers` keeps the identifiers the profile left to
@@ -2117,29 +2191,7 @@ impl TTSPipeline {
                 (m.start(), m.end(), self.english_word_reading(m.as_str()))
             })
             .collect();
-        matches.extend(re_mixed_alnum().captures_iter(&snapshot).map(|caps| {
-            let m = caps.get(0).unwrap();
-            (
-                m.start(),
-                m.end(),
-                self.mixed_alnum_reading(m.as_str(), expand_digits),
-            )
-        }));
-        matches.extend(
-            re_accented_alnum()
-                .captures_iter(&snapshot)
-                .filter_map(|caps| {
-                    let m = caps.get(0).unwrap();
-                    if m.as_str().is_ascii() {
-                        return None;
-                    }
-                    Some((
-                        m.start(),
-                        m.end(),
-                        self.mixed_alnum_reading(m.as_str(), expand_digits),
-                    ))
-                }),
-        );
+        matches.extend(self.mixed_alnum_readings(&snapshot, expand_digits));
         matches.retain(|(start, end, _)| !overlaps_ranges(&protected, *start, *end));
         matches.sort_unstable_by_key(|(start, _, _)| *start);
 
