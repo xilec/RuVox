@@ -5701,6 +5701,7 @@ dependencies = [
  "toml 0.8.2",
  "tracing",
  "tts-contract",
+ "unicode-normalization",
 ]
 
 [[package]]

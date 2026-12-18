@@ -1,5 +1,6 @@
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
+use unicode_normalization::UnicodeNormalization;
 
 /// English letter names — the single home for letter-name readings
 /// (issue #120). Used by abbreviation spelling, code-identifier spelling,
@@ -429,6 +430,89 @@ pub fn curated_reading(lower: &str) -> Option<&'static str> {
         .or_else(|| ENGLISH_WORDS.get(lower))
         .or_else(|| FUNCTION_WORDS.get(lower))
         .copied()
+}
+
+/// Fold Latin diacritics and common ligatures to their ASCII base letters.
+///
+/// Latin prose reaches the English-word phase as it was written; French names
+/// such as `Société` or `Lourenço` must fold before transliteration so the
+/// ASCII spelling rules can read the whole word. The input is composed first
+/// so a decomposed accent cluster (typical of macOS pasteboard data) folds the
+/// same way as its precomposed form. Combining marks attached to a foldable
+/// base are dropped; non-Latin characters and their marks are left untouched,
+/// so a Cyrillic `й` is not reduced to `и`.
+pub(crate) fn fold_latin_diacritics(text: &str) -> String {
+    let composed: String = text.nfc().collect();
+    let mut folded = String::with_capacity(composed.len());
+    let mut chars = composed.chars().peekable();
+    while let Some(character) = chars.next() {
+        let mut attached_marks = String::new();
+        while let Some(&next) = chars.peek() {
+            if is_combining_mark(next) {
+                attached_marks.push(next);
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        if fold_latin_character(character, &mut folded) {
+            continue;
+        }
+        folded.push(character);
+        folded.push_str(&attached_marks);
+    }
+    folded
+}
+
+fn is_combining_mark(character: char) -> bool {
+    unicode_normalization::char::canonical_combining_class(character) != 0
+}
+
+/// Fold one character; returns whether it was a foldable Latin base. A
+/// compatibility decomposition (`ǆ` → `dž`, `ﬁ` → `fi`) is folded recursively
+/// only when it starts with an ASCII letter, so Cyrillic/Greek compatibility
+/// forms are not rewritten.
+fn fold_latin_character(character: char, folded: &mut String) -> bool {
+    let ligature = match character {
+        'ß' => Some("ss"),
+        'æ' | 'Æ' => Some("ae"),
+        'œ' | 'Œ' => Some("oe"),
+        'ø' | 'Ø' => Some("o"),
+        'ł' | 'Ł' => Some("l"),
+        'đ' | 'Đ' | 'ð' | 'Ð' => Some("d"),
+        'þ' | 'Þ' => Some("th"),
+        'ħ' | 'Ħ' => Some("h"),
+        'ı' => Some("i"),
+        'ŋ' | 'Ŋ' => Some("n"),
+        'ŧ' | 'Ŧ' => Some("t"),
+        'ſ' => Some("s"),
+        _ => None,
+    };
+    if let Some(replacement) = ligature {
+        folded.push_str(replacement);
+        return true;
+    }
+    if character.is_ascii() {
+        folded.push(character);
+        return true;
+    }
+    let decomposition: String = character.nfkd().collect();
+    if !decomposition
+        .chars()
+        .next()
+        .is_some_and(|part| part.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    for part in decomposition.chars() {
+        if is_combining_mark(part) {
+            continue;
+        }
+        if !fold_latin_character(part, folded) {
+            folded.push(part);
+        }
+    }
+    true
 }
 
 /// Common function words whose reading the spelling rules get wrong.
@@ -863,7 +947,7 @@ impl EnglishNormalizer {
             return text.to_string();
         }
 
-        let text_lower = text.to_lowercase();
+        let text_lower = fold_latin_diacritics(&text.to_lowercase());
 
         // 1. Built-in curated tables: IT_TERMS, then everyday English words.
         if let Some(v) = IT_TERMS.get(text_lower.as_str()) {
@@ -874,7 +958,7 @@ impl EnglishNormalizer {
         }
 
         // 2. Bounded morphology for known IT stems (base reading + suffix reading)
-        if let Some(composed) = self.compose_inflection(text) {
+        if let Some(composed) = self.compose_inflection(&text_lower) {
             return composed;
         }
 
@@ -1007,20 +1091,22 @@ fn es_reading_is_syllabic(stem: &str) -> bool {
 /// `ck`/`qu`/`x`/`-le`, and the common `-age`/`-ive`/`-ate`/`-ade` endings.
 pub fn transliterate_simple(input: &str) -> String {
     let input_lower = input.to_lowercase();
-    let bytes = input_lower.as_bytes();
     let mut result = String::with_capacity(input_lower.len() * 2);
-    let mut i = 0;
+    let mut chars = input_lower.chars().peekable();
 
-    while i < bytes.len() {
-        if bytes[i].is_ascii_alphabetic() {
-            let start = i;
-            while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-                i += 1;
+    while let Some(character) = chars.next() {
+        if character.is_ascii_alphabetic() {
+            let mut word = String::from(character);
+            while let Some(next) = chars.peek().copied() {
+                if !next.is_ascii_alphabetic() {
+                    break;
+                }
+                word.push(next);
+                chars.next();
             }
-            result.push_str(&transliterate_word(&input_lower[start..i]));
+            result.push_str(&transliterate_word(&word));
         } else {
-            result.push(bytes[i] as char);
-            i += 1;
+            result.push(character);
         }
     }
 
@@ -1719,5 +1805,17 @@ mod tests {
         assert_eq!(en.compose_inflection("API"), None);
         assert_eq!(en.compose_inflection("json"), None);
         assert_eq!(en.compose_inflection("species"), None);
+    }
+
+    #[test]
+    fn latin_diacritics_fold_decomposed_ligatures_and_keep_non_latin() {
+        assert_eq!(fold_latin_diacritics("Socie\u{301}te\u{301}"), "Societe");
+        assert_eq!(fold_latin_diacritics("i\u{307}"), "i");
+        assert_eq!(
+            fold_latin_diacritics("Straße œuvre Æsir"),
+            "Strasse oeuvre aesir"
+        );
+        assert_eq!(fold_latin_diacritics("ǆ ﬁ"), "dz fi");
+        assert_eq!(fold_latin_diacritics("Йогурт ёж"), "Йогурт ёж");
     }
 }

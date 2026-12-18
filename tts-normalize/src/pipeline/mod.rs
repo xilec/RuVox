@@ -20,13 +20,15 @@ use crate::pipeline::normalizers::code::{
 };
 use crate::pipeline::normalizers::code_blocks::{CodeBlockHandler, CodeBlockMode};
 use crate::pipeline::normalizers::compat;
-use crate::pipeline::normalizers::english::{EnglishNormalizer, letter_name};
+use crate::pipeline::normalizers::english::{
+    EnglishNormalizer, fold_latin_diacritics, letter_name,
+};
 use crate::pipeline::normalizers::images::{self, ImageMode};
 use crate::pipeline::normalizers::numbers::NumberNormalizer;
 use crate::pipeline::normalizers::symbols::SymbolNormalizer;
 use crate::pipeline::normalizers::urls::{URLPathNormalizer, is_known_tld};
 use crate::pipeline::numeric::{
-    NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word, fraction_words,
+    NumberRoute, NumericRouting, NumericSpanNormalizer, digit_word, fraction_words, is_cyrillic,
 };
 use crate::pipeline::spans::{
     RecordedSpan, byte_to_char_offsets, debug_assert_spans, record_byte_ranges, record_native,
@@ -458,18 +460,37 @@ fn re_alnum_abbrev_ci() -> &'static Regex {
 fn re_english_words() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Single letters included: a lone "x" or "I" must also become speakable
-    // Cyrillic (read by letter name in process_english_tracked).
-    RE.get_or_init(|| Regex::new(r"\b([A-Za-z]+)\b").expect("valid regex"))
+    // Cyrillic (read by letter name in process_english_tracked). Accented Latin
+    // letters belong to the word so `Société` folds to a single reading.
+    RE.get_or_init(|| Regex::new(r"\b([\p{Latin}][\p{Latin}\p{M}]*)\b").expect("valid regex"))
 }
 
 fn re_mixed_alnum() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    // Letter+digit tokens such as `p95`, `v2`, `sha256` and `H264`. Mixed-case
-    // identifiers (`getUserData2`) are deliberately excluded: the identifier
-    // phase owns camelCase, and splitting one here would destroy its reading.
+    // Letter+digit tokens such as `p95`, `v2`, `sha256` and `H264`, and their
+    // Cyrillic counterparts (`1а`, `2ГИС`). Mixed-case Latin identifiers
+    // (`getUserData2`) are deliberately excluded: the identifier phase owns
+    // camelCase, and splitting one here would destroy its reading. Cyrillic
+    // letters are matched in either case because no identifier scan covers
+    // them; the numeric layer leaves a digit glued to a Cyrillic letter to
+    // this phase.
     RE.get_or_init(|| {
         Regex::new(
-            r"\b(?:[a-z]+\d+[a-z0-9]*|[A-Z]+\d+[A-Z0-9]*|\d+[a-z]+[a-z0-9]*|\d+[A-Z]+[A-Z0-9]*)\b",
+            r"\b(?:[a-z]+\d+[a-z0-9]*|[A-Z]+\d+[A-Z0-9]*|\d+[a-z]+[a-z0-9]*|\d+[A-Z]+[A-Z0-9]*|[а-яёА-ЯЁ]+\d+[0-9а-яёА-ЯЁ]*|\d+[а-яёА-ЯЁ]+[0-9а-яёА-ЯЁ]*)\b",
+        )
+        .expect("valid regex")
+    })
+}
+
+/// Latin tokens that carry a diacritic or combining mark and a digit
+/// (`Société2`, `1ère`, `2ème`). The ASCII case rule in [`re_mixed_alnum`]
+/// remains the owner of camelCase identifiers; this scan adds only non-ASCII
+/// Latin tokens, which the caller selects by `!is_ascii()`.
+fn re_accented_alnum() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"\b(?:\p{Latin}[\p{Latin}\p{M}]*\d+[\p{Latin}\p{M}0-9]*|\d+\p{Latin}[\p{Latin}\p{M}]*[\p{Latin}\p{M}0-9]*)\b",
         )
         .expect("valid regex")
     })
@@ -586,6 +607,9 @@ pub struct TTSPipeline {
     /// the profile at the start of every `process_for_engine` run so an engine
     /// switch cannot inherit the previous run's decision.
     drop_parentheses: bool,
+    /// Whether a bare `%` is read as a word: derived from the profile's unit
+    /// route at the start of every `process_for_engine` run.
+    read_percent: bool,
     /// How the user wants Latin prose read (the `english_reading` config
     /// value), resolved against the engine capability per run.
     english_reading: EnglishReading,
@@ -610,6 +634,7 @@ impl TTSPipeline {
             user_dictionary: UserDictionary::default(),
             mark_stress: false,
             drop_parentheses: false,
+            read_percent: false,
             // Implicit default matches the `english_reading` config default
             // (auto = follow the engine); production code always sets the
             // preference from config.
@@ -740,6 +765,7 @@ impl TTSPipeline {
         // lookup sites that never see the profile.
         self.mark_stress = profile.stress != Stress::None;
         self.drop_parentheses = profile.parentheses == Parentheses::Drop;
+        self.read_percent = expand_units;
 
         // The language the engine reads a native fragment in — the same one a
         // `Native` span carries.
@@ -1181,6 +1207,11 @@ impl TTSPipeline {
                 |text| {
                     re_mixed_alnum()
                         .find_iter(text)
+                        .chain(
+                            re_accented_alnum()
+                                .find_iter(text)
+                                .filter(|m| !m.as_str().is_ascii()),
+                        )
                         .map(|m| (m.start(), m.end()))
                         .collect()
                 },
@@ -1296,6 +1327,7 @@ impl TTSPipeline {
             && !transformed.contains('}')
             && !transformed.chars().any(is_unread_symbol)
             && !(self.drop_parentheses && (transformed.contains('(') || transformed.contains(')')))
+            && !(self.read_percent && transformed.contains('%'))
         {
             return;
         }
@@ -1409,7 +1441,8 @@ impl TTSPipeline {
                     continue;
                 }
             }
-            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#');
+            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#')
+                || (self.read_percent && character == '%');
             if !readable {
                 if is_unread_symbol(character) {
                     // The same boundary rule as the `_` branch above: a space
@@ -1926,21 +1959,24 @@ impl TTSPipeline {
     /// and the letter/digit split so both paths resolve a run identically.
     fn english_word_reading(&mut self, word: &str) -> String {
         let word_lower = word.to_lowercase();
+        let folded_lower = fold_latin_diacritics(&word_lower);
 
         // Priority: single letter by name → curated tables (in any letter
         // case) → composed inflection → abbreviations → transliterate
         use crate::pipeline::normalizers::english::curated_reading;
-        if word.len() == 1 {
+        if folded_lower.chars().count() == 1
+            && folded_lower.chars().all(|c| c.is_ascii_alphabetic())
+        {
             // Lone letters are read by English letter name via the same
             // table as code identifiers ("x" → "икс"), not
             // transliterated, and are not tracked as unknown words.
-            CodeIdentifierNormalizer::spell_abbreviation(word)
-        } else if let Some(v) = curated_reading(&word_lower) {
+            CodeIdentifierNormalizer::spell_abbreviation(&folded_lower)
+        } else if let Some(v) = curated_reading(&folded_lower) {
             // One chain for prose, identifiers and inline code. The lookup runs
             // in any letter case, so "VIEW" reads "вью" exactly like "view"
             // instead of being spelled out.
             v.to_string()
-        } else if let Some(composed) = self.english_normalizer.compose_inflection(word) {
+        } else if let Some(composed) = self.english_normalizer.compose_inflection(&folded_lower) {
             // Bounded inflection composition is attempted before the
             // all-uppercase abbreviation rule, so an all-caps inflected
             // form ("SUPPORTING") composes the curated stem reading
@@ -1961,9 +1997,10 @@ impl TTSPipeline {
                 self.abbrev_normalizer.normalize(word)
             }
         } else if crate::pipeline::normalizers::abbreviations::as_word()
-            .contains_key(word_lower.as_str())
+            .contains_key(folded_lower.as_str())
         {
-            crate::pipeline::normalizers::abbreviations::as_word()[word_lower.as_str()].to_string()
+            crate::pipeline::normalizers::abbreviations::as_word()[folded_lower.as_str()]
+                .to_string()
         } else {
             self.english_normalizer.normalize(word, true)
         }
@@ -2018,8 +2055,15 @@ impl TTSPipeline {
                 } else {
                     parts.push(run);
                 }
+            } else if run.chars().all(is_cyrillic) {
+                // Cyrillic letters are already readable by the engine; only
+                // the digit run needs words. Joining the runs with a space
+                // separates them: `1а` reads «один а».
+                parts.push(run);
             } else if run.len() == 1 {
                 parts.push(CodeIdentifierNormalizer::spell_abbreviation(&run));
+            } else if !run.is_ascii() {
+                parts.push(self.english_word_reading(&run));
             } else if let Some(reading) = self.code_normalizer.builtin_reading(&run.to_lowercase())
             {
                 parts.push(reading.to_string());
@@ -2081,6 +2125,21 @@ impl TTSPipeline {
                 self.mixed_alnum_reading(m.as_str(), expand_digits),
             )
         }));
+        matches.extend(
+            re_accented_alnum()
+                .captures_iter(&snapshot)
+                .filter_map(|caps| {
+                    let m = caps.get(0).unwrap();
+                    if m.as_str().is_ascii() {
+                        return None;
+                    }
+                    Some((
+                        m.start(),
+                        m.end(),
+                        self.mixed_alnum_reading(m.as_str(), expand_digits),
+                    ))
+                }),
+        );
         matches.retain(|(start, end, _)| !overlaps_ranges(&protected, *start, *end));
         matches.sort_unstable_by_key(|(start, _, _)| *start);
 

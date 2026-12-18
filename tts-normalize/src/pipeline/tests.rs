@@ -3010,6 +3010,137 @@ fn a_number_before_a_greek_letter_is_read() {
     assert_only_engine_alphabet(&out.text, "two-pi");
 }
 
+/// A number glued to a Cyrillic letter is a table label (`1а`), not a Latin
+/// identifier: the numeric layer leaves digit+letter tokens to the mixed-token
+/// phase, which only knew Latin, so the digit reached the engine unchanged.
+#[test]
+fn a_number_before_a_cyrillic_letter_is_read() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(
+        "**Таблица 1а. Доколониальные города и Эфиопия**",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(out.text, "Таблица один а. Доколониальные города и Эфиопия");
+    assert_only_engine_alphabet(&out.text, "cyrillic-number-suffix");
+
+    for (source, expected) in [
+        ("из таблиц 1 и 1а", "из таблиц один и один а"),
+        ("1а, 2б и 10в", "один а, два б и десять в"),
+        ("2ГИС ведет", "два ГИС ведет"),
+        ("а1", "а один"),
+    ] {
+        let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+        assert_only_engine_alphabet(&out.text, source);
+    }
+    let native = pipeline.process_for_engine("1а и 2ГИС", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "1а и 2ГИС");
+    assert_eq!(native.spans.len(), 2);
+    assert!(
+        native
+            .spans
+            .iter()
+            .all(|span| span.kind == SpanKind::CodeIdentifier)
+    );
+}
+
+/// Latin prose with diacritics still belongs to the word: a regex that stops
+/// at ASCII splits `Société`, and no phase reads the leftover accented fragment.
+#[test]
+fn accented_latin_words_are_narrated() {
+    let mut pipeline = TTSPipeline::new();
+    for (source, expected) in [
+        ("Société des eaux du Caire", "сосит дес иукс ду кэйр"),
+        (
+            "Société des tramways algériens",
+            "сосит дес трамвэйс алджеринс",
+        ),
+        ("Lourenço Marques", "лауренко марквес"),
+        ("Socie\u{301}te\u{301}", "сосит"),
+        ("İstanbul", "истанбул"),
+    ] {
+        let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+        assert_only_engine_alphabet(&out.text, source);
+    }
+
+    let native = pipeline.process_for_engine("Société", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "Société");
+    assert_eq!(native.spans.len(), 1);
+    assert_eq!(native.spans[0].kind, SpanKind::ProseLatin);
+
+    let native_decomposed =
+        pipeline.process_for_engine("Socie\u{301}te\u{301}", &profiles::TERATTS_PROFILE);
+    assert_eq!(native_decomposed.text, "Socie\u{301}te\u{301}");
+    assert_eq!(native_decomposed.spans.len(), 1);
+    assert_eq!(native_decomposed.spans[0].kind, SpanKind::ProseLatin);
+}
+
+/// Accented Latin letter-digit tokens are not claimed by the ASCII mixed scan,
+/// and a capitalized word before digits has no camelCase identifier owner.
+#[test]
+fn accented_latin_tokens_with_digits_are_read() {
+    let mut pipeline = TTSPipeline::new();
+    for (source, expected) in [
+        ("1ère école", "один ир екоул"),
+        ("2ème", "два им"),
+        ("Société2", "сосит два"),
+    ] {
+        let out = pipeline.process_for_engine(source, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "source {source:?}");
+        assert_only_engine_alphabet(&out.text, source);
+    }
+
+    let native = pipeline.process_for_engine("Société2 и 1ère", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "Société2 и 1ère");
+    assert_eq!(
+        native
+            .spans
+            .iter()
+            .filter(|span| span.kind == SpanKind::CodeIdentifier)
+            .count(),
+        2
+    );
+}
+
+/// A Cyrillic name followed by a hyphenated year is not a Latin identifier; the
+/// numeric layer used to leave the year raw because the hyphen follows a letter.
+#[test]
+fn a_cyrillic_name_with_a_hyphenated_year_is_narrated() {
+    let mut pipeline = TTSPipeline::new();
+    let out =
+        pipeline.process_for_engine("Кимберли-1882, Иджора-1923", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        out.text,
+        "Кимберли-тысяча восемьсот восемьдесят два, Иджора-тысяча девятьсот двадцать три"
+    );
+    assert_only_engine_alphabet(&out.text, "cyrillic-hyphen-year");
+
+    let latin = pipeline.process_for_engine("UTF-8 and GLM-5", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(latin.text, "ю ти эф восемь энд джи эл эм пять");
+
+    let native_digits = pipeline.process_for_engine("Кимберли-1882", &profiles::NATIVE_EN_PROFILE);
+    assert_eq!(native_digits.text, "Кимберли-1882");
+}
+
+/// A bare percent sign in a heading is not attached to a number; when units are
+/// expanded it still has to become a word for engines without `%`.
+#[test]
+fn a_bare_percent_sign_is_spoken_when_units_are_expanded() {
+    let mut pipeline = TTSPipeline::new();
+    let out = pipeline.process_for_engine(
+        "Владение техникой, % домохозяйств",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(out.text, "Владение техникой, процент домохозяйств");
+    assert_only_engine_alphabet(&out.text, "bare-percent");
+
+    let native = pipeline.process_for_engine("12.5%", &profiles::NATIVE_EN_PROFILE);
+    let native_bare = pipeline.process_for_engine("%", &profiles::NATIVE_EN_PROFILE);
+    assert_eq!(native_bare.text, "%");
+    assert_eq!(native.text, "12.5%");
+}
+
 /// A Latin token whose digit sits inside the letters was claimed by no scan and
 /// reached the engine unchanged.
 #[test]

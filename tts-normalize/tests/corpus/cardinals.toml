@@ -431,6 +431,14 @@ input = "x86"
 expected = "икс восемьдесят шесть"
 
 [[case]]
+id = "cardinals/cyrillic-letter-digit-token"
+subcategory = "code"
+status = "locked"
+input = "Таблица 1а. Доколониальные города и Эфиопия"
+expected = "Таблица один а. Доколониальные города и Эфиопия"
+note = "a digit glued to a Cyrillic letter is a table label, not a Latin identifier"
+
+[[case]]
 id = "cardinals/prerelease-version"
 subcategory = "code"
 status = "locked"

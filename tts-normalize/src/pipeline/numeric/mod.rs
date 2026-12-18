@@ -30,6 +30,7 @@ mod morphology;
 mod parse;
 mod read;
 
+pub(crate) use self::context::is_cyrillic;
 pub(crate) use self::context::is_sentence_end;
 use self::english::constructs;
 pub(crate) use self::morphology::digit_word;
