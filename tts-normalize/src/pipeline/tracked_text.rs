@@ -674,6 +674,9 @@ impl TrackedText {
             if self.overlaps_current_replacement(char_start, char_end) {
                 continue;
             }
+            if char_start == char_end && self.insertion_inside_current_replacement(char_start) {
+                continue;
+            }
             let orig_start = self.current_to_original(char_start);
             let orig_end = if char_end > char_start {
                 self.current_to_original(char_end - 1) + 1
@@ -789,6 +792,18 @@ impl TrackedText {
         });
         candidate < self.offset_entries.len()
             && self.entry_current_start(candidate) < char_end as i64
+    }
+
+    /// Returns `true` if a zero-width insertion at `char_pos` lies strictly
+    /// inside an existing replacement in current coordinates. Valid edges are
+    /// boundaries; the interior must stay frozen because every current position
+    /// inside a replacement collapses to that entry's original start.
+    fn insertion_inside_current_replacement(&self, char_pos: usize) -> bool {
+        let candidate = partition_point(self.offset_entries.len(), |i| {
+            self.entry_current_end(i) <= char_pos as i64
+        });
+        candidate < self.offset_entries.len()
+            && self.entry_current_start(candidate) < char_pos as i64
     }
 
     /// Returns `true` if an existing entry's original range overlaps
@@ -1614,6 +1629,8 @@ mod tests {
     fn zero_width_insertion_at_replacement_start_survives() {
         let mut tracked = TrackedText::new("Exportfoo");
         tracked.replace("foo", "фу");
+
+        assert_eq!(tracked.text(), "Exportфу");
         // "Export" is six ASCII codepoints; "foo" is replaced at [6, 9).
         tracked.replace_byte_ranges(vec![(6, 6, " ".to_string())]);
 
@@ -1629,6 +1646,39 @@ mod tests {
             &mapping.char_map[read_start..read_start + 2],
             &[(6, 9), (6, 9)]
         );
+    }
+
+    /// An insertion at the end edge of a committed replacement survives too.
+    #[test]
+    fn zero_width_insertion_at_replacement_end_survives() {
+        let mut tracked = TrackedText::new("Exportfoo");
+        tracked.replace("foo", "фу");
+
+        assert_eq!(tracked.text(), "Exportфу");
+        // Current text is "Exportфу" (10 bytes); insert after the reading.
+        tracked.replace_byte_ranges(vec![(10, 10, " ".to_string())]);
+
+        assert_eq!(tracked.text(), "Exportфу ");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.char_map.len(), char_len(&mapping.transformed));
+        assert_eq!(mapping.char_map[8], (9, 9));
+    }
+
+    /// An insertion strictly inside a committed replacement is refused: its
+    /// current positions collapse to the replacement's original start.
+    #[test]
+    fn zero_width_insertion_inside_a_replacement_is_refused() {
+        let mut tracked = TrackedText::new("Exportfoo");
+        tracked.replace("foo", "фу");
+
+        assert_eq!(tracked.text(), "Exportфу");
+        // Byte 8 is between "ф" and "у" inside the replacement at [6, 9).
+        tracked.replace_byte_ranges(vec![(8, 8, " ".to_string())]);
+
+        assert_eq!(tracked.text(), "Exportфу");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.char_map.len(), char_len(&mapping.transformed));
+        assert_eq!(&mapping.char_map[6..8], &[(6, 9), (6, 9)]);
     }
 
     /// A range that cuts through a committed replacement is a caller error:

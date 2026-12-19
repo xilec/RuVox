@@ -18,7 +18,8 @@
 
 - [x] 2.4 Cover the both-sides boundary, inline-code and HTML-entity edges,
   and decomposed/extended Cyrillic neighbours; allow the empty separator at
-  an earlier replacement's edge.
+  an earlier replacement's edge in current coordinates and refuse it strictly
+  inside the replacement.
 
 ## 3. Validation
 

@@ -67,8 +67,10 @@ the numeric scanner, and a rewritten Latin letter would never reach the English
 phase. A zero-width replacement inserts the space without claiming either run;
 TrackedText records an empty original range at the boundary and allows it at
 either edge of an earlier replacement's range, while the interior still blocks
-an insertion. Runs are matched by Unicode script (including attached combining
-marks), so decomposed and extended Cyrillic neighbours are boundaries too.
+an insertion. That interior check runs in current-text coordinates, before a
+position inside a replacement collapses to its original start. Runs are matched
+by Unicode script (including attached combining marks), so decomposed and
+extended Cyrillic neighbours are boundaries too.
 
 ### D5. Leave the reading to the existing route
 
