@@ -518,32 +518,38 @@ fn re_english_words() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\b([\p{Latin}][\p{Latin}\p{M}]*)\b").expect("valid regex"))
 }
 
-/// One run of Unicode Latin letters with its attached combining marks.
-fn re_latin_run() -> &'static Regex {
+/// One run of a single script with its attached combining marks.
+fn re_script_run() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\p{Latin}[\p{Latin}\p{M}]*").expect("valid regex"))
+    RE.get_or_init(|| {
+        Regex::new(r"(\p{Latin}[\p{Latin}\p{M}]*)|(\p{Cyrillic}[\p{Cyrillic}\p{M}]*)")
+            .expect("valid regex")
+    })
 }
 
-/// Insert a space where a Latin run touches a Cyrillic letter.
+/// Insert a space where a Latin run touches a Cyrillic run.
 ///
 /// `\b` treats both scripts as word characters, so a Latin word glued to
 /// Cyrillic (`столкновенияExport`) is invisible to every boundary-checked scan
 /// and reaches an alphabet-gated engine verbatim. The script change is a word
 /// boundary; splitting it here lets the identifier and English phases own the
 /// Latin run. Zero-width replacements splice the space without freezing the
-/// run for those later phases.
+/// run for those later phases. Runs use the Unicode scripts, so decomposed
+/// Cyrillic and extended Cyrillic letters are covered too.
 fn separate_script_boundaries(tracked: &mut TrackedText) {
     let snapshot = tracked.text().to_string();
     let mut insertions: Vec<(usize, usize, String)> = Vec::new();
-    for run in re_latin_run().find_iter(&snapshot) {
-        let before = snapshot[..run.start()].chars().next_back();
-        let after = snapshot[run.end()..].chars().next();
-        if before.is_some_and(is_cyrillic) {
+    let mut previous: Option<(usize, bool)> = None;
+    for caps in re_script_run().captures_iter(&snapshot) {
+        let run = caps.get(0).expect("whole match");
+        let latin = caps.get(1).is_some();
+        let touches_other_script = previous.is_some_and(|(previous_end, previous_latin)| {
+            previous_end == run.start() && previous_latin != latin
+        });
+        if touches_other_script {
             insertions.push((run.start(), run.start(), " ".to_string()));
         }
-        if after.is_some_and(is_cyrillic) {
-            insertions.push((run.end(), run.end(), " ".to_string()));
-        }
+        previous = Some((run.end(), latin));
     }
     tracked.replace_byte_ranges(insertions);
 }

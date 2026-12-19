@@ -52,10 +52,12 @@ separators.
 
 URLs, emails, IPs, paths, inline code and fenced code blocks can legitimately
 contain mixed scripts in one token (a URL slug, a code identifier inside
-backticks). They are consumed before the new phase, and TrackedText refuses a
-replacement that touches text an earlier phase already replaced. Running the
-phase before the numeric span phase also lets numeric and alphanumeric scans
-see the boundary between a Cyrillic word and a Latin token.
+backticks). They are consumed before the new phase, and a replacement that
+enters the interior of text an earlier phase already replaced is refused. An
+empty insertion at the boundary of such a reading is allowed: the source has a
+Latin/Cyrillic transition there, and separating it does not split the earlier
+fragment. Running the phase before the numeric span phase also lets numeric and
+alphanumeric scans see the boundary between a Cyrillic word and a Latin token.
 
 ### D4. Use a zero-width replacement for the separator
 
@@ -63,9 +65,10 @@ Replacing either neighbouring letter would freeze it for later phases: a
 rewritten Cyrillic letter would no longer match a Cyrillic dictionary entry or
 the numeric scanner, and a rewritten Latin letter would never reach the English
 phase. A zero-width replacement inserts the space without claiming either run;
-TrackedText records an empty original range at the boundary, and its overlap
-check treats an empty range as a point so later replacements of either run
-still apply.
+TrackedText records an empty original range at the boundary and allows it at
+either edge of an earlier replacement's range, while the interior still blocks
+an insertion. Runs are matched by Unicode script (including attached combining
+marks), so decomposed and extended Cyrillic neighbours are boundaries too.
 
 ### D5. Leave the reading to the existing route
 

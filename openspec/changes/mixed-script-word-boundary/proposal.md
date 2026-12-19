@@ -11,8 +11,9 @@ glued run survives.
 ## What Changes
 
 - A transition between a Latin letter run (including accented Latin letters
-  and attached combining marks) and an adjacent Cyrillic letter SHALL be a word
-  boundary. Before the token phases, the pipeline SHALL insert one space
+  and attached combining marks) and a Cyrillic run (including combining marks
+  and extended Cyrillic letters) SHALL be a word boundary. Before the token
+  phases, the pipeline SHALL insert one space
   between the runs, so the existing identifier, dictionary,
   alphanumeric-abbreviation and English phases see the Latin run as their own
   token on every profile.
@@ -22,9 +23,10 @@ glued run survives.
 - The separated Latin run SHALL follow the effective prose route: narrated to
   Cyrillic on a Russian-only profile, kept in Latin with a prose-Latin span on
   a `Native` profile. Cyrillic text SHALL NOT be rewritten.
-- Regression coverage: a unit test for the reported line, glued identifiers
-  and an accented Latin run; a GigaEdge golden fixture for the reported line;
-  and a clean full-source audit for GigaEdge.
+- Regression coverage: a unit test for the reported line, glued identifiers,
+  accented Latin, inline code and entities, and decomposed/extended Cyrillic;
+  a GigaEdge golden fixture for the reported line; and a clean full-source
+  audit for GigaEdge.
 
 ## Capabilities
 

@@ -193,12 +193,14 @@ pipeline phase reads.
 ### Requirement: Script boundary between Latin and Cyrillic
 
 A run of Unicode Latin letters (including accented letters and attached
-combining marks) directly adjacent to a Cyrillic letter SHALL be a word
-boundary. Before any phase that scans word boundaries, the pipeline SHALL insert
-one space between the two runs, so a Latin word glued to Cyrillic
-(`столкновенияExport`) is not one opaque token. The split SHALL run after URLs,
-emails, IPs, file paths, inline code and fenced code blocks have been consumed,
-so a fragment owned by an earlier phase is never split.
+combining marks) directly adjacent to a run of Cyrillic letters (including
+decomposed and extended Cyrillic letters and their attached combining marks)
+SHALL be a word boundary. Before any phase that scans word boundaries, the
+pipeline SHALL insert one space between the two runs, so a Latin word glued to
+Cyrillic (`столкновенияExport`) is not one opaque token. The split SHALL run
+after URLs, emails, IPs, file paths, inline code and fenced code blocks have
+been consumed, so a fragment owned by an earlier phase is never split; an
+inserted space at the edge of that phase's reading does not split the fragment.
 
 After the split, the Latin run SHALL follow the effective prose route: on a
 `Narrate` profile it SHALL be read by the existing identifier, dictionary,
@@ -240,3 +242,18 @@ Cyrillic letters SHALL NOT be rewritten by this phase.
 - WHEN the pipeline processes it
 - THEN the text is "столкновения Export to Sheets" and `Export`, `to` and
   `Sheets` each carry a prose-Latin span
+
+#### Scenario: A separator sits at the edge of an earlier reading
+
+- GIVEN the inputs "Export`foo`" and "Export&#1080;" and the GigaEdge profile
+- WHEN the pipeline processes them
+- THEN the outputs are "экспорт фу" and "экспорт и", with `Export` narrated in
+  both and neither earlier fragment split
+
+#### Scenario: Decomposed and extended Cyrillic neighbours are boundaries
+
+- GIVEN the inputs "слова́Export" and "ꙀExport" and the GigaEdge profile
+- WHEN the pipeline processes them
+- THEN the outputs are "слова́ экспорт" and "Ꙁ экспорт", so the Latin run is
+  narrated even when the Cyrillic side carries a combining mark or belongs to
+  the extended Cyrillic script

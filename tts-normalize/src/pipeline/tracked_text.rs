@@ -129,10 +129,11 @@ struct Replacement {
 
 /// Tracks a replacement entry for position mapping.
 ///
-/// Entries live in `TrackedText::offset_entries`, sorted by `orig_start`.
-/// Original ranges are disjoint (overlapping candidates are rejected before
-/// insertion), so `orig_start` values are distinct and `orig_end` is sorted
-/// as well — every query binary-searches the index instead of scanning it.
+/// Entries live in `TrackedText::offset_entries`, sorted by
+/// `(orig_start, orig_end)`. Original ranges are disjoint, except that an
+/// empty range is an insertion point at a boundary; it sorts before a
+/// non-empty entry with the same `orig_start`. Every query binary-searches the
+/// index instead of scanning it.
 #[derive(Debug, Clone)]
 struct OffsetEntry {
     orig_start: usize, // codepoint index in original
@@ -592,9 +593,10 @@ impl TrackedText {
             };
         }
 
-        // Sort replacements by original codepoint position.
+        // Sort replacements by original codepoint position; an empty insertion
+        // at a shared start sorts before the non-empty replacement it precedes.
         let mut sorted = self.replacements;
-        sorted.sort_by_key(|r| r.orig_start);
+        sorted.sort_by_key(|r| (r.orig_start, r.orig_end));
 
         let mut char_map: Vec<(usize, usize)> = Vec::new();
         let mut orig_idx: usize = 0;
@@ -732,14 +734,18 @@ impl TrackedText {
         self.merge_entries(new_entries);
     }
 
-    /// Merge new entries (ascending `orig_start`, disjoint from the existing
-    /// ranges) into the sorted index and rebuild the delta prefix sums.
+    /// Merge new entries (ascending `(orig_start, orig_end)`, disjoint from the
+    /// existing ranges) into the sorted index and rebuild the delta prefix
+    /// sums. An empty insertion at a shared start sorts before the non-empty
+    /// entry it precedes.
     fn merge_entries(&mut self, new_entries: Vec<OffsetEntry>) {
         let old = std::mem::take(&mut self.offset_entries);
         let mut merged = Vec::with_capacity(old.len() + new_entries.len());
         let mut new_iter = new_entries.into_iter().peekable();
         for entry in old {
-            while let Some(ne) = new_iter.next_if(|ne| ne.orig_start < entry.orig_start) {
+            while let Some(ne) = new_iter
+                .next_if(|ne| (ne.orig_start, ne.orig_end) < (entry.orig_start, entry.orig_end))
+            {
                 merged.push(ne);
             }
             merged.push(entry);
@@ -789,10 +795,11 @@ impl TrackedText {
     /// `[orig_start, orig_end)` — or contains the point, for an empty range.
     fn find_containing_replacement(&self, orig_start: usize, orig_end: usize) -> bool {
         if orig_start == orig_end {
-            // Last entry starting at or before the point contains it iff the
-            // point is below that entry's end.
+            // A point at either edge of an entry is a boundary, not its
+            // interior, so an insertion there is allowed. It is contained only
+            // strictly inside an entry.
             let i = partition_point(self.offset_entries.len(), |i| {
-                self.offset_entries[i].orig_start <= orig_start
+                self.offset_entries[i].orig_start < orig_start
             });
             i > 0 && orig_start < self.offset_entries[i - 1].orig_end
         } else {
@@ -1599,6 +1606,29 @@ mod tests {
         assert_eq!(tracked.text(), "abc");
         let mapping = tracked.build_mapping();
         assert_eq!(mapping.char_map, vec![(0, 1), (1, 2), (2, 3)]);
+    }
+
+    /// A zero-width insertion at the edge of a committed replacement survives
+    /// and maps the inserted space to the boundary.
+    #[test]
+    fn zero_width_insertion_at_replacement_start_survives() {
+        let mut tracked = TrackedText::new("Exportfoo");
+        tracked.replace("foo", "фу");
+        // "Export" is six ASCII codepoints; "foo" is replaced at [6, 9).
+        tracked.replace_byte_ranges(vec![(6, 6, " ".to_string())]);
+
+        assert_eq!(tracked.text(), "Export фу");
+        let mapping = tracked.build_mapping();
+        assert_eq!(mapping.char_map.len(), char_len(&mapping.transformed));
+        assert_eq!(mapping.char_map[6], (6, 6));
+        let read_start = mapping.transformed[..mapping.transformed.find("фу").unwrap()]
+            .chars()
+            .count();
+        assert_eq!(read_start, 7);
+        assert_eq!(
+            &mapping.char_map[read_start..read_start + 2],
+            &[(6, 9), (6, 9)]
+        );
     }
 
     /// A range that cuts through a committed replacement is a caller error:

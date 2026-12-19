@@ -16,6 +16,10 @@
 - [x] 2.3 Generate the golden fixture's `char_map.json` and verify the mapping
   around the inserted separator.
 
+- [x] 2.4 Cover the both-sides boundary, inline-code and HTML-entity edges,
+  and decomposed/extended Cyrillic neighbours; allow the empty separator at
+  an earlier replacement's edge.
+
 ## 3. Validation
 
 - [x] 3.1 `cargo test --manifest-path tts-normalize/Cargo.toml` green.
@@ -28,6 +32,6 @@
 
 ## 4. Wrap up
 
-- [ ] 4.1 `CHANGELOG.md` `[Unreleased]` note.
+- [x] 4.1 `CHANGELOG.md` `[Unreleased]` note.
 - [ ] 4.2 Archive the change and sync the delta into
   `openspec/specs/text-pipeline/spec.md`.

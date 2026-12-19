@@ -1128,6 +1128,9 @@ fn a_latin_run_glued_to_cyrillic_is_a_separate_word() {
         ("столкновенияSociété", "столкновения сосит"),
         ("словоgetUserData", "слово гет юзер дата"),
         ("сетьIPv6", "сеть ай пи ви шесть"),
+        ("словоExportслово", "слово экспорт слово"),
+        ("Export`foo`", "экспорт фу"),
+        ("Export&#1080;", "экспорт и"),
     ] {
         let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
         assert_eq!(out.text, expected, "input: {input:?}");
@@ -1145,6 +1148,14 @@ fn a_latin_run_glued_to_cyrillic_is_a_separate_word() {
         .map(|span| span_text(&native.text, span))
         .collect();
     assert_eq!(prose, ["Export", "to", "Sheets"]);
+
+    // The separator can also sit at the edge of a reading an earlier phase
+    // committed (inline code, an HTML entity); a Cyrillic run can carry
+    // combining marks or come from the extended Cyrillic script.
+    let decomposed = p.process_for_engine("слова\u{0301}Export", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(decomposed.text, "слова\u{0301} экспорт");
+    let extended = p.process_for_engine("ꙀExport", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(extended.text, "Ꙁ экспорт");
 }
 
 #[test]
