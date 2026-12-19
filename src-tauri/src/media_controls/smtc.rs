@@ -73,12 +73,13 @@ impl SmtcBackend {
         controls.SetIsPreviousEnabled(false).map_err(win_error)?;
 
         let button_token = controls
-            .ButtonPressed(TypedEventHandler::new(
+            .ButtonPressed(&TypedEventHandler::new(
                 move |_: windows::core::Ref<SystemMediaTransportControls>,
                       args: windows::core::Ref<
                     SystemMediaTransportControlsButtonPressedEventArgs,
                 >| {
-                    if let Ok(button) = args.Button()
+                    if let Some(args) = args.as_ref()
+                        && let Ok(button) = args.Button()
                         && let Some(event) = button_event(button)
                     {
                         let _ = events.send(event);
