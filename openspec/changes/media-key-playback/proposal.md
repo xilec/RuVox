@@ -46,7 +46,6 @@ while the window is hidden to the tray.
 
 ## Impact
 
-- New backend module for media controls, with a pure metadata layer and
 - New backend module with a shared metadata layer and platform-specific backends: `zbus` (Linux MPRIS, version already in `Cargo.lock`) and `windows` 0.62.2 SMTC (Windows, version already in `Cargo.lock`).
 - `UIConfig` / `UIConfigPatch` and `update_config` apply the toggle at runtime.
 - Frontend config type, Settings form/sections, and ru/en UI strings.

@@ -10,8 +10,8 @@ use parking_lot::Mutex;
 use zbus::fdo;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
-use super::{MediaEvent, TrackSnapshot, control, status_name, track_path};
-use crate::player::{PlayerBackend, PlayerError};
+use super::{MediaEvent, TrackSnapshot, status_name, track_path};
+use tokio::sync::mpsc::UnboundedSender;
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 const NO_TRACK_PATH: &str = "/org/ruvox/Track/NoTrack";
@@ -66,11 +66,14 @@ impl MprisRoot {
 
 struct MprisPlayerIface {
     view: Arc<Mutex<MprisView>>,
-    player: Arc<dyn PlayerBackend>,
+    events: UnboundedSender<MediaEvent>,
 }
 
-fn as_fdo(result: Result<(), PlayerError>) -> fdo::Result<()> {
-    result.map_err(|error| fdo::Error::Failed(error.to_string()))
+fn as_fdo(
+    event: MediaEvent,
+    result: Result<(), tokio::sync::mpsc::error::SendError<MediaEvent>>,
+) -> fdo::Result<()> {
+    result.map_err(|_| fdo::Error::Failed(format!("media task stopped before {event:?}")))
 }
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
@@ -121,19 +124,22 @@ impl MprisPlayerIface {
     }
 
     fn play(&self) -> fdo::Result<()> {
-        as_fdo(control(&self.player, MediaEvent::Play))
+        as_fdo(MediaEvent::Play, self.events.send(MediaEvent::Play))
     }
 
     fn pause(&self) -> fdo::Result<()> {
-        as_fdo(control(&self.player, MediaEvent::Pause))
+        as_fdo(MediaEvent::Pause, self.events.send(MediaEvent::Pause))
     }
 
     fn play_pause(&self) -> fdo::Result<()> {
-        as_fdo(control(&self.player, MediaEvent::PlayPause))
+        as_fdo(
+            MediaEvent::PlayPause,
+            self.events.send(MediaEvent::PlayPause),
+        )
     }
 
     fn stop(&self) -> fdo::Result<()> {
-        as_fdo(control(&self.player, MediaEvent::Stop))
+        as_fdo(MediaEvent::Stop, self.events.send(MediaEvent::Stop))
     }
 }
 
@@ -166,7 +172,7 @@ pub(crate) struct MprisBackend {
 }
 
 impl MprisBackend {
-    pub(crate) async fn start(player: Arc<dyn PlayerBackend>) -> Result<Self, zbus::Error> {
+    pub(crate) async fn start(events: UnboundedSender<MediaEvent>) -> Result<Self, zbus::Error> {
         let view = Arc::new(Mutex::new(MprisView {
             status: "Stopped".to_owned(),
             metadata: HashMap::new(),
@@ -181,7 +187,7 @@ impl MprisBackend {
                 OBJECT_PATH,
                 MprisPlayerIface {
                     view: Arc::clone(&view),
-                    player,
+                    events,
                 },
             )?
             .build()

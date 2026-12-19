@@ -5,8 +5,6 @@
 //! on a WinRT thread and are forwarded to the media task's channel; all SMTC
 //! objects are touched only from that task.
 
-use std::sync::Arc;
-
 use tokio::sync::mpsc::UnboundedSender;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Media::{
@@ -18,8 +16,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::core::HSTRING;
 
-use super::{MediaEvent, TrackSnapshot};
-use crate::player::PlayerBackend;
+use super::{MediaEvent, TrackSnapshot, status_name};
 
 pub(crate) struct SmtcBackend {
     controls: SystemMediaTransportControls,
@@ -48,7 +45,6 @@ fn button_event(button: SystemMediaTransportControlsButton) -> Option<MediaEvent
 impl SmtcBackend {
     pub(crate) fn start(
         hwnd: Option<u64>,
-        _player: Arc<dyn PlayerBackend>,
         events: UnboundedSender<MediaEvent>,
     ) -> Result<Self, String> {
         let handle = hwnd.ok_or_else(|| "SMTC requires the main window handle".to_owned())?;
@@ -100,12 +96,10 @@ impl SmtcBackend {
     }
 
     pub(crate) fn publish(&self, snapshot: &TrackSnapshot) -> Result<(), String> {
-        let status = if !snapshot.has_track {
-            MediaPlaybackStatus::Stopped
-        } else if snapshot.playing {
-            MediaPlaybackStatus::Playing
-        } else {
-            MediaPlaybackStatus::Paused
+        let status = match status_name(snapshot.has_track, snapshot.playing) {
+            "Playing" => MediaPlaybackStatus::Playing,
+            "Paused" => MediaPlaybackStatus::Paused,
+            _ => MediaPlaybackStatus::Stopped,
         };
 
         let display = self.controls.DisplayUpdater().map_err(win_error)?;

@@ -77,3 +77,23 @@ runtime toggle SHALL be able to retry registration after a failure.
 - WHEN the application starts
 - THEN the application starts normally with a warning in the log
 - AND all existing playback commands still work
+
+### Requirement: Media key after a finished track
+
+When a track has ended or mpv was destroyed by hiding the window to the tray,
+a media play/pause key SHALL recreate the player if needed and reload the
+last entry's audio before playing. It SHALL NOT report playback while mpv has
+no loaded file.
+
+#### Scenario: Play after end-of-file
+
+- GIVEN the narration reached the end of the file and the status is `Stopped`
+- WHEN the headset play button is pressed
+- THEN RuVox reloads the entry's audio and starts playback
+- AND the status becomes `Playing`
+
+#### Scenario: Play while hidden to the tray
+
+- GIVEN the window was hidden to the tray and mpv was destroyed
+- WHEN the headset play button is pressed
+- THEN RuVox recreates mpv, reloads the entry's audio and starts playback

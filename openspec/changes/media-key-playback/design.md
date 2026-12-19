@@ -56,15 +56,14 @@ the published fields under our control.
 
 The media task snapshots `PlayerBackend::current_entry_id/is_playing/
 duration_sec/position_sec` on a 250 ms tick and publishes only when the
-snapshot changes. Thus EOF detection, tray playback, seeks and every command
-path are covered without touching `Player` or the Tauri events. Reading the
-entry for a title happens only when the entry id changes (cached in the task).
-
-Rejected: calling the publisher from every command: the EOF path lives inside
-the position emitter, so a command-only hook would leave a stale `Playing`
-status after the track ends. Rejected: listening to Tauri events — they carry
-no title and `playback_stopped` has an empty payload, so the title would still
-need a storage lookup.
+snapshot changes. It also receives every OS control through one channel
+(MPRIS methods and SMTC `ButtonPressed` only send events), so play/pause and
+the finished-state transition are handled in one place. When mpv was
+destroyed by a hide-to-tray cycle or the file ended, Play calls
+`ensure_mpv_alive()` and reloads the entry from `StorageService`, matching the
+in-app `play_entry` path. A disappeared position after a previously observed
+one marks the track stopped; this covers the EOF path, which never clears
+`current_entry_id`.
 
 ### D3. Minimal, stable metadata
 

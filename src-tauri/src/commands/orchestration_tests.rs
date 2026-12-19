@@ -845,6 +845,36 @@ async fn update_config_failed_engine_switch_preserves_previous_config() {
     assert_eq!(t.state().tts.kind(), EngineKind::TeraTts);
 }
 
+/// The media-keys toggle is applied from the patch itself: every `true`
+/// retries registration after a startup failure, `false` stops it, and an
+/// unrelated patch leaves registration untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn update_config_media_keys_patch_controls_registration() {
+    let t = build_test_app();
+
+    for (enabled, expected) in [(false, "stop"), (true, "start"), (true, "start")] {
+        let patch = UIConfigPatch {
+            media_keys_enabled: Some(enabled),
+            ..Default::default()
+        };
+        update_config(t.app.handle().clone(), t.state(), patch)
+            .await
+            .expect("media-keys patch saves");
+        let observed = t.state().media_controls.observations.lock().clone();
+        assert_eq!(observed.last().copied(), Some(expected));
+    }
+
+    let before = t.state().media_controls.observations.lock().len();
+    let patch = UIConfigPatch {
+        theme: Some("dark".to_owned()),
+        ..Default::default()
+    };
+    update_config(t.app.handle().clone(), t.state(), patch)
+        .await
+        .expect("unrelated patch saves");
+    assert_eq!(t.state().media_controls.observations.lock().len(), before);
+}
+
 /// Picking `silero_native` without a downloaded bundle aborts
 /// `update_config` with `config_error` (the switcher fails fast with
 /// `engine_unavailable`): the previous config stays on disk and the active

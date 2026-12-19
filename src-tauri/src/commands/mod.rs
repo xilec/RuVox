@@ -1911,13 +1911,17 @@ pub async fn update_config<R: Runtime>(
     patch: UIConfigPatch,
 ) -> CmdResult<()> {
     let previous_engine = state.engine_switcher.kind();
-    // Pre-patch snapshot, read to roll the tray flag back when the icon
-    // cannot be created and to notice a change to the media-keys setting.
-    // Everything that is persisted is read again under the storage lock below.
-    let (hide_to_tray_before, media_keys_before) = {
-        let config = state.storage.load_config().unwrap_or_default();
-        (config.hide_to_tray_on_close, config.media_keys_enabled)
-    };
+    // Decided from the patch itself: a repeated `true` must retry a failed
+    // startup registration, and an unrelated patch must not touch it.
+    let media_keys_patch = patch.media_keys_enabled;
+    // Pre-patch snapshot, read only to roll the tray flag back when the icon
+    // cannot be created. Everything that is persisted is read again under the
+    // storage lock below.
+    let hide_to_tray_before = state
+        .storage
+        .load_config()
+        .unwrap_or_default()
+        .hide_to_tray_on_close;
 
     // Only a patch that names an engine asks for a switch. Re-applying the
     // stored engine here would let an unrelated settings save race a
@@ -1974,14 +1978,12 @@ pub async fn update_config<R: Runtime>(
 
     apply_configured_text_settings(&state.pipeline, &config);
 
-    // Media registration follows the persisted value: a patch to an unrelated
-    // field must not stop a running registration or start a disabled one.
-    if config.media_keys_enabled != media_keys_before {
-        if config.media_keys_enabled {
-            state.media_controls.start();
-        } else {
-            state.media_controls.stop();
-        }
+    // Registration follows the patch, not a comparison with the stored value:
+    // Start is idempotent and retries a registration that failed at startup.
+    match media_keys_patch {
+        Some(true) => state.media_controls.start(),
+        Some(false) => state.media_controls.stop(),
+        None => {}
     }
 
     if let Err(e) = crate::tray::set_enabled(&app, config.hide_to_tray_on_close) {
