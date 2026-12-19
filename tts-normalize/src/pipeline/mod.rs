@@ -518,6 +518,42 @@ fn re_english_words() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\b([\p{Latin}][\p{Latin}\p{M}]*)\b").expect("valid regex"))
 }
 
+/// One run of a single script with its attached combining marks.
+fn re_script_run() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(\p{Latin}[\p{Latin}\p{M}]*)|(\p{Cyrillic}[\p{Cyrillic}\p{M}]*)")
+            .expect("valid regex")
+    })
+}
+
+/// Insert a space where a Latin run touches a Cyrillic run.
+///
+/// `\b` treats both scripts as word characters, so a Latin word glued to
+/// Cyrillic (`столкновенияExport`) is invisible to every boundary-checked scan
+/// and reaches an alphabet-gated engine verbatim. The script change is a word
+/// boundary; splitting it here lets the identifier and English phases own the
+/// Latin run. Zero-width replacements splice the space without freezing the
+/// run for those later phases. Runs use the Unicode scripts, so decomposed
+/// Cyrillic and extended Cyrillic letters are covered too.
+fn separate_script_boundaries(tracked: &mut TrackedText) {
+    let snapshot = tracked.text().to_string();
+    let mut insertions: Vec<(usize, usize, String)> = Vec::new();
+    let mut previous: Option<(usize, bool)> = None;
+    for caps in re_script_run().captures_iter(&snapshot) {
+        let run = caps.get(0).expect("whole match");
+        let latin = caps.get(1).is_some();
+        let touches_other_script = previous.is_some_and(|(previous_end, previous_latin)| {
+            previous_end == run.start() && previous_latin != latin
+        });
+        if touches_other_script {
+            insertions.push((run.start(), run.start(), " ".to_string()));
+        }
+        previous = Some((run.end(), latin));
+    }
+    tracked.replace_byte_ranges(insertions);
+}
+
 fn re_mixed_alnum() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Letter+digit tokens such as `p95`, `v2`, `sha256` and `H264`, and their
@@ -1042,6 +1078,13 @@ impl TTSPipeline {
                 }
             });
         }
+
+        // ── Phase 7.5: Script boundaries ─────────────────────────────────────
+        // A Latin word glued to Cyrillic is one Unicode word for `\b`, so no
+        // boundary-checked phase sees its Latin half. Split the runs here,
+        // after URLs, emails, IPs, paths, inline code and code blocks have
+        // been consumed (their contents must not be split).
+        separate_script_boundaries(&mut tracked);
 
         // ── Phase 8: Numeric spans ───────────────────────────────────────────
         // One layer owns every numeric shape. Sizes, dates, times, ranges,

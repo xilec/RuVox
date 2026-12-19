@@ -80,10 +80,16 @@ with the user-visible error "нормализация вернула пусто�
 The system SHALL execute normalization phases in a strictly fixed order
 (`tts-normalize/src/pipeline/mod.rs`): BOM removal; fenced code blocks; quote
 normalization; whitespace normalization; inline code; Markdown structure;
-URLs/emails/IPs/paths; numeric spans; dash normalization; operators;
-alphanumeric abbreviations; special symbols; hyphenated dictionary keys; code
-identifiers; user-dictionary pre-pass; English words; whitespace
-post-processing; span resolution.
+URLs/emails/IPs/paths; script-boundary separators; numeric spans; dash
+normalization; operators; alphanumeric abbreviations; special symbols;
+hyphenated dictionary keys; code identifiers; user-dictionary pre-pass; English
+words; whitespace post-processing; span resolution.
+
+The script-boundary phase SHALL insert a single space between a Latin letter
+run and an adjacent Cyrillic letter after fenced code blocks, inline code, URLs,
+emails, IPs and paths are consumed and before the numeric span phase, so a
+fragment owned by an earlier phase is never split. It SHALL run for every
+profile.
 
 The numeric span phase SHALL own every numeric shape — sizes and durations,
 dates and times, percentage ranges, percentages, ranges, versions,
@@ -2120,9 +2126,9 @@ at most once per fragment. The owners SHALL be:
 - **Shared blocks** (run for every profile, because they decide structure or
   identify fragments rather than pronunciation): BOM removal, quote and dash
   normalization, whitespace normalization, Markdown structure, extraction of
-  fenced code blocks, inline code, URLs/emails/IPs/paths, operators, special
-  symbols, user-dictionary application, punctuation post-processing, and the
-  final trim.
+  fenced code blocks, inline code, URLs/emails/IPs/paths, script-boundary
+  separators, operators, special symbols, user-dictionary application,
+  punctuation post-processing, and the final trim.
 - **Gated blocks** (run only when the profile or the resolved English reading
   asks): the Latin prose block (transliteration, term dictionary,
   abbreviations, single-letter naming) whenever the effective prose route is
@@ -3893,4 +3899,72 @@ hyphen SHALL keep the existing identifier guard.
 - GIVEN the input `Кимберли-1882` and a profile that keeps digits native
 - WHEN the pipeline processes it
 - THEN the digits stay unchanged for the engine
+
+### Requirement: Script boundary between Latin and Cyrillic
+
+A run of Unicode Latin letters (including accented letters and attached
+combining marks) directly adjacent to a run of Cyrillic letters (including
+decomposed and extended Cyrillic letters and their attached combining marks)
+SHALL be a word boundary. Before any phase that scans word boundaries, the
+pipeline SHALL insert one space between the two runs, so a Latin word glued to
+Cyrillic (`столкновенияExport`) is not one opaque token. The split SHALL run
+after URLs, emails, IPs, file paths, inline code and fenced code blocks have
+been consumed, so a fragment owned by an earlier phase is never split; an
+inserted space at the edge of that phase's reading does not split the fragment.
+
+After the split, the Latin run SHALL follow the effective prose route: on a
+`Narrate` profile it SHALL be read by the existing identifier, dictionary,
+alphanumeric-abbreviation and English phases, so no ASCII Latin letter of the
+run reaches an alphabet-gated engine (`столкновенияExport to Sheets` reads
+«столкновения экспорт то шитс»); on a `Native` profile it SHALL keep its
+spelling, be separated from the Cyrillic run, and carry a prose-Latin span.
+Cyrillic letters SHALL NOT be rewritten by this phase.
+
+#### Scenario: Reported Latin word glued to Cyrillic is narrated
+
+- GIVEN the input "2. Четыре типичных исхода этого столкновенияExport to Sheets"
+  and the GigaEdge profile
+- WHEN the pipeline processes it
+- THEN the output has `столкновения экспорт то шитс` and contains no Latin letter
+
+#### Scenario: A Latin run before Cyrillic is separated too
+
+- GIVEN the input "Exportстолкновения" and the GigaEdge profile
+- WHEN the pipeline processes it
+- THEN the output is "экспорт столкновения"
+
+#### Scenario: Glued identifiers and abbreviations use their existing readings
+
+- GIVEN the inputs "словоgetUserData" and "сетьIPv6" and the GigaEdge profile
+- WHEN the pipeline processes them
+- THEN they read "слово гет юзер дата" and "сеть ай пи ви шесть"
+
+#### Scenario: An accented Latin word glued to Cyrillic is narrated
+
+- GIVEN the input "столкновенияSociété" and the GigaEdge profile
+- WHEN the pipeline processes it
+- THEN the output is "столкновения сосит" and contains no Latin letter or
+  combining mark
+
+#### Scenario: Native route keeps the Latin word and annotates it
+
+- GIVEN the input "столкновенияExport to Sheets" and the TeraTTS profile
+- WHEN the pipeline processes it
+- THEN the text is "столкновения Export to Sheets" and `Export`, `to` and
+  `Sheets` each carry a prose-Latin span
+
+#### Scenario: A separator sits at the edge of an earlier reading
+
+- GIVEN the inputs "Export`foo`" and "Export&#1080;" and the GigaEdge profile
+- WHEN the pipeline processes them
+- THEN the outputs are "экспорт фу" and "экспорт и", with `Export` narrated in
+  both and neither earlier fragment split
+
+#### Scenario: Decomposed and extended Cyrillic neighbours are boundaries
+
+- GIVEN the inputs "слова́Export" and "ꙀExport" and the GigaEdge profile
+- WHEN the pipeline processes them
+- THEN the outputs are "слова́ экспорт" and "Ꙁ экспорт", so the Latin run is
+  narrated even when the Cyrillic side carries a combining mark or belongs to
+  the extended Cyrillic script
 

@@ -1112,6 +1112,52 @@ fn alphanumeric_abbreviations_are_narrated_on_both_routes() {
     }
 }
 
+/// A Latin run glued to a Cyrillic letter sits inside one Unicode word, so a
+/// `\b`-bounded scan never saw it. The script change is a word boundary: the
+/// runs must be separated so the identifier and English phases read the Latin
+/// part, and a narrated profile never hands the engine raw `Export`.
+#[test]
+fn a_latin_run_glued_to_cyrillic_is_a_separate_word() {
+    let mut p = TTSPipeline::new();
+    for (input, expected) in [
+        (
+            "столкновенияExport to Sheets",
+            "столкновения экспорт то шитс",
+        ),
+        ("Exportстолкновения", "экспорт столкновения"),
+        ("столкновенияSociété", "столкновения сосит"),
+        ("словоgetUserData", "слово гет юзер дата"),
+        ("сетьIPv6", "сеть ай пи ви шесть"),
+        ("словоExportслово", "слово экспорт слово"),
+        ("Export`foo`", "экспорт фу"),
+        ("Export&#1080;", "экспорт и"),
+    ] {
+        let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert_only_engine_alphabet(&out.text, input);
+    }
+
+    // A Latin-native engine keeps the Latin spelling; the boundary separates
+    // the words and makes the Latin run annotatable at its own position.
+    let native = p.process_for_engine("столкновенияExport to Sheets", &profiles::TERATTS_PROFILE);
+    assert_eq!(native.text, "столкновения Export to Sheets");
+    let prose: Vec<String> = native
+        .spans
+        .iter()
+        .filter(|span| span.kind == SpanKind::ProseLatin)
+        .map(|span| span_text(&native.text, span))
+        .collect();
+    assert_eq!(prose, ["Export", "to", "Sheets"]);
+
+    // The separator can also sit at the edge of a reading an earlier phase
+    // committed (inline code, an HTML entity); a Cyrillic run can carry
+    // combining marks or come from the extended Cyrillic script.
+    let decomposed = p.process_for_engine("слова\u{0301}Export", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(decomposed.text, "слова\u{0301} экспорт");
+    let extended = p.process_for_engine("ꙀExport", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(extended.text, "Ꙁ экспорт");
+}
+
 #[test]
 fn audit_readings_are_spoken_in_prose() {
     let mut p = TTSPipeline::new();
