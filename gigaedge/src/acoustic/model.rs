@@ -61,6 +61,38 @@ fn durations_collapsed(w_ceil: &[f32], symbols: usize) -> bool {
     symbols >= COLLAPSE_CHECK_MIN_SYMBOLS && average_frames(w_ceil) < COLLAPSED_FRAMES_PER_POSITION
 }
 
+/// Retry a collapsed `full_text` output with scaled BERT conditioning.
+/// Returns the chosen output and the recovery scale, or `None` when the first
+/// output did not need a retry.
+fn recover_full_text<F>(
+    initial: FullTextOutput,
+    symbols: usize,
+    mut run: F,
+) -> Result<(FullTextOutput, Option<f32>)>
+where
+    F: FnMut(f32) -> Result<FullTextOutput>,
+{
+    if !durations_collapsed(&initial.2, symbols) {
+        return Ok((initial, None));
+    }
+    let mut best = initial;
+    let mut best_scale = 1.0;
+    let mut best_average = average_frames(&best.2);
+    for &scale in BERT_FALLBACK_SCALES {
+        let candidate = run(scale)?;
+        if !durations_collapsed(&candidate.2, symbols) {
+            return Ok((candidate, Some(scale)));
+        }
+        let average = average_frames(&candidate.2);
+        if average > best_average {
+            best = candidate;
+            best_scale = scale;
+            best_average = average;
+        }
+    }
+    Ok((best, Some(best_scale)))
+}
+
 /// The reference level of the voice `gain_db`: output is scaled by `gain_db - 20` dB.
 pub const REFERENCE_LEVEL_DB: f32 = 20.0;
 
@@ -271,29 +303,17 @@ impl AcousticModel {
             &self.voice,
             self.question_rules.as_ref(),
         )?;
-        let mut full =
+        let initial =
             self.run_full_text(&symbols, &bert, &labels, &text_emb, text_len, speaker, 1.0)?;
-        if durations_collapsed(&full.2, symbols.count) {
-            let mut best_average = average_frames(&full.2);
-            let mut best_scale = 1.0f32;
-            for &scale in BERT_FALLBACK_SCALES {
-                let candidate = self.run_full_text(
-                    &symbols, &bert, &labels, &text_emb, text_len, speaker, scale,
-                )?;
-                let average = average_frames(&candidate.2);
-                if !durations_collapsed(&candidate.2, symbols.count) {
-                    full = candidate;
-                    best_scale = scale;
-                    break;
-                }
-                if average > best_average {
-                    best_average = average;
-                    full = candidate;
-                    best_scale = scale;
-                }
-            }
+        let (full, recovery) = recover_full_text(initial, symbols.count, |scale| {
+            self.run_full_text(
+                &symbols, &bert, &labels, &text_emb, text_len, speaker, scale,
+            )
+        })?;
+        if let Some(scale) = recovery {
             tracing::warn!(
-                scale = best_scale,
+                scale,
+                recovered = !durations_collapsed(&full.2, symbols.count),
                 "the duration prediction collapsed; retried with scaled BERT conditioning"
             );
         }
@@ -927,15 +947,70 @@ fn take_i64(
 
 #[cfg(test)]
 mod tests {
-    use super::{StreamWindow, average_frames, durations_collapsed, flow_window};
+    use super::{
+        BERT_FALLBACK_SCALES, FullTextOutput, StreamWindow, average_frames, durations_collapsed,
+        flow_window, recover_full_text,
+    };
+
+    fn durations_output(w_ceil: Vec<f32>) -> FullTextOutput {
+        (Vec::new(), Vec::new(), w_ceil, 0)
+    }
 
     #[test]
     fn collapsed_durations_show_up_as_a_low_average() {
         assert!(durations_collapsed(&[1.0; 40], 20));
         assert!(!durations_collapsed(&[2.5; 40], 20));
         assert!(!durations_collapsed(&[1.0; 40], 4));
+        assert!(durations_collapsed(&[1.0; 32], 16));
+        assert!(!durations_collapsed(&[1.0; 32], 15));
+        assert!(!durations_collapsed(&[2.0; 32], 16));
+        assert!(durations_collapsed(&[1.99; 32], 16));
         assert_eq!(average_frames(&[]), 0.0);
         assert_eq!(average_frames(&[1.0, 3.0]), 2.0);
+    }
+
+    #[test]
+    fn a_normal_chunk_skips_the_recovery_loop() {
+        let (output, recovery) = recover_full_text(durations_output(vec![2.5; 32]), 20, |_| {
+            unreachable!("a normal chunk must not be retried")
+        })
+        .unwrap();
+        assert!(recovery.is_none());
+        assert_eq!(output.2, vec![2.5; 32]);
+    }
+
+    #[test]
+    fn the_first_non_collapsed_scale_wins() {
+        let mut scales = Vec::new();
+        let (output, recovery) = recover_full_text(durations_output(vec![1.0; 32]), 20, |scale| {
+            scales.push(scale);
+            let average = if scale == 0.9 {
+                1.2
+            } else if scale == 0.8 {
+                2.6
+            } else {
+                1.0
+            };
+            Ok(durations_output(vec![average; 32]))
+        })
+        .unwrap();
+        assert_eq!(scales, vec![0.9, 0.8]);
+        assert_eq!(recovery, Some(0.8));
+        assert_eq!(output.2, vec![2.6; 32]);
+    }
+
+    #[test]
+    fn the_best_average_is_kept_when_every_scale_collapses() {
+        let mut calls = 0;
+        let (output, recovery) = recover_full_text(durations_output(vec![1.0; 32]), 20, |scale| {
+            calls += 1;
+            let average = if scale == 0.8 { 1.8 } else { 1.1 };
+            Ok(durations_output(vec![average; 32]))
+        })
+        .unwrap();
+        assert_eq!(calls, BERT_FALLBACK_SCALES.len());
+        assert_eq!(recovery, Some(0.8));
+        assert_eq!(output.2, vec![1.8; 32]);
     }
 
     #[test]

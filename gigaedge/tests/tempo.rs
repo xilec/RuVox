@@ -8,7 +8,7 @@
 //! raced on the old per-sentence chunking mode, and a CTC paragraph whose
 //! duration prediction collapsed to one frame per symbol.
 //!
-//! Both tests run the real pipeline: the text is normalized with the GigaEdge
+//! All three tests run the real pipeline: the text is normalized with the GigaEdge
 //! profile and synthesized in the default voice, exactly as the app feeds the
 //! engine. Skipped unless `GIGAEDGE_BUNDLE` points at a verified bundle.
 
