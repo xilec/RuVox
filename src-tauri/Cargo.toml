@@ -163,6 +163,19 @@ chardetng = "1"
 # from rfd's own declaration — ashpd 0.11 fails to compile with both the
 # async-std and tokio features enabled at once.
 ashpd = { version = "0.11", default-features = false }
+# MPRIS media controls. `tokio` makes zbus use the same executor as Tauri;
+# the version is the one already in Cargo.lock via ashpd/opener.
+zbus = { version = "5.17", features = ["tokio"] }
+
+# SMTC media controls. 0.62.2 is already in Cargo.lock via Tauri, so the
+# HWND type matches WebviewWindow::hwnd() without a second windows crate.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Foundation",
+    "Media",
+    "Win32_Foundation",
+    "Win32_System_WinRT",
+] }
 
 [dev-dependencies]
 tempfile = "3"

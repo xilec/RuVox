@@ -17,6 +17,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 - **Playback speed hotkeys.** `[`/`]` (and `х`/`ъ` on a Russian layout)
   decrease/increase playback speed by 0.1.
 
+- **Headset play/pause buttons control narration.** RuVox registers as an MPRIS player on Linux and an SMTC media session on Windows, so the button works even when the window is unfocused. Enabled by default; disable it in Settings → Interface.
+
 ### Fixed
 
 - **A Latin word glued to Cyrillic is no longer left unreadable.**

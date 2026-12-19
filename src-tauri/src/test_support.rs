@@ -415,7 +415,14 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
     ));
     let player = Arc::new(FakePlayer::new());
     let preview_audio = Arc::new(FakePreviewAudio::new());
-
+    // Tests never register with a real D-Bus/SMTC service.
+    let media_player: Arc<dyn PlayerBackend> = player.clone();
+    let media_controls = crate::media_controls::MediaControls::spawn(
+        Arc::clone(&media_player),
+        Arc::clone(&storage),
+        false,
+        None,
+    );
     app.manage(AppState {
         storage,
         tts: switcher.clone(),
@@ -428,6 +435,7 @@ pub fn build_test_app_with_kind(kind: EngineKind) -> TestApp {
         engine_switch_lock: tokio::sync::Mutex::new(()),
         emitter,
         player: player.clone(),
+        media_controls,
         pipeline: Arc::new(ParkingMutex::new(TTSPipeline::new())),
         dictionary_store: Arc::new(DictionaryStore::new(
             storage_dir.path().join("user_dictionary.toml"),

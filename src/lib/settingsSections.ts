@@ -18,6 +18,7 @@ export interface SettingsFormValues {
   notify_on_error: boolean;
   preview_dialog_enabled: boolean;
   hide_to_tray_on_close: boolean;
+  media_keys_enabled: boolean;
   max_cache_size_mb: number;
   import_asset_mode: ImportAssetMode;
   code_block_mode: string;
@@ -79,6 +80,7 @@ export type SettingsRowId =
   | 'data_folder'
   | 'cleanup'
   | 'hide_to_tray_on_close'
+  | 'media_keys_enabled'
   | 'theme'
   | 'language'
   | 'dictionary_entries'
@@ -236,6 +238,12 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     synonyms: ['tray', 'трей', 'minimize', 'свернуть', 'close', 'закрытие'],
   },
   {
+    id: 'media_keys_enabled',
+    section: 'interface',
+    labelKeys: ['settings.media_keys_enabled'],
+    synonyms: ['media keys', 'медиа-клавиши', 'headset', 'гарнитура', 'play', 'пауза'],
+  },
+  {
     id: 'theme',
     section: 'interface',
     labelKeys: ['settings.theme.label'],
@@ -329,6 +337,7 @@ export const SECTION_OF: Record<SettingsField, SettingsSectionId> = {
   max_cache_size_mb: 'storage',
   import_asset_mode: 'storage',
   hide_to_tray_on_close: 'interface',
+  media_keys_enabled: 'interface',
   theme: 'interface',
   language: 'interface',
 };

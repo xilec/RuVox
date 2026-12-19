@@ -343,6 +343,11 @@ pub struct UIConfig {
     /// default: a close request quits the app.
     #[serde(default)]
     pub hide_to_tray_on_close: bool,
+    /// Register the app with the OS media controls (MPRIS on Linux, SMTC on
+    /// Windows) so headset play/pause buttons work. On by default; configs
+    /// written before the field existed adopt the default on load.
+    #[serde(default = "UIConfig::default_true")]
+    pub media_keys_enabled: bool,
     /// Active TTS engine: `"silero"`, `"silero_native"`, `"teratts"`
     /// (default) or `"gigaedge"`. The legacy `"piper"` value can still be
     /// read from an old config for display/coercion, but is never selectable.
@@ -508,6 +513,7 @@ impl Default for UIConfig {
             window_geometry: None,
             preview_dialog_enabled: true,
             hide_to_tray_on_close: false,
+            media_keys_enabled: true,
             engine: Self::default_engine(),
             piper_voice: Self::default_piper_voice(),
             teratts_voice: Self::default_teratts_voice(),
@@ -538,6 +544,7 @@ pub struct UIConfigPatch {
     pub window_geometry: Option<Option<[i32; 4]>>,
     pub preview_dialog_enabled: Option<bool>,
     pub hide_to_tray_on_close: Option<bool>,
+    pub media_keys_enabled: Option<bool>,
     pub engine: Option<String>,
     pub teratts_voice: Option<String>,
     pub gigaedge_voice: Option<String>,
@@ -621,6 +628,7 @@ mod tests {
         assert_eq!(c.teratts_voice, "ru_m5");
         assert_eq!(c.gigaedge_voice, "voice_2");
         assert!(!c.hide_to_tray_on_close);
+        assert!(c.media_keys_enabled);
     }
 
     #[test]
@@ -630,6 +638,15 @@ mod tests {
         let json = r#"{"speaker":"xenia","sample_rate":48000}"#;
         let c: UIConfig = serde_json::from_str(json).unwrap();
         assert!(!c.hide_to_tray_on_close);
+    }
+
+    #[test]
+    fn config_missing_media_keys_flag_defaults_on() {
+        // Configs written before the headset control setting existed must
+        // adopt the enabled default, not lose the feature on upgrade.
+        let json = r#"{"speaker":"xenia","sample_rate":48000}"#;
+        let c: UIConfig = serde_json::from_str(json).unwrap();
+        assert!(c.media_keys_enabled);
     }
 
     #[test]

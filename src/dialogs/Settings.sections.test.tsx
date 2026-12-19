@@ -112,6 +112,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     window_geometry: null,
     preview_dialog_enabled: true,
     hide_to_tray_on_close: false,
+    media_keys_enabled: true,
     engine: 'silero_native',
     teratts_voice: 'ru_m5',
     gigaedge_voice: 'voice_2',
@@ -312,7 +313,7 @@ describe('SettingsModal sections', () => {
       ],
       notifications: ['notify_on_ready', 'notify_on_error'],
       storage: ['import_asset_mode', 'max_cache_size_mb', 'data_folder', 'cleanup'],
-      interface: ['hide_to_tray_on_close', 'theme', 'language'],
+      interface: ['hide_to_tray_on_close', 'media_keys_enabled', 'theme', 'language'],
       dictionary: ['dictionary_entries', 'dictionary_open'],
       about: ['version', 'updates', 'logs_folder'],
     };
@@ -327,7 +328,7 @@ describe('SettingsModal sections', () => {
 
     // No control is reachable from two sections, none is missing.
     expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(25);
+    expect(seen).toHaveLength(26);
   });
 
   it('submits the same config patch for the same edits', async () => {
@@ -349,6 +350,7 @@ describe('SettingsModal sections', () => {
       notify_on_error: true,
       preview_dialog_enabled: true,
       hide_to_tray_on_close: true,
+      media_keys_enabled: true,
       max_cache_size_mb: 500,
       code_block_mode: 'brief',
       image_mode: 'describe',

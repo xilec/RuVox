@@ -235,6 +235,9 @@ export interface UIConfig {
   /** Hide the window into the system tray on close instead of quitting.
    *  Off by default — closing the window exits the app. */
   hide_to_tray_on_close: boolean;
+  /** Register with the OS media controls (MPRIS/SMTC) for headset play/pause.
+   *  On by default. */
+  media_keys_enabled: boolean;
   /** Active TTS engine. A legacy `piper` value may still come from an old
    *  config: storage keeps it until the next save, while selection coerces it. */
   engine: LegacyEngineId;

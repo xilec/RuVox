@@ -1342,6 +1342,7 @@ pub async fn shutdown_player_for_update<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
 ) -> CmdResult<()> {
+    state.media_controls.stop();
     state.player.mark_destroyed();
     // Best-effort: a missing mpv instance (already destroyed when the main
     // window closed) must not abort the update.
@@ -1910,14 +1911,13 @@ pub async fn update_config<R: Runtime>(
     patch: UIConfigPatch,
 ) -> CmdResult<()> {
     let previous_engine = state.engine_switcher.kind();
-    // Pre-patch snapshot, read only to roll the tray flag back when the icon
-    // cannot be created. Everything that is persisted is read again under the
-    // storage lock below.
-    let hide_to_tray_before = state
-        .storage
-        .load_config()
-        .unwrap_or_default()
-        .hide_to_tray_on_close;
+    // Pre-patch snapshot, read to roll the tray flag back when the icon
+    // cannot be created and to notice a change to the media-keys setting.
+    // Everything that is persisted is read again under the storage lock below.
+    let (hide_to_tray_before, media_keys_before) = {
+        let config = state.storage.load_config().unwrap_or_default();
+        (config.hide_to_tray_on_close, config.media_keys_enabled)
+    };
 
     // Only a patch that names an engine asks for a switch. Re-applying the
     // stored engine here would let an unrelated settings save race a
@@ -1973,6 +1973,16 @@ pub async fn update_config<R: Runtime>(
     }
 
     apply_configured_text_settings(&state.pipeline, &config);
+
+    // Media registration follows the persisted value: a patch to an unrelated
+    // field must not stop a running registration or start a disabled one.
+    if config.media_keys_enabled != media_keys_before {
+        if config.media_keys_enabled {
+            state.media_controls.start();
+        } else {
+            state.media_controls.stop();
+        }
+    }
 
     if let Err(e) = crate::tray::set_enabled(&app, config.hide_to_tray_on_close) {
         // The icon could not be created (no system tray, unwritable runtime
@@ -2360,6 +2370,9 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.hide_to_tray_on_close {
         config.hide_to_tray_on_close = v;
+    }
+    if let Some(v) = patch.media_keys_enabled {
+        config.media_keys_enabled = v;
     }
     if let Some(v) = patch.engine {
         config.engine = v;
