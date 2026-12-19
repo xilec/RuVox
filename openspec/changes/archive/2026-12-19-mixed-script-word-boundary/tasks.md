@@ -29,10 +29,10 @@
 - [x] 3.4 Full-source audit on
   `bug-reports/2026-12-19T06-59-09.txt` for GigaEdge: no Latin letter, digit or
   out-of-alphabet character remains in the narrated text.
-- [ ] 3.5 Reviewer pass over the branch diff.
+- [x] 3.5 Reviewer pass over the branch diff.
 
 ## 4. Wrap up
 
 - [x] 4.1 `CHANGELOG.md` `[Unreleased]` note.
-- [ ] 4.2 Archive the change and sync the delta into
+- [x] 4.2 Archive the change and sync the delta into
   `openspec/specs/text-pipeline/spec.md`.

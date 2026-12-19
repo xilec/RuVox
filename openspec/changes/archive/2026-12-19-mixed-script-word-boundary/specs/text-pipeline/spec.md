@@ -6,10 +6,9 @@ The system SHALL execute normalization phases in a strictly fixed order
 (`tts-normalize/src/pipeline/mod.rs`): BOM removal; fenced code blocks; quote
 normalization; whitespace normalization; inline code; Markdown structure;
 URLs/emails/IPs/paths; script-boundary separators; numeric spans; dash
-normalization; operators;
-alphanumeric abbreviations; special symbols; hyphenated dictionary keys; code
-identifiers; user-dictionary pre-pass; English words; whitespace
-post-processing; span resolution.
+normalization; operators; alphanumeric abbreviations; special symbols;
+hyphenated dictionary keys; code identifiers; user-dictionary pre-pass; English
+words; whitespace post-processing; span resolution.
 
 The script-boundary phase SHALL insert a single space between a Latin letter
 run and an adjacent Cyrillic letter after fenced code blocks, inline code, URLs,
@@ -128,9 +127,9 @@ at most once per fragment. The owners SHALL be:
 - **Shared blocks** (run for every profile, because they decide structure or
   identify fragments rather than pronunciation): BOM removal, quote and dash
   normalization, whitespace normalization, Markdown structure, extraction of
-  fenced code blocks, inline code, URLs/emails/IPs/paths, script-boundary separators, operators,
-  special symbols, user-dictionary application, punctuation post-processing, and the
-  final trim.
+  fenced code blocks, inline code, URLs/emails/IPs/paths, script-boundary
+  separators, operators, special symbols, user-dictionary application,
+  punctuation post-processing, and the final trim.
 - **Gated blocks** (run only when the profile or the resolved English reading
   asks): the Latin prose block (transliteration, term dictionary,
   abbreviations, single-letter naming) whenever the effective prose route is
