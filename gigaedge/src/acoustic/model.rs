@@ -32,6 +32,35 @@ type FullTextOutput = (Vec<f32>, Vec<f32>, Vec<f32>, i64);
 pub const MAX_FRAMES_PER_SYMBOL: i64 = 100;
 /// Frames times positions bound the memory of a sentence start.
 pub const MAX_FRAMES_BY_POSITIONS: i64 = 1 << 23;
+/// A chunk averaging below this many frames per position had its duration
+/// prediction collapse. Normal speech averages about 2.5 frames per position
+/// (blanks included) on this model; a collapsed chunk returns about 1.
+const COLLAPSED_FRAMES_PER_POSITION: f64 = 2.0;
+/// Shorter chunks have too few positions for the average to mean anything.
+const COLLAPSE_CHECK_MIN_SYMBOLS: usize = 16;
+/// Scales of `bert_emb` fed to `full_text` when the duration prediction
+/// collapsed. `full_text` consumes BERT only through the GRU that builds a
+/// global conditioning vector; scaling its input keeps the final state out of
+/// the saturated region without touching the per-position BERT content that
+/// `text_qf0` already baked into `text_emb`.
+const BERT_FALLBACK_SCALES: &[f32] = &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0];
+
+/// Mean frames per position of the model's durations.
+fn average_frames(w_ceil: &[f32]) -> f64 {
+    if w_ceil.is_empty() {
+        return 0.0;
+    }
+    w_ceil.iter().map(|value| f64::from(*value)).sum::<f64>() / w_ceil.len() as f64
+}
+
+/// Whether the duration predictor collapsed to its one-frame floor. A normal
+/// multi-symbol chunk averages around 2.5 frames per position; `full_text`
+/// returns about 1 when the saturated BERT global conditioning vector drives
+/// the duration flow to a constant.
+fn durations_collapsed(w_ceil: &[f32], symbols: usize) -> bool {
+    symbols >= COLLAPSE_CHECK_MIN_SYMBOLS && average_frames(w_ceil) < COLLAPSED_FRAMES_PER_POSITION
+}
+
 /// The reference level of the voice `gain_db`: output is scaled by `gain_db - 20` dB.
 pub const REFERENCE_LEVEL_DB: f32 = 20.0;
 
@@ -242,8 +271,33 @@ impl AcousticModel {
             &self.voice,
             self.question_rules.as_ref(),
         )?;
-        let (m_p, logs_p, w_ceil, y_lengths) =
-            self.run_full_text(&symbols, &bert, &labels, &text_emb, text_len, speaker)?;
+        let mut full =
+            self.run_full_text(&symbols, &bert, &labels, &text_emb, text_len, speaker, 1.0)?;
+        if durations_collapsed(&full.2, symbols.count) {
+            let mut best_average = average_frames(&full.2);
+            let mut best_scale = 1.0f32;
+            for &scale in BERT_FALLBACK_SCALES {
+                let candidate = self.run_full_text(
+                    &symbols, &bert, &labels, &text_emb, text_len, speaker, scale,
+                )?;
+                let average = average_frames(&candidate.2);
+                if !durations_collapsed(&candidate.2, symbols.count) {
+                    full = candidate;
+                    best_scale = scale;
+                    break;
+                }
+                if average > best_average {
+                    best_average = average;
+                    full = candidate;
+                    best_scale = scale;
+                }
+            }
+            tracing::warn!(
+                scale = best_scale,
+                "the duration prediction collapsed; retried with scaled BERT conditioning"
+            );
+        }
+        let (m_p, logs_p, w_ceil, y_lengths) = full;
         let (audio_frames, spec_frames) = self.check_durations(&symbols, &w_ceil, y_lengths)?;
         self.word_frames = compute_word_frames(&paused, &w_ceil, self.voice.blank_intersperse);
         if audio_frames == 0 {
@@ -421,6 +475,7 @@ impl AcousticModel {
         text_emb: &[f32],
         length: usize,
         speaker: i64,
+        bert_scale: f32,
     ) -> Result<FullTextOutput> {
         if length == 0 {
             return Err(Error::InvalidText("an empty sentence".to_string()));
@@ -441,7 +496,10 @@ impl AcousticModel {
             "text_emb" => tensor_f32(vec![1, length, channels], text_emb.to_vec())?,
             "text_mask" => tensor_i64(vec![1, length], vec![1; length])?,
             "q_labels" => tensor_i64(vec![1, length, features], labels.to_vec())?,
-            "bert_emb" => tensor_f32(vec![1, tokens, bert.size], bert.values.clone())?,
+            "bert_emb" => tensor_f32(
+                vec![1, tokens, bert.size],
+                bert.values.iter().map(|value| value * bert_scale).collect(),
+            )?,
             "bert_mask" => tensor_i64(vec![1, tokens], vec![1; tokens])?,
             "speaker_ids" => tensor_i64(vec![1], vec![speaker])?,
             "length_scale" => tensor_f32(vec![1, length], length_scale)?,
@@ -869,7 +927,16 @@ fn take_i64(
 
 #[cfg(test)]
 mod tests {
-    use super::{StreamWindow, flow_window};
+    use super::{StreamWindow, average_frames, durations_collapsed, flow_window};
+
+    #[test]
+    fn collapsed_durations_show_up_as_a_low_average() {
+        assert!(durations_collapsed(&[1.0; 40], 20));
+        assert!(!durations_collapsed(&[2.5; 40], 20));
+        assert!(!durations_collapsed(&[1.0; 40], 4));
+        assert_eq!(average_frames(&[]), 0.0);
+        assert_eq!(average_frames(&[1.0, 3.0]), 2.0);
+    }
 
     #[test]
     fn the_streaming_windows_match_the_reference_configuration() {

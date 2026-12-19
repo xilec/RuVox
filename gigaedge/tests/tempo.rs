@@ -2,10 +2,11 @@
 //! through a stretch of text.
 //!
 //! A listener hears the race as "galloping": syllables per second inside a run
-//! far above the document's own pace. The two fixtures are the reports that
+//! far above the document's own pace. The fixtures are the reports that
 //! prompted the check — a table-heavy answer (the table used to reach the model
-//! as one punctuation-free run) and a short status message whose first phrase
-//! raced on the old per-sentence chunking mode.
+//! as one punctuation-free run), a short status message whose first phrase
+//! raced on the old per-sentence chunking mode, and a CTC paragraph whose
+//! duration prediction collapsed to one frame per symbol.
 //!
 //! Both tests run the real pipeline: the text is normalized with the GigaEdge
 //! profile and synthesized in the default voice, exactly as the app feeds the
@@ -16,6 +17,7 @@ use tts_normalize::pipeline::TTSPipeline;
 
 const QUALITY_TABLE: &str = include_str!("fixtures/tempo/quality-table.md");
 const SPEECH_UI_STATUS: &str = include_str!("fixtures/tempo/speech-ui-status.md");
+const COLLAPSED_DURATION: &str = include_str!("fixtures/tempo/collapsed-duration.md");
 
 /// The table may not read faster than this. With the fixed speed label `2` and
 /// chunk termination the fixture measures 4.78 vowels/s; the table used to
@@ -26,6 +28,11 @@ const TABLE_MAX_RATE: f64 = 6.0;
 /// speed label `2` and chunk termination the status fixture measures 6.98; the
 /// old chunking mode reached 10.5 and the old `3..=4` clamp 6.95.
 const WINDOW_MAX_RATE: f64 = 8.0;
+
+/// The CTC paragraph may not read faster than this. The duration predictor
+/// collapsed it to one frame per symbol until the engine retried with scaled
+/// BERT conditioning.
+const COLLAPSED_MAX_RATE: f64 = 8.0;
 
 const VOWELS: &str = "аеёиоуыэюяАЕЁИОУЫЭЮЯ";
 
@@ -157,5 +164,36 @@ fn the_status_message_does_not_race() {
         rate <= WINDOW_MAX_RATE,
         "a four-second window reads at {rate:.2} vowels/s (max {WINDOW_MAX_RATE}); \
          the old chunking mode reached 10.5"
+    );
+}
+
+#[test]
+fn the_ctc_paragraph_does_not_collapse_to_one_frame_per_symbol() {
+    let Some(dir) = bundle() else {
+        eprintln!("skipping: GIGAEDGE_BUNDLE is not set");
+        return;
+    };
+    let normalized = normalize(COLLAPSED_DURATION);
+    let before_last_sentence = normalized
+        .to_lowercase()
+        .find("благодаря этому")
+        .expect("the fixture keeps its final sentence");
+    let synthesis = synthesize(&normalized, &dir);
+    let words: Vec<&WordTiming> = synthesis
+        .words
+        .iter()
+        .filter(|word| word.source.end() <= before_last_sentence)
+        .collect();
+    assert!(
+        words.len() > 100,
+        "the span covers the paragraph before its final sentence: {} words",
+        words.len()
+    );
+
+    let rate = span_rate(&words);
+    assert!(
+        rate <= COLLAPSED_MAX_RATE,
+        "the CTC paragraph reads at {rate:.2} vowels/s (max {COLLAPSED_MAX_RATE}); \
+         the duration prediction used to collapse to one frame per symbol"
     );
 }
