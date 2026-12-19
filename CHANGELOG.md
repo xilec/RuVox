@@ -19,6 +19,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **GigaEdge no longer races through a paragraph when the duration model
+  collapses.** The duration predictor could return one frame per symbol for a
+  long chunk and make speech unintelligible; the engine now detects the
+  collapse and retries with scaled BERT conditioning. Normal chunks are
+  unchanged.
+
 - **Indented Markdown list markers with extra spaces no longer break narration.**
   Nested items like `    1.  Пункт` read as «первое:Пункт» instead of leaking a
   standalone «один.» sentence.
