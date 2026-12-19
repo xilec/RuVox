@@ -18,10 +18,9 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use crate::player::PlayerBackend;
 use crate::storage::schema::TextEntry;
 use crate::storage::service::StorageService;
-use crate::storage::title::derive_title;
+use crate::storage::title::{NO_TITLE, display_title};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-const NO_TITLE: &str = "Без названия";
 
 /// Minimal metadata and playback state published to the OS media service.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -85,18 +84,10 @@ pub fn status_name(has_track: bool, playing: bool) -> &'static str {
     }
 }
 
-/// Title stored on the entry, with the same first-line fallback the UI uses.
+/// Thin wrapper kept for the unit test; the single implementation lives in
+/// the storage title module and is shared with `entry_display_title`.
 pub fn title_for(entry: Option<&TextEntry>) -> String {
-    match entry {
-        Some(entry) => entry
-            .title
-            .as_deref()
-            .filter(|title| !title.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| derive_title(&entry.original_text))
-            .unwrap_or_else(|| NO_TITLE.to_owned()),
-        None => NO_TITLE.to_owned(),
-    }
+    display_title(entry)
 }
 
 /// State the publisher keeps alongside the player. mpv does not clear its
@@ -124,24 +115,25 @@ fn snapshot(
 
     let playing = player.is_playing();
     let position = player.position_sec();
-    if position.is_none() && !playing && state.last_position.is_some() {
-        state.stopped = true;
-    }
-    if position.is_some() {
+    if playing || position.is_some() {
+        state.stopped = false;
         state.last_position = position;
+    } else if state.last_position.is_some() {
+        // mpv keeps the entry id after EOF; a vanished position is the only
+        // signal available without changing the player's event contract.
+        state.stopped = true;
     }
 
     let Some(entry_id) = entry_id else {
         return TrackSnapshot::default();
     };
-    // The title is read from the in-memory history on each changed snapshot,
-    // so renaming the current entry is reflected without a cache to invalidate.
-    let entry = uuid::Uuid::parse_str(&entry_id)
-        .ok()
-        .and_then(|id| storage.get_entry(&id));
+    let entry_id_uuid = uuid::Uuid::parse_str(&entry_id).ok();
+    let title = entry_id_uuid
+        .and_then(|id| storage.entry_display_title(&id))
+        .unwrap_or_else(|| NO_TITLE.to_owned());
     TrackSnapshot {
         track_id: entry_id,
-        title: title_for(entry.as_ref()),
+        title,
         length_micros: length_micros(player.duration_sec()),
         playing,
         has_track: !state.stopped,
@@ -311,7 +303,9 @@ impl MediaControls {
         let storage_for_task = Arc::clone(&storage);
 
         tauri::async_runtime::spawn(async move {
-            let mut platform: Option<Platform> = if enabled {
+            // Unit tests must never register on the developer's D-Bus
+            // session; they observe the command, not the platform backend.
+            let mut platform: Option<Platform> = if enabled && !cfg!(test) {
                 Platform::start(hwnd, events.clone()).await
             } else {
                 None
@@ -326,7 +320,7 @@ impl MediaControls {
                     command = command_rx.recv() => {
                         match command {
                             Some(Command::Start) => {
-                                if platform.is_none() {
+                                if platform.is_none() && !cfg!(test) {
                                     platform = Platform::start(hwnd, events.clone()).await;
                                     last = None;
                                 }
@@ -399,7 +393,7 @@ impl MediaControls {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::test_util::make_service;
+    use crate::storage::test_util::{make_ready_entry, make_service};
     use crate::test_support::FakePlayer;
     use std::path::Path;
 
@@ -496,5 +490,67 @@ mod tests {
             status_name(after_eof.has_track, after_eof.playing),
             "Stopped"
         );
+    }
+
+    #[test]
+    fn play_reloads_the_audio_after_a_stopped_track() {
+        let (storage, _dir) = make_service();
+        let id = make_ready_entry(&storage, 16, 0).to_string();
+        let storage: Arc<StorageService> = Arc::new(storage);
+        let fake = FakePlayer::new();
+        fake.load(Path::new("old.opus"), id.clone())
+            .expect("fake load succeeds");
+        let player: Arc<dyn PlayerBackend> = Arc::new(fake);
+        let mut state = MediaState {
+            last_entry_id: Some(id.clone()),
+            last_position: Some(1.0),
+            stopped: true,
+        };
+
+        control(&player, &storage, &mut state, MediaEvent::Play).expect("reload succeeds");
+        assert!(!state.stopped);
+        assert_eq!(player.current_entry_id().as_deref(), Some(id.as_str()));
+        assert!(player.is_playing());
+    }
+
+    #[test]
+    fn play_after_a_stopped_track_without_audio_is_rejected() {
+        let (storage, _dir) = make_service();
+        let storage: Arc<StorageService> = Arc::new(storage);
+        let id = "550e8400-e29b-41d4-a716-446655440000".to_owned();
+        let player: Arc<dyn PlayerBackend> = Arc::new(FakePlayer::new());
+        let mut state = MediaState {
+            last_entry_id: Some(id.clone()),
+            last_position: Some(1.0),
+            stopped: true,
+        };
+
+        let error = control(&player, &storage, &mut state, MediaEvent::Play)
+            .expect_err("missing audio is reported");
+        assert!(error.contains("audio missing"), "got: {error}");
+        assert!(state.stopped);
+    }
+
+    #[test]
+    fn snapshot_clears_stopped_when_the_same_entry_starts_playing() {
+        let (storage, _dir) = make_service();
+        let storage: Arc<StorageService> = Arc::new(storage);
+        let id = "550e8400-e29b-41d4-a716-446655440000".to_owned();
+        let fake = FakePlayer::new();
+        fake.load(Path::new("entry.opus"), id.clone())
+            .expect("fake load succeeds");
+        fake.play().expect("fake play succeeds");
+        fake.script_positions([Some(0.5)]);
+        let player: Arc<dyn PlayerBackend> = Arc::new(fake);
+        let mut state = MediaState {
+            last_entry_id: Some(id),
+            last_position: Some(1.0),
+            stopped: true,
+        };
+
+        let current = snapshot(&player, &storage, &mut state);
+        assert!(!state.stopped);
+        assert!(current.has_track);
+        assert!(current.playing);
     }
 }

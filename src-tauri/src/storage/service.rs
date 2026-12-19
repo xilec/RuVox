@@ -314,6 +314,14 @@ impl StorageService {
         self.entries.read().get(id).cloned()
     }
 
+    /// Display title for a known entry without cloning its full text.
+    pub fn entry_display_title(&self, id: &EntryId) -> Option<String> {
+        let entries = self.entries.read();
+        entries
+            .get(id)
+            .map(|entry| crate::storage::title::display_title(Some(entry)))
+    }
+
     /// Replace an existing entry. Saves history.
     pub fn update_entry(&self, entry: TextEntry) -> Result<()> {
         self.entries.write().insert(entry.id, entry);

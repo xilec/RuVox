@@ -42,8 +42,9 @@ D-Bus, SMTC or media-key code exists in the repository.
 (`#[cfg(target_os = "linux")]`) and `smtc.rs`
 (`#[cfg(target_os = "windows")]`). Other platforms compile a no-op backend.
 Both backends share a pure `TrackSnapshot` type (title, length, track id,
-playing, position), built from `PlayerBackend` queries and `StorageService`
-lookups. The facade runs in one Tokio task owned by the app; toggling the
+playing, loaded flag), built from `PlayerBackend` queries and `StorageService`
+lookups. They only forward OS controls to the task; no player handle is held
+in the platform layer.
 setting sends a start/stop command to that task.
 
 Rejected: a `playwire` dependency. It would cover both platforms with one API,
@@ -85,11 +86,12 @@ name clash between two running builds.
 ### D4. Media keys call the existing player operations
 
 Linux MPRIS methods `Play`, `Pause`, `PlayPause` and `Stop`, and Windows SMTC
-`ButtonPressed` for Play/Pause/Stop, call `PlayerBackend::play/pause/resume/
-stop`. Failures are logged and surfaced as a D-Bus error where applicable;
-they never crash the media task. Other SMTC/MPRIS controls are ignored (no
-track list, no volume scrubbing through this feature). Because the player
-emits the existing events, the UI needs no changes.
+`ButtonPressed` for Play/Pause/Stop, only enqueue a control event. The task
+calls `PlayerBackend::play/pause/resume/stop` (reloading the entry when it
+finished or mpv was destroyed) and logs any failure. Once the event is queued
+the D-Bus call returns success; it does not wait for the player. Other
+SMTC/MPRIS controls are ignored (no track list, no volume scrubbing). Because
+the player emits the existing events, the UI needs no changes.
 
 Windows attaches SMTC to the main window with
 `ISystemMediaTransportControlsInterop::GetForWindow(HWND)`; `GetForCurrentView`
@@ -102,17 +104,21 @@ on the OS thread. The Windows module is compiled only for `cfg(target_os =
 
 Add `media_keys_enabled: bool` to `UIConfig` and `Option<bool>` to
 `UIConfigPatch`, with `#[serde(default = "UIConfig::default_true")]` so older
-configs keep the feature on. `update_config` compares the persisted value
-before and after the patch and sends start/stop to the media task; startup
-reads the config once. Registration failures (no session bus, no window
-handle) are logged as warnings and leave the app running — the setting stays
-as requested, so a later settings save can retry.
+configs keep the feature on. `update_config` decides from the patch itself:
+`Some(true)` starts (idempotently, retrying a failed startup registration),
+`Some(false)` stops, and an absent field does nothing. Startup reads the
+config once.
+Registration failures (no session bus, no window handle) are logged as
+warnings and leave the app running — the setting stays as requested, so a
+later settings save can retry.
 
 ### D6. Verification
 
-Pure functions (title fallback, microseconds, track id, status mapping,
-snapshot equality) and config serde/default are unit-tested on Linux. A
-manual checklist covers real media keys: Ubuntu/GNOME `playerctl` plus
+Pure functions (title fallback, microseconds, track id, status mapping),
+the stopped/active snapshot transition, the reload and missing-audio error
+paths, the patch-to-command mapping, and config serde/default are unit-tested
+on Linux.
+A manual checklist covers real media keys: Ubuntu/GNOME `playerctl` plus
 headset-style `XF86AudioPlay`, toggle off/on in Settings, and Windows SMTC
 with the window unfocused. Windows runtime behaviour cannot be validated from
 the Linux dev host.
@@ -127,8 +133,9 @@ the Linux dev host.
 - **Windows COM/apartment and HWND lifetime** → all SMTC calls are made in the
   media task; registration is torn down before the main window is destroyed;
   untested here, so the Windows manual pass stays a release gate.
-- **250 ms polling** → negligible cost (a few mutex reads; storage lookup only
-  on entry change); avoids missing state transitions from the EOF path.
+- **250 ms polling** → one position IPC read and one in-memory title lookup
+  per tick are cheap; the state is published only when its snapshot changes,
+  and the EOF/tray transitions are caught without touching the player.
 - **Metadata omissions** → only title/length/trackid are promised; no client
   can rely on artwork or track-list fields that are never published.
 
