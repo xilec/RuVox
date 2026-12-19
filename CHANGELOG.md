@@ -19,6 +19,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **A Latin word glued to Cyrillic is no longer left unreadable.**
+  `столкновенияExport to Sheets` now reads «столкновения экспорт то шитс»
+  for GigaEdge instead of leaving `Export` in the normalized text.
+
 - **GigaEdge no longer races through a paragraph when the duration model
   collapses.** The duration predictor could return one frame per symbol for a
   long chunk and make speech unintelligible; the engine now detects the
