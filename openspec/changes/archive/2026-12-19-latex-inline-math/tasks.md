@@ -38,5 +38,5 @@
 
 - [x] 4.1 `CHANGELOG.md` `[Unreleased]` note (additive proposal awaiting
   owner approval in the task report).
-- [ ] 4.2 Archive the change and sync the delta into
+- [x] 4.2 Archive the change and sync the delta into
   `openspec/specs/text-pipeline/spec.md`.
