@@ -133,6 +133,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     window_geometry: null,
     preview_dialog_enabled: true,
     hide_to_tray_on_close: false,
+    media_keys_enabled: true,
     engine: 'silero_native',
     teratts_voice: 'ru_m5',
     gigaedge_voice: 'voice_2',
@@ -468,6 +469,27 @@ describe('SettingsModal code block narration', () => {
     await clickSave();
 
     expect(updateConfig.mock.calls[0][0].hide_to_tray_on_close).toBe(true);
+  });
+
+  it('submits media_keys_enabled when the headset toggle is unchecked', async () => {
+    await renderDialog();
+    await openSection('interface');
+
+    const mediaSwitch = [
+      ...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ].find((input) =>
+      input.closest('label')?.textContent?.includes('Управление воспроизведением'),
+    );
+    expect(mediaSwitch, 'headset media-keys switch rendered').toBeTruthy();
+    expect(mediaSwitch!.checked).toBe(true);
+
+    await act(async () => {
+      mediaSwitch!.click();
+      await Promise.resolve();
+    });
+    await clickSave();
+
+    expect(updateConfig.mock.calls[0][0].media_keys_enabled).toBe(false);
   });
 
   it('does not show the Silero voice selector for TeraTTS', async () => {

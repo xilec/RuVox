@@ -1342,6 +1342,7 @@ pub async fn shutdown_player_for_update<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
 ) -> CmdResult<()> {
+    state.media_controls.stop();
     state.player.mark_destroyed();
     // Best-effort: a missing mpv instance (already destroyed when the main
     // window closed) must not abort the update.
@@ -1910,6 +1911,9 @@ pub async fn update_config<R: Runtime>(
     patch: UIConfigPatch,
 ) -> CmdResult<()> {
     let previous_engine = state.engine_switcher.kind();
+    // Decided from the patch itself: a repeated `true` must retry a failed
+    // startup registration, and an unrelated patch must not touch it.
+    let media_keys_patch = patch.media_keys_enabled;
     // Pre-patch snapshot, read only to roll the tray flag back when the icon
     // cannot be created. Everything that is persisted is read again under the
     // storage lock below.
@@ -1973,6 +1977,14 @@ pub async fn update_config<R: Runtime>(
     }
 
     apply_configured_text_settings(&state.pipeline, &config);
+
+    // Registration follows the patch, not a comparison with the stored value:
+    // Start is idempotent and retries a registration that failed at startup.
+    match media_keys_patch {
+        Some(true) => state.media_controls.start(),
+        Some(false) => state.media_controls.stop(),
+        None => {}
+    }
 
     if let Err(e) = crate::tray::set_enabled(&app, config.hide_to_tray_on_close) {
         // The icon could not be created (no system tray, unwritable runtime
@@ -2360,6 +2372,9 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.hide_to_tray_on_close {
         config.hide_to_tray_on_close = v;
+    }
+    if let Some(v) = patch.media_keys_enabled {
+        config.media_keys_enabled = v;
     }
     if let Some(v) = patch.engine {
         config.engine = v;

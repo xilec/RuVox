@@ -27,6 +27,7 @@ const DEFAULTS: SettingsFormValues = {
   notify_on_error: true,
   preview_dialog_enabled: true,
   hide_to_tray_on_close: false,
+  media_keys_enabled: true,
   max_cache_size_mb: 500,
   import_asset_mode: 'hardlink',
   code_block_mode: 'brief',

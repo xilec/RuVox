@@ -9,6 +9,24 @@
 //! both test suites in sync — the frontend must derive exactly what the
 //! backend seeded, otherwise a legacy entry would render a different title
 //! from an identical freshly added one.
+use crate::storage::schema::TextEntry;
+
+/// Fallback shown when an entry has neither an explicit title nor usable text.
+pub const NO_TITLE: &str = "Без названия";
+
+/// Display title of an entry: explicit title, else the derived first line.
+pub fn display_title(entry: Option<&TextEntry>) -> String {
+    match entry {
+        Some(entry) => entry
+            .title
+            .as_deref()
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_owned)
+            .or_else(|| derive_title(&entry.original_text))
+            .unwrap_or_else(|| NO_TITLE.to_owned()),
+        None => NO_TITLE.to_owned(),
+    }
+}
 
 /// Maximum title length in Unicode scalar values.
 pub const TITLE_MAX_CHARS: usize = 200;

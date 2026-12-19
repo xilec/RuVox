@@ -102,6 +102,7 @@ const CONFIG: UIConfig = {
   window_geometry: null,
   preview_dialog_enabled: true,
   hide_to_tray_on_close: false,
+  media_keys_enabled: true,
   // The new default: a fresh config starts on TeraTTSv2 even before its
   // bundle exists.
   engine: 'teratts',

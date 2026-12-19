@@ -4,6 +4,7 @@ pub mod dictionary;
 #[cfg(feature = "e2e-bridge")]
 pub mod e2e_bridge;
 pub mod import;
+pub mod media_controls;
 pub mod paths;
 pub mod pipeline;
 pub mod player;
@@ -890,6 +891,21 @@ pub fn run() {
             // no tray icon and close-to-quit, the same behavior the close gate
             // uses for a failed read.
             let config = storage.load_config().unwrap_or_default();
+            // SMTC must be attached to the real window. Linux ignores this
+            // handle; other platforms get a no-op media backend.
+            #[cfg(target_os = "windows")]
+            let media_hwnd = app
+                .get_webview_window(player::WINDOW_LABEL)
+                .and_then(|window| window.hwnd().ok())
+                .map(|handle| handle.0 as u64);
+            #[cfg(not(target_os = "windows"))]
+            let media_hwnd = None;
+            let media_controls = media_controls::MediaControls::spawn(
+                Arc::clone(&player),
+                Arc::clone(&storage),
+                config.media_keys_enabled,
+                media_hwnd,
+            );
             // The tray is the only way back into a window hidden on close, so
             // it exists exactly while hiding is enabled. Keep the icon out of
             // the notification area when closing quits. A failed creation
@@ -986,6 +1002,7 @@ pub fn run() {
                 engine_switch_lock: tokio::sync::Mutex::new(()),
                 emitter,
                 player,
+                media_controls,
                 pipeline,
                 dictionary_store,
                 progress_sinks,
@@ -1062,6 +1079,9 @@ pub fn run() {
                 // short-circuits rather than tripping the plugin's internal
                 // unwrap on an already-removed instance.
                 if let Some(state) = app_handle.try_state::<AppState>() {
+                    // Release the D-Bus name / SMTC session before the window
+                    // and mpv instance go away.
+                    state.media_controls.shutdown();
                     state.player.mark_destroyed();
                 }
                 if let Some(state) = app_handle.try_state::<AppState>() {

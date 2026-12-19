@@ -61,6 +61,8 @@ pub struct AppState {
     /// Audio player behind an object-safe trait so tests can substitute a
     /// fake (no mpv subprocess / window). Production holds `Player<Wry>`.
     pub player: Arc<dyn PlayerBackend>,
+    /// Cloneable handle to the system media controls task (headset keys).
+    pub media_controls: crate::media_controls::MediaControls,
     pub pipeline: Arc<Mutex<TTSPipeline>>,
     /// Owns the user dictionary file (config root). Commands layer reads it
     /// for save/import/export; the loaded dictionary itself lives in

@@ -404,6 +404,15 @@ export function SettingsSections(props: SettingsSectionsProps) {
             />
           </SettingsRow>
 
+          <SettingsRow field="media_keys_enabled" query={query}>
+            <Switch
+              label={label('settings.media_keys_enabled')}
+              description={tt('settings.media_keys_enabled.description')}
+              key={form.key('media_keys_enabled')}
+              {...form.getInputProps('media_keys_enabled', { type: 'checkbox' })}
+            />
+          </SettingsRow>
+
           <SettingsRow field="theme" query={query}>
             <Select
               label={label('settings.theme.label')}
