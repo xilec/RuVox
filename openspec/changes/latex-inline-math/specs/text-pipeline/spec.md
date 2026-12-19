@@ -10,8 +10,10 @@ before the Markdown escape pass, because that pass otherwise consumes `\(` and
 the inner formula stays available to the later phases; when the opening
 delimiter follows a non-whitespace character and the formula starts with a
 non-whitespace character, one space SHALL take its place so the formula does
-not glue to the preceding word. An unmatched delimiter SHALL fall through to
-the normal Markdown escape handling.
+not glue to the preceding word. A delimiter whose backslash is itself escaped
+by an odd preceding backslash run SHALL be treated as ordinary Markdown escape
+text, not as a math span. An unmatched delimiter SHALL fall through to the
+normal Markdown escape handling.
 
 Inside a recognized math span (`$$…$$`, marker-bearing `$…$`, `\(...\)`,
 `\[...\]`), a LaTeX math command from the shared command table SHALL read as

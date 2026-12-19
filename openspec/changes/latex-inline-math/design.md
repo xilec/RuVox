@@ -42,10 +42,13 @@ the caret as unreadable and blocks synthesis for the whole article.
 `re_md_escape` treats `\(` and `\)` as escaped literal parentheses. The LaTeX
 delimiter pass therefore runs at the start of the Markdown phase: a matched
 pair `\(...\)` or `\[...\]` on the same line is a math span, while an unmatched
-delimiter falls through to the escape pass and stays a literal parenthesis.
-The pass adds one pad space for a removed opening delimiter only when both the
+delimiter falls through to the escape pass and stays a literal parenthesis. A
+delimiter preceded by an odd backslash run is itself Markdown-escaped (`\\(`)
+and is left to the escape pass rather than opening a math span. The pass adds
+one pad space for a removed opening LaTeX delimiter only when both the
 preceding character and the formula's first character are non-whitespace, so a
-formula neither glues to a word nor doubles an existing space.
+formula neither glues to a word nor doubles an existing space; dollar math
+keeps its previous delimiter behaviour.
 
 ### D2. Strip delimiters as ranges and carry commands as placeholders
 

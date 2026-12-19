@@ -2930,12 +2930,25 @@ fn latex_math_reads_commands_and_power_readings_without_a_caret() {
     let product = pipeline.process_for_engine(r"\(2 \cdot 3\)", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(product.text, "два умножить три");
 
+    let glued_dollar = pipeline.process_for_engine(r"Слово$я = b$", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(glued_dollar.text, "Словоя равно би");
+
+    let glued_latex = pipeline.process_for_engine(r"Слово\(я = b\)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(glued_latex.text, "Слово я равно би");
+
     let unmatched = pipeline.process_for_engine(r"Скобка \( и текст", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(unmatched.text, "Скобка ( и текст");
 
     let unmatched_close =
         pipeline.process_for_engine(r"Скобка \) и текст", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(unmatched_close.text, "Скобка ) и текст");
+
+    let unmatched_display =
+        pipeline.process_for_engine(r"Скобка \[ и текст", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(unmatched_display.text, "Скобка и текст");
+
+    let escaped = pipeline.process_for_engine(r"\\(a+b\\)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(escaped.text, "(эй плюс би )");
     let inline_code = pipeline.process_for_engine("Символ `^` в коде", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(inline_code.text, "Символ каретка в коде");
 }
@@ -2993,6 +3006,16 @@ fn caret_reads_as_a_power_on_every_profile() {
         assert_eq!(out.text.matches("в степени").count(), 2, "{}", out.text);
         assert!(!out.text.contains('^'), "{}", out.text);
     }
+}
+
+/// A native-read code block is restored after the narrating phases, so its
+/// caret is never routed through the prose power reading.
+#[test]
+fn caret_inside_a_native_code_block_is_restored_verbatim() {
+    let mut pipeline = TTSPipeline::new();
+    pipeline.set_code_block_mode(CodeBlockMode::Full);
+    let out = pipeline.process_for_engine("```\nx^2\n```", &profiles::PIPER_PROFILE);
+    assert_eq!(out.text, "x^2");
 }
 
 /// Regression for the Habr export: a run of two spaces in the alt and the

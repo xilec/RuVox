@@ -23,8 +23,7 @@ and blocks the preview with "Символ вне алфавита движка".
   `^` instead of passing it to the engine, and the alphabet-gated engine
   invariant excludes it. Inline code keeps the shared table's «каретка».
 - Regression coverage: a GigaEdge golden fixture for the reported formula, unit
-  tests for LaTeX delimiters/commands, the caret reading and unmatched escapes,
-  and a clean full-source audit for GigaEdge.
+  tests for LaTeX delimiters/commands, the caret reading and unmatched escapes.
 
 ## Capabilities
 

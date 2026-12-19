@@ -1846,7 +1846,9 @@ impl TTSPipeline {
     /// умножить») and `≈`/`±` would be claimed together with a following
     /// number, dropping the overlapping numeric span. The leftover phase reads
     /// the placeholder through the shared table, after numerics and whitespace
-    /// collapse.
+    /// collapse. An opening LaTeX delimiter adds one pad space when the
+    /// preceding character and the formula's first character are
+    /// non-whitespace; dollar math keeps its previous delimiter behaviour.
     fn read_math_spans(&self, tracked: &mut TrackedText, spans: Vec<(usize, usize, usize, usize)>) {
         if spans.is_empty() {
             return;
@@ -1854,10 +1856,11 @@ impl TTSPipeline {
         let snapshot = tracked.text().to_string();
         let mut ranges: Vec<(usize, usize, String)> = Vec::with_capacity(spans.len() * 2);
         for &(whole_start, content_start, content_end, whole_end) in &spans {
-            let prefix = if snapshot[..whole_start]
-                .chars()
-                .next_back()
-                .is_some_and(|c| !c.is_whitespace())
+            let prefix = if snapshot[whole_start..content_start].starts_with('\\')
+                && snapshot[..whole_start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| !c.is_whitespace())
                 && snapshot[content_start..content_end]
                     .chars()
                     .next()
@@ -1892,13 +1895,28 @@ impl TTSPipeline {
     /// `re_md_escape` treats `\(` and `\)` as escaped literal parentheses, so
     /// the paired delimiters have to be consumed first; an unmatched delimiter
     /// falls through to the escape pass. The dollar math passes still run later.
+    /// A delimiter whose backslash is itself escaped by an odd backslash run
+    /// (`\\\(`) is Markdown-escaped, not math, and is left to the escape pass.
     fn process_latex_math_tracked(&self, tracked: &mut TrackedText) {
         let snapshot = tracked.text().to_string();
+        let escaped = |position: usize| {
+            snapshot.as_bytes()[..position]
+                .iter()
+                .rev()
+                .take_while(|&&byte| byte == b'\\')
+                .count()
+                % 2
+                == 1
+        };
         let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
         for pattern in [re_md_latex_math_inline(), re_md_latex_math_display()] {
             for caps in pattern.captures_iter(&snapshot) {
                 let whole = caps.get(0).expect("whole match");
                 let content = caps.get(1).expect("content capture");
+                let closer_start = whole.end() - 2;
+                if escaped(whole.start()) || escaped(closer_start) {
+                    continue;
+                }
                 spans.push((whole.start(), content.start(), content.end(), whole.end()));
             }
         }

@@ -133,7 +133,7 @@ const LATEX_MATH_COMMANDS: &[(&str, &str)] = &[
 /// following number. The supplementary private use plane lies outside the
 /// native code-block placeholders (U+E000..U+F8FF) and matches no normalizer
 /// regex; the leftover phase reads it back.
-pub fn latex_math_placeholder(command: &str) -> Option<char> {
+pub(crate) fn latex_math_placeholder(command: &str) -> Option<char> {
     let index = LATEX_MATH_COMMANDS
         .iter()
         .position(|(name, _)| *name == command)?;
@@ -142,7 +142,7 @@ pub fn latex_math_placeholder(command: &str) -> Option<char> {
 
 /// The canonical symbol a command placeholder carries, or `None` for any
 /// other character.
-pub fn latex_math_placeholder_symbol(character: char) -> Option<char> {
+pub(crate) fn latex_math_placeholder_symbol(character: char) -> Option<char> {
     let index = (character as u32).checked_sub(0xF0000)? as usize;
     LATEX_MATH_COMMANDS
         .get(index)
