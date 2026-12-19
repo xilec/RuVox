@@ -13,7 +13,10 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use crate::dictionary::{KeyScript, UserDictionary};
-use crate::pipeline::constants::{ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS};
+use crate::pipeline::constants::{
+    ARROW_SYMBOLS, GREEK_LETTERS, MATH_SYMBOLS, latex_math_placeholder,
+    latex_math_placeholder_symbol,
+};
 use crate::pipeline::normalizers::abbreviations::AbbreviationNormalizer;
 use crate::pipeline::normalizers::code::{
     CodeIdentifierNormalizer, commit_hash_reading, is_commit_hash,
@@ -218,6 +221,30 @@ fn re_md_math_block() -> &'static Regex {
 fn re_md_math_inline() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"\$([^$\n]+?)\$").expect("valid regex"))
+}
+
+/// A LaTeX math command name: a backslash followed by ASCII letters.
+fn re_latex_command() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\\([A-Za-z]+)").expect("valid regex"))
+}
+
+/// Inline LaTeX math delimiters: `\(...\)`.
+fn re_md_latex_math_inline() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\\\(([^\n]+?)\\\)").expect("valid regex"))
+}
+
+/// Display LaTeX math delimiters: `\[...\]`.
+fn re_md_latex_math_display() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\\\[([^\n]+?)\\\]").expect("valid regex"))
+}
+
+/// Whether `character` is a placeholder a LaTeX math command travels as.
+/// The leftover phase reads its canonical symbol through the shared table.
+fn is_latex_math_placeholder(character: char) -> bool {
+    latex_math_placeholder_symbol(character).is_some()
 }
 
 /// Template markers: `{{ name }}` and `{% if %}` are render syntax, not
@@ -1393,6 +1420,7 @@ impl TTSPipeline {
             && !transformed.contains('>')
             && !transformed.contains('+')
             && !transformed.contains('/')
+            && !transformed.contains('^')
             && !transformed.contains('=')
             && !transformed.contains('*')
             && !transformed.contains('_')
@@ -1519,7 +1547,8 @@ impl TTSPipeline {
                     continue;
                 }
             }
-            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#')
+            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#' | '^')
+                || is_latex_math_placeholder(character)
                 || (self.read_percent && character == '%');
             if !readable {
                 if is_unread_symbol(character) {
@@ -1548,6 +1577,9 @@ impl TTSPipeline {
             let reading = match character {
                 '/' => vec!["слэш"; end - index].join(" "),
                 '=' => vec!["равно"; end - index].join(" "),
+                // Prose caret is a power operator; the shared symbol table
+                // keeps «каретка» for inline code and identifiers.
+                '^' => "в степени".to_string(),
                 // An issue or pull-request reference: the source had a digit
                 // right after the hash, so the hash names a number.
                 '#' if original
@@ -1556,6 +1588,14 @@ impl TTSPipeline {
                 {
                     "номер".to_string()
                 }
+                // A LaTeX command from a math span travels as a placeholder
+                // until this phase so numeric readings and whitespace collapse
+                // run before its spoken symbol reading.
+                other if is_latex_math_placeholder(other) => self.symbol_reading(
+                    latex_math_placeholder_symbol(other)
+                        .expect("a placeholder carries a canonical symbol"),
+                    end - index,
+                ),
                 _ => self.symbol_reading(character, end - index),
             };
             // This runs after the whitespace post-processing, so the padding is
@@ -1793,7 +1833,91 @@ impl TTSPipeline {
         tracked.replace_byte_ranges_absorbing_replacements(ranges);
     }
 
+    /// Replaces math spans (`$$…$$`, marker-bearing `$…$`, `\(...\)`,
+    /// `\[...\]`) with their content, removing only the delimiter runs and
+    /// replacing known LaTeX commands with a placeholder carrying their
+    /// canonical Unicode symbol.
+    ///
+    /// The content stays editable by the later phases: replacing the whole span
+    /// would mark every formula character as already replaced, so the
+    /// identifier, numeric and English phases would skip it. Commands become
+    /// placeholders rather than spoken words here: a reading placed before the
+    /// numeric phase would influence numeral gender (`2 \cdot` as «две
+    /// умножить») and `≈`/`±` would be claimed together with a following
+    /// number, dropping the overlapping numeric span. The leftover phase reads
+    /// the placeholder through the shared table, after numerics and whitespace
+    /// collapse.
+    fn read_math_spans(&self, tracked: &mut TrackedText, spans: Vec<(usize, usize, usize, usize)>) {
+        if spans.is_empty() {
+            return;
+        }
+        let snapshot = tracked.text().to_string();
+        let mut ranges: Vec<(usize, usize, String)> = Vec::with_capacity(spans.len() * 2);
+        for &(whole_start, content_start, content_end, whole_end) in &spans {
+            let prefix = if snapshot[..whole_start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_whitespace())
+                && snapshot[content_start..content_end]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| !c.is_whitespace())
+            {
+                " "
+            } else {
+                ""
+            };
+            ranges.push((whole_start, content_start, prefix.to_string()));
+            ranges.push((content_end, whole_end, String::new()));
+            let content = &snapshot[content_start..content_end];
+            for caps in re_latex_command().captures_iter(content) {
+                let command = caps.get(1).expect("command capture").as_str();
+                let Some(placeholder) = latex_math_placeholder(command) else {
+                    continue;
+                };
+                let matched = caps.get(0).expect("whole match");
+                ranges.push((
+                    content_start + matched.start(),
+                    content_start + matched.end(),
+                    placeholder.to_string(),
+                ));
+            }
+        }
+        tracked.replace_byte_ranges_around_replacements(ranges);
+    }
+
+    /// Reads LaTeX math delimiters `\(...\)` and `\[...\]` before the
+    /// Markdown escape pass.
+    ///
+    /// `re_md_escape` treats `\(` and `\)` as escaped literal parentheses, so
+    /// the paired delimiters have to be consumed first; an unmatched delimiter
+    /// falls through to the escape pass. The dollar math passes still run later.
+    fn process_latex_math_tracked(&self, tracked: &mut TrackedText) {
+        let snapshot = tracked.text().to_string();
+        let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
+        for pattern in [re_md_latex_math_inline(), re_md_latex_math_display()] {
+            for caps in pattern.captures_iter(&snapshot) {
+                let whole = caps.get(0).expect("whole match");
+                let content = caps.get(1).expect("content capture");
+                spans.push((whole.start(), content.start(), content.end(), whole.end()));
+            }
+        }
+        spans.sort_unstable_by_key(|span| span.0);
+        let mut kept = Vec::with_capacity(spans.len());
+        let mut next_free = 0;
+        for span in spans {
+            if span.0 >= next_free {
+                next_free = span.3;
+                kept.push(span);
+            }
+        }
+        self.read_math_spans(tracked, kept);
+    }
+
     fn process_markdown_tracked(&self, tracked: &mut TrackedText, expand_digits: bool) {
+        // LaTeX math delimiters must run before the Markdown escape pass:
+        // `re_md_escape` consumes `\(` and `\)` as escaped parentheses.
+        self.process_latex_math_tracked(tracked);
         // An HTML entity encodes one character, not a word: `&amp;` is an
         // ampersand, `&nbsp;` a space, `&#8212;` an em dash. Decoding runs before
         // every content phase, so the character it produces goes through the
@@ -1848,22 +1972,27 @@ impl TTSPipeline {
         // and identifier phases would skip it. An inline `$...$` counts as
         // math only when it carries a marker a price would not (`^`, `=`, `_`,
         // a brace): `$5` stays a price.
-        self.strip_markdown_markers(tracked, re_md_math_block(), 1);
         {
             let snapshot = tracked.text().to_string();
-            let mut ranges: Vec<(usize, usize)> = Vec::new();
+            let mut spans: Vec<(usize, usize, usize, usize)> = re_md_math_block()
+                .captures_iter(&snapshot)
+                .map(|caps| {
+                    let whole = caps.get(0).expect("whole match");
+                    let content = caps.get(1).expect("capture group");
+                    (whole.start(), content.start(), content.end(), whole.end())
+                })
+                .collect();
             for caps in re_md_math_inline().captures_iter(&snapshot) {
                 let whole = caps.get(0).expect("whole match");
                 let content = caps.get(1).expect("capture group");
-                if content.as_str().contains(['^', '=', '_', '{', '}']) {
-                    ranges.push((whole.start(), content.start()));
-                    ranges.push((content.end(), whole.end()));
+                let overlaps = spans
+                    .iter()
+                    .any(|span| whole.start() < span.3 && span.0 < whole.end());
+                if content.as_str().contains(['^', '=', '_', '{', '}']) && !overlaps {
+                    spans.push((whole.start(), content.start(), content.end(), whole.end()));
                 }
             }
-            ranges.sort_unstable_by_key(|range| std::cmp::Reverse(range.0));
-            for (start, end) in ranges {
-                tracked.replace_byte_range(start, end, "");
-            }
+            self.read_math_spans(tracked, spans);
         }
         // A template's markers are render syntax: `{{ name }}` reads its name.
         self.replace_markdown_structure(tracked, re_md_template(), |_| " ".to_string());

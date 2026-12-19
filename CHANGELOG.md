@@ -21,6 +21,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **Pasted LaTeX formulas no longer stop GigaEdge with a caret error.**
+  Inline `\(...\)` and display `\[...\]` math now reads `^` as a power and
+  common commands such as `\cdot` and `\approx` by their symbol instead of
+  leaving a caret or command name in the normalized text.
+
 - **A Latin word glued to Cyrillic is no longer left unreadable.**
   `столкновенияExport to Sheets` now reads «столкновения экспорт то шитс»
   for GigaEdge instead of leaving `Export` in the normalized text.

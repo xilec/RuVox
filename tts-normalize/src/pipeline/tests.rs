@@ -2733,10 +2733,12 @@ fn a_half_after_a_decimal_is_read() {
 
 /// The GigaEdge voice alphabet (`voice.json` in the bundle) is the strictest
 /// one the app ships: lower-case Cyrillic and a handful of separators, with no
-/// digit, no Latin and no bracket. A character outside it is exactly what turns
-/// into the "Символ вне алфавита движка" card, so a Markdown construct may not
-/// leave one behind.
-const GIGAEDGE_ALPHABET: &str = "_ ~*.,;:?!-()\"абвгдеёжзийклмнопрстуфхцчшщъыьэюя^";
+/// digit, no Latin and no bracket. The acoustic contract also drops `^` (it
+/// reserves the caret for its own pauses), so the keep-set checked here leaves
+/// it out as well: a character outside it is exactly what turns into the
+/// "Символ вне алфавита движка" card, so a Markdown construct may not leave one
+/// behind.
+const GIGAEDGE_ALPHABET: &str = "_ ~*.,;:?!-()\"абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
 
 fn assert_only_engine_alphabet(text: &str, case: &str) {
     for character in text.chars() {
@@ -2753,7 +2755,7 @@ fn assert_only_engine_alphabet(text: &str, case: &str) {
 
 #[test]
 fn pipeline_reads_every_markdown_construct() {
-    let cases: [(&str, &str); 25] = [
+    let cases: [(&str, &str); 27] = [
         ("atx", "## Установка\n\n### Ещё заголовок"),
         (
             "setext",
@@ -2797,6 +2799,11 @@ fn pipeline_reads_every_markdown_construct() {
             "https://example.com/page#section и mail@example.com",
         ),
         ("math", "Формула $x^2 + y^2$ и блок $$a=b$$"),
+        (
+            "latex-math",
+            r"Формула \(n = z^2 \cdot p(1-p) / E^2\) и \(z \approx 1.96\)",
+        ),
+        ("latex-display", r"Блок \[x^2 + y^2\]"),
     ];
     for (case, input) in cases {
         let mut pipeline = TTSPipeline::new();
@@ -2823,7 +2830,7 @@ fn inline_code_with_a_folded_apostrophe_is_still_read_as_code() {
 
 #[test]
 fn pipeline_reads_the_remaining_markdown_constructs() {
-    let cases: [(&str, &str, &str); 12] = [
+    let cases: [(&str, &str, &str); 14] = [
         (
             "setext",
             "Заголовок\n=========\n\nПодзаголовок\n-----------",
@@ -2865,7 +2872,17 @@ fn pipeline_reads_the_remaining_markdown_constructs() {
         (
             "math",
             "Формула $x^2 + y^2$",
-            "Формула икс^два плюс вай^два",
+            "Формула икс в степени два плюс вай в степени два",
+        ),
+        (
+            "latex-math",
+            r"Формула \(a \cdot b \approx c\)",
+            "Формула эй умножить би приблизительно равно си",
+        ),
+        (
+            "latex-display",
+            r"Формула \[x^2 + 1\]",
+            "Формула икс в степени два плюс один",
         ),
         ("template", "Шаблон {{ name }}", "Шаблон нейм"),
     ];
@@ -2873,6 +2890,108 @@ fn pipeline_reads_the_remaining_markdown_constructs() {
         let mut pipeline = TTSPipeline::new();
         let out = pipeline.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
         assert_eq!(out.text, expected, "case {case}");
+    }
+}
+
+/// A LaTeX formula in prose used to lose its delimiters in the Markdown escape
+/// pass, read `\cdot`/`\approx` as English words and leave the caret to
+/// GigaEdge, whose acoustic contract reserves `^` for its own pauses.
+#[test]
+fn latex_math_reads_commands_and_power_readings_without_a_caret() {
+    let mut pipeline = TTSPipeline::new();
+    let formula = pipeline.process_for_engine(
+        r"Формула \(n = z^2 \cdot p(1-p) / E^2\)",
+        &profiles::GIGAEDGE_PROFILE,
+    );
+    assert_eq!(
+        formula.text,
+        "Формула эн равно зет в степени два умножить пи(один-пи) слэш и в степени два"
+    );
+    assert_only_engine_alphabet(&formula.text, "latex-report-formula");
+
+    let short =
+        pipeline.process_for_engine(r"При \(n=30\) и \(p=0.9\)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        short.text,
+        "При эн равно тридцать и пи равно ноль точка девять"
+    );
+
+    let dollar =
+        pipeline.process_for_engine(r"Формула $a = b \cdot c$", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(dollar.text, "Формула эй равно би умножить си");
+
+    let display =
+        pipeline.process_for_engine(r"Блок $$z \approx 1.96$$", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(
+        display.text,
+        "Блок зет приблизительно равно один точка девяносто шесть"
+    );
+
+    let product = pipeline.process_for_engine(r"\(2 \cdot 3\)", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(product.text, "два умножить три");
+
+    let unmatched = pipeline.process_for_engine(r"Скобка \( и текст", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(unmatched.text, "Скобка ( и текст");
+
+    let unmatched_close =
+        pipeline.process_for_engine(r"Скобка \) и текст", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(unmatched_close.text, "Скобка ) и текст");
+    let inline_code = pipeline.process_for_engine("Символ `^` в коде", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(inline_code.text, "Символ каретка в коде");
+}
+
+/// Every command in the LaTeX math table speaks the canonical symbol reading
+/// from the shared symbol tables, and the placeholder never reaches the text.
+#[test]
+fn every_supported_latex_math_command_reads_its_symbol() {
+    let cases = [
+        ("cdot", "умножить"),
+        ("times", "умножить"),
+        ("approx", "приблизительно равно"),
+        ("neq", "не равно"),
+        ("ne", "не равно"),
+        ("le", "меньше или равно"),
+        ("leq", "меньше или равно"),
+        ("ge", "больше или равно"),
+        ("geq", "больше или равно"),
+        ("pm", "плюс минус"),
+        ("div", "разделить"),
+        ("sqrt", "корень"),
+        ("infty", "бесконечность"),
+        ("sum", "сумма"),
+        ("prod", "произведение"),
+        ("to", "стрелка"),
+        ("rightarrow", "стрелка"),
+        ("leftarrow", "стрелка влево"),
+        ("leftrightarrow", "двунаправленная стрелка"),
+        ("Rightarrow", "следует"),
+        ("Leftarrow", "следует из"),
+        ("Leftrightarrow", "эквивалентно"),
+    ];
+    let mut pipeline = TTSPipeline::new();
+    for (command, expected) in cases {
+        let input = format!(r"\(x \{command} y\)");
+        let out = pipeline.process_for_engine(&input, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, format!("икс {expected} вай"), "command {command}");
+        assert_only_engine_alphabet(&out.text, command);
+    }
+}
+
+/// The caret is a prose power on every profile, not a symbol an engine has to
+/// tolerate (the shared code table keeps its «каретка» reading for inline code).
+#[test]
+fn caret_reads_as_a_power_on_every_profile() {
+    for profile in [
+        &profiles::GIGAEDGE_PROFILE,
+        &profiles::TERATTS_PROFILE,
+        &profiles::SILERO_PROFILE,
+        &profiles::SILERO_NATIVE_PROFILE,
+        &profiles::PIPER_PROFILE,
+    ] {
+        let mut pipeline = TTSPipeline::new();
+        let out = pipeline.process_for_engine("Формула x^2 + y^2", profile);
+        assert_eq!(out.text.matches("в степени").count(), 2, "{}", out.text);
+        assert!(!out.text.contains('^'), "{}", out.text);
     }
 }
 

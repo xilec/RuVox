@@ -93,3 +93,58 @@ pub static ARROW_SYMBOLS: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(
     m.insert("⇔", "эквивалентно");
     m
 });
+
+/// The LaTeX math commands the pipeline reads, as `(command, symbol)`.
+///
+/// Each symbol is owned by the shared symbol table, so the spoken wording has
+/// one home. `\cdot` maps to `×` rather than the literal `·`: the middle dot is
+/// also prose punctuation and keeps its separator rule there.
+const LATEX_MATH_COMMANDS: &[(&str, &str)] = &[
+    ("cdot", "×"),
+    ("times", "×"),
+    ("approx", "≈"),
+    ("neq", "≠"),
+    ("ne", "≠"),
+    ("le", "≤"),
+    ("leq", "≤"),
+    ("ge", "≥"),
+    ("geq", "≥"),
+    ("pm", "±"),
+    ("div", "÷"),
+    ("sqrt", "√"),
+    ("infty", "∞"),
+    ("sum", "∑"),
+    ("prod", "∏"),
+    ("to", "→"),
+    ("rightarrow", "→"),
+    ("leftarrow", "←"),
+    ("leftrightarrow", "↔"),
+    ("Rightarrow", "⇒"),
+    ("Leftarrow", "⇐"),
+    ("Leftrightarrow", "⇔"),
+];
+
+/// The placeholder a supported LaTeX command travels as until the leftover
+/// phase speaks its symbol.
+///
+/// Replacing the command with its spoken word at the math pass would make the
+/// numeric phase inflect a preceding numeral by a reading ending in `-ь`/`-а`
+/// (`2 \cdot` → «две умножить») and would claim `≈`/`±` together with the
+/// following number. The supplementary private use plane lies outside the
+/// native code-block placeholders (U+E000..U+F8FF) and matches no normalizer
+/// regex; the leftover phase reads it back.
+pub fn latex_math_placeholder(command: &str) -> Option<char> {
+    let index = LATEX_MATH_COMMANDS
+        .iter()
+        .position(|(name, _)| *name == command)?;
+    char::from_u32(0xF0000 + index as u32)
+}
+
+/// The canonical symbol a command placeholder carries, or `None` for any
+/// other character.
+pub fn latex_math_placeholder_symbol(character: char) -> Option<char> {
+    let index = (character as u32).checked_sub(0xF0000)? as usize;
+    LATEX_MATH_COMMANDS
+        .get(index)
+        .and_then(|(_, symbol)| symbol.chars().next())
+}
