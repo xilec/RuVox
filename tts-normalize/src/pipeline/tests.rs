@@ -2936,6 +2936,9 @@ fn latex_math_reads_commands_and_power_readings_without_a_caret() {
     let glued_latex = pipeline.process_for_engine(r"Слово\(я = b\)", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(glued_latex.text, "Слово я равно би");
 
+    let glued_display = pipeline.process_for_engine(r"Слово$$я$$", &profiles::GIGAEDGE_PROFILE);
+    assert_eq!(glued_display.text, "Слово я");
+
     let unmatched = pipeline.process_for_engine(r"Скобка \( и текст", &profiles::GIGAEDGE_PROFILE);
     assert_eq!(unmatched.text, "Скобка ( и текст");
 

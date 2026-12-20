@@ -32,7 +32,9 @@ Constraints:
 
 - Render inline and display LaTeX math in Markdown mode with KaTeX.
 - Support the delimiter forms already handled by the TTS pipeline:
-  `\(...\)`, `\[...\]`, `$$...$$`, and guarded `$...$`.
+- Support the delimiter forms already handled by the TTS pipeline:
+  `\(...\)`, `\[...\]`, `$$...$$`, and guarded, marker-bearing `$...$`;
+  each delimiter pair sits on one line.
 - Preserve source positions and keep each rendered formula a single highlight
   atom with a literal fallback when rendering or locating fails.
 - Keep source/HTML modes, storage, ingestion, and TTS unchanged.
@@ -72,18 +74,24 @@ escape rule. It recognizes:
 - `\(...\)` — inline math;
 - `$...$` — inline math when the opening `$` is not followed by whitespace,
   the closing `$` is not preceded by whitespace, it is not followed by an
-  ASCII digit, and the span is non-empty;
+  ASCII digit, the span is non-empty, and its content carries at least one
+  pipeline formula marker (`^`, `=`, `_`, `{` or `}`);
 - `\[...\]` and `$$...$$` — display math, with `displayMode: true`.
 
-The span may cross soft line breaks but not a paragraph break. Parsing all
-forms in one inline rule keeps tokens in source order, which is what the
-existing source-anchor cursor relies on. Block-level parsing was not chosen
-because display math at a paragraph boundary would need a second token path
-and a separate locator; the renderer instead emits a block-level CSS wrapper
-for display tokens. The guarded `$` rule follows the pandoc/CommonMark-math
-convention and keeps currency pairs such as `$5 and $10` as text. An escaped
-delimiter or an unmatched opener falls through to markdown-it's normal escape
-or text handling; code spans and fences never reach an inline math rule.
+The pair must open and close on the same line: a line break before the closer
+leaves the delimiter literal. That matches the line-based math regexes in the
+TTS pipeline. Parsing all forms in one inline rule keeps tokens in source
+order, which is what the existing source-anchor cursor relies on. Block-level
+parsing was not chosen because display math at a paragraph boundary would
+need a second token path and a separate locator; the renderer instead emits a
+block-level CSS wrapper for display tokens. The guarded `$` rule follows the
+pandoc/CommonMark-math convention and requires the same formula marker as the
+pipeline (`^`, `=`, `_`, `{` or `}`), so a markerless span such as
+`$a \cdot b$` stays literal in both places and the viewer never hides a command
+the narration skips. It also keeps currency pairs such as `$5 and $10` as
+text. An escaped delimiter or an unmatched opener falls through to
+markdown-it's normal escape or text handling; code spans and fences never reach
+an inline math rule.
 
 ### D3. Preserve source offsets and mark each formula as one atom
 
@@ -94,8 +102,8 @@ reference definitions, then emits a wrapper with
 `data-orig-atom="true"`. The wrapper contains the KaTeX output (or the escaped
 literal fallback). The cursor is advanced past the matched source so later
 Markdown text anchors keep their true offsets. If the exact slice cannot be
-located (for example a display block inside a nested container whose source
-indentation was normalized), the formula still renders but without
+located (for example when Markdown parsing normalized the formula's source
+text), the formula still renders but without
 `data-orig-*`; no wrong highlight is preferable to a mislocated one.
 
 `buildWordIndex()` treats `data-orig-atom` anchors as one segment regardless
@@ -143,8 +151,12 @@ added.
   identical formulas after each other and assert the following offsets.
 - **Unsupported or malformed TeX** → catch `ParseError` and render literal
   escaped source; never reject the document.
-- **Currency misparsed as `$...$`** → require non-space boundaries and reject
-  a closing dollar followed by a digit; tests cover common price forms.
+- **Currency misparsed as `$...$`** → require non-space boundaries, reject
+  a closing dollar followed by a digit, and require a pipeline formula marker;
+  tests cover common price forms and markerless dollar spans.
+- **Viewer and narration disagree on math** → the viewer's recognition is a
+  subset of the pipeline's (`$` needs a formula marker and spans stay on one
+  line); regression tests cover markerless dollar spans and line breaks.
 - **Long display formulas overflow the reading column** → the display wrapper
   scrolls horizontally inside the content width; inline formulas wrap as
   inline content.

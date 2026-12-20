@@ -245,4 +245,18 @@ describe('renderMarkdown LaTeX math', () => {
     expect(fallback?.getAttribute('data-orig-atom')).toBe('true');
     expect(host.textContent).toContain('после');
   });
+
+  it('keeps markerless dollar spans literal like the TTS pipeline', () => {
+    const host = renderInto(String.raw`Формула $a \cdot b$ и $a+b$`);
+    expect(host.querySelector('.katex')).toBeNull();
+    expect(host.textContent).toContain(String.raw`$a \cdot b$`);
+    expect(host.textContent).toContain('$a+b$');
+  });
+
+  it('does not render math across a line break', () => {
+    const host = renderInto('$$\n' + String.raw`a \cdot b` + '\n$$');
+    expect(host.querySelector('.katex')).toBeNull();
+    expect(host.textContent).toContain('$$');
+    expect(host.textContent).toContain(String.raw`a \cdot b`);
+  });
 });

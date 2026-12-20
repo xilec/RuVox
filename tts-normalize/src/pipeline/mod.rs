@@ -1846,9 +1846,10 @@ impl TTSPipeline {
     /// умножить») and `≈`/`±` would be claimed together with a following
     /// number, dropping the overlapping numeric span. The leftover phase reads
     /// the placeholder through the shared table, after numerics and whitespace
-    /// collapse. An opening LaTeX delimiter adds one pad space when the
-    /// preceding character and the formula's first character are
-    /// non-whitespace; dollar math keeps its previous delimiter behaviour.
+    /// collapse. An opening `\(`/`\[` or `$$` delimiter adds one pad space when
+    /// the preceding character and the formula's first character are
+    /// non-whitespace; single-dollar math keeps its previous no-pad delimiter
+    /// behaviour.
     fn read_math_spans(&self, tracked: &mut TrackedText, spans: Vec<(usize, usize, usize, usize)>) {
         if spans.is_empty() {
             return;
@@ -1856,7 +1857,8 @@ impl TTSPipeline {
         let snapshot = tracked.text().to_string();
         let mut ranges: Vec<(usize, usize, String)> = Vec::with_capacity(spans.len() * 2);
         for &(whole_start, content_start, content_end, whole_end) in &spans {
-            let prefix = if snapshot[whole_start..content_start].starts_with('\\')
+            let opener = &snapshot[whole_start..content_start];
+            let prefix = if (opener.starts_with('\\') || opener == "$$")
                 && snapshot[..whole_start]
                     .chars()
                     .next_back()

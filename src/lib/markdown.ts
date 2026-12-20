@@ -27,13 +27,24 @@ const md = new MarkdownIt({
   },
 });
 
+// The TTS pipeline recognizes single-dollar spans only when they carry one
+// of these formula markers; the viewer must not hide a command the narration
+// skips.
+const DOLLAR_MATH_MARKERS = /[=^_{}]/;
+
+function mathLineLimit(src: string, from: number, max: number): number {
+  const newline = src.indexOf('\n', from);
+  return newline >= 0 && newline < max ? newline : max;
+}
+
 function findMathBackslashClose(
   src: string,
   from: number,
   max: number,
   close: string,
 ): number {
-  for (let i = from; i < max - 1; i += 1) {
+  const limit = mathLineLimit(src, from, max);
+  for (let i = from; i < limit - 1; i += 1) {
     if (src[i] !== '\\') continue;
     if (src[i + 1] === close) return i;
     i += 1;
@@ -42,7 +53,8 @@ function findMathBackslashClose(
 }
 
 function findMathDisplayDollarClose(src: string, from: number, max: number): number {
-  for (let i = from; i < max - 1; i += 1) {
+  const limit = mathLineLimit(src, from, max);
+  for (let i = from; i < limit - 1; i += 1) {
     if (src[i] === '\\') {
       i += 1;
       continue;
@@ -55,7 +67,8 @@ function findMathDisplayDollarClose(src: string, from: number, max: number): num
 }
 
 function findMathInlineDollarClose(src: string, from: number, max: number): number {
-  for (let i = from; i < max; i += 1) {
+  const limit = mathLineLimit(src, from, max);
+  for (let i = from; i < limit; i += 1) {
     if (src[i] === '\\') {
       i += 1;
       continue;
@@ -102,6 +115,7 @@ const mathInlineRule: RuleInline = (state, silent) => {
       const closeStart = findMathInlineDollarClose(src, start + 1, posMax);
       if (closeStart < 0) return false;
       content = src.slice(start + 1, closeStart);
+      if (!DOLLAR_MATH_MARKERS.test(content)) return false;
       closeEnd = closeStart + 1;
     }
     markup = display ? '$$' : '$';

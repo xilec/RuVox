@@ -9,8 +9,11 @@ listener hears about.
 
 ## What Changes
 
-- Render LaTeX math in Markdown mode with KaTeX: inline `\(...\)` and guarded
-  `$...$`, display `\[...\]` and `$$...$$`.
+- Render LaTeX math in Markdown mode with KaTeX: inline `\(...\)` and guarded,
+  marker-bearing `$...$`; display `\[...\]` and `$$...$$`. A delimiter pair
+  must sit on one line.
+- Match the TTS pipeline's single-dollar marker rule (`^`, `=`, `_`, `{` or
+  `}`) so the viewer never hides a command the narration skips.
 - Keep the rendered formula as one word-highlight atom carrying the source
   `data-orig-*` offsets; exclude KaTeX's hidden MathML from the word index.
 - Fall back to literal TeX when KaTeX rejects a formula; when its source slice

@@ -3,15 +3,17 @@
 ### Requirement: LaTeX math rendering
 
 In Markdown mode, math spans SHALL be rendered with KaTeX instead of being
-shown as raw LaTeX. Inline `\(...\)` and guarded `$...$` spans SHALL render
-as inline KaTeX; `\[...\]` and `$$...$$` spans SHALL render as KaTeX display
+shown as raw LaTeX. Inline `\(...\)` and guarded, marker-bearing `$...$` spans
+SHALL render as inline KaTeX; `\[...\]` and `$$...$$` spans SHALL render as KaTeX display
 math in a block wrapper eligible for horizontal scrolling. A `$...$` span
 SHALL be recognized only when the opening dollar is not followed by
-whitespace, the closing dollar is not preceded by whitespace, and the closing
-dollar is not followed by an ASCII digit. A math span SHALL not cross a
-paragraph break. Code spans and fenced code blocks SHALL keep their content
-literal and SHALL NOT produce math, and an escaped or unmatched delimiter
-SHALL fall through to the normal Markdown text path.
+whitespace, the closing dollar is not preceded by whitespace, the closing
+dollar is not followed by an ASCII digit, and the content carries at least one
+of `^`, `=`, `_`, `{` or `}`. A math span SHALL open and close on one line; a
+delimiter pair separated by a line break SHALL stay literal text. Code spans
+and fenced code blocks SHALL keep their content literal and SHALL NOT produce
+math, and an escaped or unmatched delimiter SHALL fall through to the normal
+Markdown text path.
 
 #### Scenario: Inline LaTeX formula is rendered
 
@@ -36,6 +38,20 @@ SHALL fall through to the normal Markdown text path.
 - WHEN the viewer is in Markdown mode
 - THEN `$5 и $10` stays as literal text, while `$x^2$` renders as inline
   KaTeX
+
+#### Scenario: Markerless dollar math stays literal
+
+- GIVEN a Markdown entry containing `$a \cdot b$`
+- WHEN the viewer is in Markdown mode
+- THEN no `.katex` span is produced and the source stays literal, matching the
+  TTS pipeline
+
+#### Scenario: Math does not cross a line break
+
+- GIVEN a Markdown paragraph with `$$`, `a \cdot b` and `$$` on three
+  consecutive lines
+- WHEN the viewer is in Markdown mode
+- THEN no `.katex` span is produced and the delimiters stay literal
 
 #### Scenario: Math inside code stays literal
 
