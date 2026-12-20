@@ -1,4 +1,5 @@
 import type { EntryFormat } from './tauri';
+import { hasLatexMath } from './latexMath';
 
 /**
  * Content-only source-format classification behind the preview dialog's
@@ -39,7 +40,8 @@ function countMatches(text: string, pattern: RegExp): number {
  * Classify text as the source format it should be ingested as:
  * `html` for a document prefix or for text delimited by tags (both edges are
  * tags after trimming invisible characters), `markdown` for strong
- * structural signals (heading, fenced code, list or link density), `plain`
+ * structural signals (heading, fenced code, list or link density, or a
+ * rendered LaTeX math span), `plain`
  * otherwise — including empty text, where the choice is moot.
  */
 export function detectFormat(text: string): EntryFormat {
@@ -47,7 +49,9 @@ export function detectFormat(text: string): EntryFormat {
   if (!trimmed) return 'plain';
   if (HTML_PREFIX.test(trimmed)) return 'html';
   if (TAG_AT_START.test(trimmed) && TAG_AT_END.test(trimmed)) return 'html';
-  if (ATX_HEADING.test(trimmed) || FENCED_CODE.test(trimmed)) return 'markdown';
+  if (ATX_HEADING.test(trimmed) || FENCED_CODE.test(trimmed) || hasLatexMath(trimmed)) {
+    return 'markdown';
+  }
   const listLines = trimmed.split('\n').filter((line) => LIST_LINE.test(line)).length;
   if (listLines >= MARKDOWN_MIN_LIST_LINES) return 'markdown';
   if (countMatches(trimmed, INLINE_LINK) >= MARKDOWN_MIN_INLINE_LINKS) return 'markdown';
