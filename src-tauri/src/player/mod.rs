@@ -212,6 +212,16 @@ impl<R: Runtime> Player<R> {
         // Reset state — the previous file is gone with mpv.
         self.reset_playback_state();
 
+        // Remove any stale instance left from an earlier teardown before
+        // initialising. The plugin's init would otherwise treat the running
+        // process as already initialised and leave the stale entry in its
+        // map.
+        if self.has_instance()
+            && let Err(e) = self.app.mpv().destroy(WINDOW_LABEL)
+        {
+            warn!("failed to destroy stale mpv instance before reinit: {e}");
+        }
+
         Self::init_mpv(&self.app)?;
         self.mpv_alive.store(true, Ordering::SeqCst);
 
@@ -261,8 +271,12 @@ impl<R: Runtime> Player<R> {
     }
 
     /// Start (or resume) playback.
+    ///
+    /// The lifecycle gate is held across the command and the state update so
+    /// `mark_destroyed` can never leave `is_playing = true` on a dead player.
     pub fn play(&self) -> Result<()> {
-        self.mpv_command(json!(["set_property", "pause", false]))?;
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(json!(["set_property", "pause", false]))?;
         let (entry_id, duration_sec) = {
             let mut s = self.state.lock();
             s.is_playing = true;
@@ -299,7 +313,8 @@ impl<R: Runtime> Player<R> {
     /// flips the play/pause toggle back to "pause" (frontend state is in
     /// terms of events, not idempotent flags).
     pub fn resume(&self) -> Result<()> {
-        self.mpv_command(json!(["set_property", "pause", false]))?;
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(json!(["set_property", "pause", false]))?;
         let (entry_id, duration_sec) = {
             let mut s = self.state.lock();
             s.is_playing = true;
@@ -401,17 +416,32 @@ impl<R: Runtime> Player<R> {
     // Helpers
     // -----------------------------------------------------------------------
 
-    /// Mark the player as destroyed so subsequent mpv commands short-circuit
-    /// instead of triggering tauri-plugin-mpv's internal unwrap() panic.
+    /// Mark the player as destroyed and remove the mpv instance so subsequent
+    /// mpv commands short-circuit instead of triggering tauri-plugin-mpv's
+    /// internal unwrap() panic.
     ///
     /// Called synchronously on the main window's `CloseRequested` before the
-    /// mpv plugin removes the instance, and before explicit destroys. Waits
-    /// for an in-flight command to finish while the instance still exists.
-    /// `is_playing` is cleared so emitters and media controls stop reporting
-    /// playback; `current_entry_id` is kept because the hidden-to-tray
-    /// media-key reload path tracks the last entry from it.
+    /// mpv plugin's own `on_event` hook runs. Holding the lifecycle gate across
+    /// mark + destroy waits for any in-flight command while the instance still
+    /// exists, and removes the instance before the plugin can schedule its
+    /// asynchronous destroy (the plugin then sees no instance and does
+    /// nothing). `is_playing` is cleared so emitters and media controls stop
+    /// reporting playback; `current_entry_id` is kept because the
+    /// hidden-to-tray media-key reload path tracks the last entry from it.
     pub fn mark_destroyed(&self) {
         let _gate = self.mpv_gate.lock();
+        self.mpv_alive.store(false, Ordering::SeqCst);
+        self.state.lock().stop_playing();
+        if self.has_instance()
+            && let Err(e) = self.app.mpv().destroy(WINDOW_LABEL)
+        {
+            warn!("mpv destroy on mark_destroyed failed: {e}");
+        }
+    }
+
+    /// Instance gone (detected by a command): stop reporting playback too, so
+    /// media controls cannot keep publishing `Playing` for a dead instance.
+    fn mark_instance_gone(&self) {
         self.mpv_alive.store(false, Ordering::SeqCst);
         self.state.lock().stop_playing();
     }
@@ -440,7 +470,7 @@ impl<R: Runtime> Player<R> {
 
     fn mpv_command_gated(&self, command: serde_json::Value) -> Result<()> {
         if !self.mpv_alive.load(Ordering::SeqCst) || !self.has_instance() {
-            self.mpv_alive.store(false, Ordering::SeqCst);
+            self.mark_instance_gone();
             return Err(PlayerError::Op("mpv instance destroyed".into()));
         }
         let cmd = MpvCommand {
@@ -457,7 +487,7 @@ impl<R: Runtime> Player<R> {
     fn read_property_f64(&self, property: &str) -> Result<f64> {
         let _gate = self.mpv_gate.lock();
         if !self.mpv_alive.load(Ordering::SeqCst) || !self.has_instance() {
-            self.mpv_alive.store(false, Ordering::SeqCst);
+            self.mark_instance_gone();
             return Err(PlayerError::Op("mpv instance destroyed".into()));
         }
         let cmd = MpvCommand {
@@ -773,24 +803,41 @@ mod tests {
         err.to_string()
     }
 
+    #[test]
+    fn mark_destroyed_stops_playing_and_keeps_loaded_entry() {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_mpv::init())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app");
+        let player = Player::<tauri::test::MockRuntime> {
+            app: app.handle().clone(),
+            state: Mutex::new(State {
+                current_entry_id: Some("entry-1".to_owned()),
+                duration_sec: Some(23.0),
+                is_playing: true,
+                seek_suppress_until: None,
+            }),
+            mpv_gate: Mutex::new(()),
+            mpv_alive: AtomicBool::new(true),
+        };
+
+        player.mark_destroyed();
+
+        assert!(!player.is_playing());
+        assert_eq!(player.current_entry_id().as_deref(), Some("entry-1"));
+        assert!(matches!(
+            player.mpv_command(json!(["stop"])),
+            Err(PlayerError::Op(_))
+        ));
+        assert!(matches!(
+            player.read_property_f64("time-pos"),
+            Err(PlayerError::Op(_))
+        ));
+    }
+
     // -- resolve_mpv_path ----------------------------------------------------
 
     /// No bundled mpv anywhere → PATH lookup on every platform.
-    #[test]
-    fn mark_destroyed_state_stops_playing_and_keeps_loaded_entry() {
-        let mut state = State {
-            current_entry_id: Some("entry-1".to_owned()),
-            duration_sec: Some(23.0),
-            is_playing: true,
-            seek_suppress_until: None,
-        };
-
-        state.stop_playing();
-
-        assert!(!state.is_playing);
-        assert_eq!(state.current_entry_id.as_deref(), Some("entry-1"));
-    }
-
     #[test]
     fn mpv_path_falls_back_to_path_without_bundle() {
         let dir = tempfile::TempDir::new().unwrap();

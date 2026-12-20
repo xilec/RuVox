@@ -22,23 +22,28 @@ useless there.
 
 ## Decisions
 
-### D1. Mark destroyed before the mpv plugin's close handler
+### D1. Mark destroyed and remove the instance before the mpv plugin's close handler
 
 Tauri calls plugin `on_event` hooks in registration order, before the app
 `.run` callback. A small plugin registered before `tauri_plugin_mpv::init()`
-calls `player.mark_destroyed()` on the main window's `CloseRequested`, so the
-player is dead before the mpv plugin schedules its async destroy. The mpv and
-tray handlers still hide the window as before; `ensure_mpv_alive` recreates mpv
-on show or media key.
+calls `player.mark_destroyed()` on the main window's `CloseRequested`. The
+plugin's own hook runs next, finds no instance in its map, and therefore
+schedules no asynchronous destroy (which could otherwise remove the instance
+under a concurrent command or re-init). The main run handler still hides the
+window into the tray; `ensure_mpv_alive` recreates mpv on show or media key.
 
 ### D2. Serialize mark-destroyed with player commands
 
 `Player` gains a mutex gate held around every mpv plugin call and around
 `mark_destroyed` / `ensure_mpv_alive`. `mark_destroyed` waits for any in-flight
-command to finish while the mpv instance still exists, then flips `mpv_alive`
-to false. Commands also check `app.mpv().instances` for the label before calling
-the plugin and report a typed error if the instance is gone, instead of relying
-on `catch_unwind` (which cannot catch an abort in release).
+command to finish while the mpv instance still exists, flips `mpv_alive` to
+false, and destroys the instance while still holding the gate. Mutating
+playback commands (`play`, `resume`) hold the gate across the command and the
+`is_playing = true` update, so teardown cannot race them into a stale
+`Playing` state. Commands also check `app.mpv().instances` for the label before
+calling the plugin and report a typed error if the instance is gone, instead of
+relying on `catch_unwind` (which cannot catch an abort in release).
+`ensure_mpv_alive` removes any stale instance before re-initialising.
 
 `mark_destroyed` sets `is_playing = false` so the position emitter and media
 controls stop reporting playback, but intentionally keeps `current_entry_id`:
