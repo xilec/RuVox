@@ -4,8 +4,7 @@ Notable changes in RuVox, in chronological order.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
-## [Unreleased]
+## [0.8.0] — 2026-12-20 — LaTeX, Media Keys and Keyboard Control
 
 ### Added
 
