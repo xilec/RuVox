@@ -21,4 +21,4 @@
 - [x] 3.3 `nix develop -c pnpm dlx @fission-ai/openspec@1.6.0 validate
   detect-latex-markdown --strict` green.
 - [x] 3.4 Run the reviewer pass over the branch diff and fold accepted findings.
-- [ ] 3.5 Archive the change and sync the `preview-dialog` delta spec.
+- [x] 3.5 Archive the change and sync the `preview-dialog` delta spec.

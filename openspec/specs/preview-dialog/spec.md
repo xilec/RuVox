@@ -429,8 +429,11 @@ The system SHALL classify text into a source format (`plain`, `markdown`, or
 - `markdown` — when the text carries at least one **strong structural signal**:
   an ATX heading line (`#`–`######` followed by a space), a fenced code block
   delimiter (``` ``` ```` or `~~~`) on its own line, three or more list-item
-  lines (starting with `-`, `*`, `+`, or a numbered `1.`-style marker), or two
-  or more inline links (`[text](target)`).
+  lines (starting with `-`, `*`, `+`, or a numbered `1.`-style marker), two or
+  more inline links (`[text](target)`), or a LaTeX math span recognized by the
+  Markdown renderer (text-display spec, "LaTeX math rendering"): inline
+  `\(...\)` or a guarded, marker-bearing `$...$`, or display `\[...\]` or
+  `$$...$$`, with the span on one line.
 - `plain` — otherwise, and always for empty or whitespace-only text.
 
 The classification SHALL be conservative on the `html` side, because reading
@@ -504,6 +507,21 @@ with a tag.
   list-item lines, or two or more inline links
 - WHEN the format is detected
 - THEN the detected format is `markdown`
+
+#### Scenario: LaTeX math is detected as markdown
+
+- GIVEN an otherwise plain text containing one recognized LaTeX math span
+  (`\(a + b\)`, guarded `$a^2$`, display `\[a = b\]` or `$$a = b$$`) and no
+  other structural signal
+- WHEN the format is detected
+- THEN the detected format is `markdown`
+
+#### Scenario: Math-like dollars without the Markdown guards stay plain
+
+- GIVEN otherwise plain text with a markerless `$a \cdot b$` span and a display
+  pair separated by a line break
+- WHEN the format is detected
+- THEN the detected format is `plain`
 
 #### Scenario: Sparse markdown-looking decoration stays plain
 
