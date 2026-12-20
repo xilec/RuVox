@@ -117,7 +117,8 @@ export function buildWordIndex(container: HTMLElement): WordIndex {
     const nodes = textNodesIn(anchor);
     if (nodes.length === 0) continue;
     const textCp = nodes.reduce((sum, node) => sum + cpLen(node.data), 0);
-    if (textCp === endCp - startCp) {
+    const isAtom = anchor.dataset.origAtom === 'true';
+    if (!isAtom && textCp === endCp - startCp) {
       appendRunSegments(segments, nodes, startCp, anchor);
       continue;
     }
@@ -285,12 +286,23 @@ export function scrollToRange(range: Range): void {
       : start.parentElement;
   element?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
+function isHiddenMathText(node: Text): boolean {
+  let parent: Node | null = node.parentNode;
+  while (parent) {
+    if (parent instanceof Element && parent.classList.contains('katex-mathml')) {
+      return true;
+    }
+    parent = parent.parentNode;
+  }
+  return false;
+}
+
 function textNodesIn(root: Element): Text[] {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node = walker.nextNode();
   while (node) {
-    if (node.nodeValue) nodes.push(node as Text);
+    if (node.nodeValue && !isHiddenMathText(node as Text)) nodes.push(node as Text);
     node = walker.nextNode();
   }
   return nodes;

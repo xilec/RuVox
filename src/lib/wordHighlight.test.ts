@@ -211,6 +211,25 @@ describe('buildWordIndex / findWordRange', () => {
     addAnchor(5, 5, 'y');
     expect(buildWordIndex(container)).toHaveLength(0);
   });
+
+  it('treats a data-orig-atom anchor as one segment even when its text matches the range', () => {
+    const anchor = addAnchor(5, 8, 'x y');
+    anchor.dataset.origAtom = 'true';
+    const index = buildWordIndex(container);
+    expect(index).toHaveLength(1);
+    expect([index[0].cpStart, index[0].cpEnd]).toEqual([5, 8]);
+    expect(findWordRange(index, 6, 7)?.anchor).toBe(anchor);
+  });
+
+  it('ignores hidden KaTeX MathML when locating the visible formula text', () => {
+    const anchor = addAnchor(0, 5, '');
+    anchor.dataset.origAtom = 'true';
+    anchor.innerHTML =
+      '<span class="katex-mathml"><math><mi>x</mi><annotation>x</annotation></math></span>' +
+      '<span class="katex-html">y</span>';
+    const index = buildWordIndex(container);
+    expect(findWordRange(index, 0, 5)?.range.toString()).toBe('y');
+  });
 });
 
 describe('createWordPainter', () => {
@@ -345,6 +364,31 @@ describe('createWordPainter', () => {
       expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(1);
       painter.clear();
       expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(0);
+    } finally {
+      (CSS as unknown as { highlights?: unknown }).highlights = registry;
+      (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;
+    }
+  });
+
+  it('paints a math atom wrapper through the class fallback', () => {
+    const location = makeLocation(
+      '<span data-orig-start="5" data-orig-end="20" data-orig-atom="true">' +
+        '<span class="katex-mathml"><math><mi>x</mi></math></span>' +
+        '<span class="katex-html">x y</span></span>',
+      6,
+      16,
+    );
+    const registry = (CSS as unknown as { highlights?: unknown }).highlights;
+    const HighlightCtor = (globalThis as { Highlight?: unknown }).Highlight;
+    delete (CSS as unknown as { highlights?: unknown }).highlights;
+    delete (globalThis as { Highlight?: unknown }).Highlight;
+    try {
+      const painter = createWordPainter();
+      const anchor = document.querySelector('[data-orig-atom="true"]');
+      painter.paint(location);
+      expect(anchor?.classList.contains(HIGHLIGHT_CLASS)).toBe(true);
+      painter.clear();
+      expect(anchor?.classList.contains(HIGHLIGHT_CLASS)).toBe(false);
     } finally {
       (CSS as unknown as { highlights?: unknown }).highlights = registry;
       (globalThis as { Highlight?: unknown }).Highlight = HighlightCtor;

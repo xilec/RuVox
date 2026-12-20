@@ -142,8 +142,9 @@
             pname = "ruvox";
             inherit (finalAttrs) version src;
             fetcherVersion = 4;
-            # 2026-12-04: хеш пересчитан под pnpm из nixpkgs 26.11
-            hash = "sha256-5CDJmzWDd2dNX6v0oPXz/3lFxX8ZKctPyYQiN520ZXw=";
+            # 2026-12-20: хеш пересчитан под pnpm из nixpkgs 26.11
+            # (добавлена зависимость katex)
+            hash = "sha256-W0M+QJmJ6wwOrgBYIfrTo1CtO82He6/wvu2q3NyfdRw=";
           };
 
           nativeBuildInputs = with pkgs; [

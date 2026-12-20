@@ -110,6 +110,27 @@
   color: var(--mantine-color-dimmed);
 }
 
+.content .math-display {
+  display: block;
+  max-width: 100%;
+  margin: 0.5em 0;
+  overflow-x: auto;
+}
+
+.content .math-display .katex-display {
+  margin: 0;
+}
+
+.content .math-fallback {
+  font-family: var(--mantine-font-family-monospace);
+  white-space: pre-wrap;
+}
+
+.content .math-display.math-fallback {
+  white-space: pre;
+}
+
+
 .placeholder {
   display: flex;
   align-items: center;

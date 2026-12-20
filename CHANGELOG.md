@@ -9,6 +9,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
+- **LaTeX math in Markdown mode.** Inline `\(...\)` / `$...$` and display
+  `\[...\]` / `$$...$$` formulas render with KaTeX in the viewer. The source
+  view keeps the LaTeX text; if KaTeX rejects a formula its source is shown
+  literally, and each rendered formula highlights as one fragment during
+  playback.
+
 - **Queue navigation with the keyboard.** `↑`/`↓` move the selection through
   the queue (also from the search field); `Tab`/`Shift+Tab` move focus between
   records and card buttons; `Enter` starts playback of a ready record, `Space`
