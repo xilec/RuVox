@@ -1,6 +1,9 @@
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
 import hljs from 'highlight.js';
+import katex from 'katex';
+import type { RuleInline } from 'markdown-it/lib/parser_inline.mjs';
+import type { RenderRule } from 'markdown-it/lib/renderer.mjs';
 import { cpLen, escapeHtml, origAnchor } from './wordSpans';
 import { hasHighlightApi } from './highlightSupport';
 
@@ -23,6 +26,172 @@ const md = new MarkdownIt({
     return '';
   },
 });
+
+// The TTS pipeline recognizes single-dollar spans only when they carry one
+// of these formula markers; the viewer must not hide a command the narration
+// skips.
+const DOLLAR_MATH_MARKERS = /[=^_{}]/;
+
+function mathLineLimit(src: string, from: number, max: number): number {
+  const newline = src.indexOf('\n', from);
+  return newline >= 0 && newline < max ? newline : max;
+}
+
+function findMathBackslashClose(
+  src: string,
+  from: number,
+  max: number,
+  close: string,
+): number {
+  const limit = mathLineLimit(src, from, max);
+  for (let i = from; i < limit - 1; i += 1) {
+    if (src[i] !== '\\') continue;
+    if (src[i + 1] === close) return i;
+    i += 1;
+  }
+  return -1;
+}
+
+function findMathDisplayDollarClose(src: string, from: number, max: number): number {
+  const limit = mathLineLimit(src, from, max);
+  for (let i = from; i < limit - 1; i += 1) {
+    if (src[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (src[i] !== '$') continue;
+    if (src[i + 1] === '$') return i;
+    return -1;
+  }
+  return -1;
+}
+
+function findMathInlineDollarClose(src: string, from: number, max: number): number {
+  const limit = mathLineLimit(src, from, max);
+  for (let i = from; i < limit; i += 1) {
+    if (src[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (src[i] !== '$') continue;
+    if (src[i + 1] === '$') return -1;
+    if (i === from) return -1;
+    if (/\s/.test(src[i - 1])) return -1;
+    const after = src[i + 1];
+    if (after !== undefined && after >= '0' && after <= '9') return -1;
+    return i;
+  }
+  return -1;
+}
+
+const mathInlineRule: RuleInline = (state, silent) => {
+  const { src, pos, posMax } = state;
+  const start = pos;
+  const first = src[start];
+  let display: boolean;
+  let content: string;
+  let closeEnd: number;
+  let markup: string;
+  if (first === '\\') {
+    const next = src[start + 1];
+    if (next !== '(' && next !== '[') return false;
+    display = next === '[';
+    const close = next === '(' ? ')' : ']';
+    const closeStart = findMathBackslashClose(src, start + 2, posMax, close);
+    if (closeStart < 0) return false;
+    content = src.slice(start + 2, closeStart);
+    closeEnd = closeStart + 2;
+    markup = src.slice(start, start + 2);
+  } else if (first === '$') {
+    display = src[start + 1] === '$';
+    if (display) {
+      const closeStart = findMathDisplayDollarClose(src, start + 2, posMax);
+      if (closeStart < 0) return false;
+      content = src.slice(start + 2, closeStart);
+      closeEnd = closeStart + 2;
+    } else {
+      const next = src[start + 1];
+      if (next === undefined || /\s/.test(next)) return false;
+      const closeStart = findMathInlineDollarClose(src, start + 1, posMax);
+      if (closeStart < 0) return false;
+      content = src.slice(start + 1, closeStart);
+      if (!DOLLAR_MATH_MARKERS.test(content)) return false;
+      closeEnd = closeStart + 1;
+    }
+    markup = display ? '$$' : '$';
+  } else {
+    return false;
+  }
+  if (content.trim().length === 0) return false;
+  if (!silent) {
+    const token = state.push(display ? 'math_display' : 'math_inline', 'span', 0);
+    token.content = content;
+    token.markup = markup;
+    token.meta = { raw: src.slice(start, closeEnd) };
+  }
+  state.pos = closeEnd;
+  return true;
+};
+
+function locateMathSource(
+  env: SkeletonEnv,
+  raw: string,
+): { startCp: number; endCp: number } | null {
+  if (raw.length === 0) return null;
+  const skipRanges = skipRangesFor(env);
+  // A preceding text token can leave rawCursor on the escaped character
+  // of a `\(`/`\[` opener, one unit past its backslash; step back so the
+  // formula still starts at or after the cursor.
+  let from = Math.max(0, env.skeleton.rawCursor - 1);
+  while (from <= env.source.length) {
+    const hit = env.source.indexOf(raw, from);
+    if (hit < 0) return null;
+    if (!inSkipRange(skipRanges, hit)) {
+      const end = hit + raw.length;
+      const startCp = cpOffset(env.skeleton, hit);
+      const endCp = cpOffset(env.skeleton, end);
+      skipRegion(env.skeleton, end);
+      return { startCp, endCp };
+    }
+    from = hit + 1;
+  }
+  return null;
+}
+
+const renderMath: RenderRule = (tokens, idx, _options, env) => {
+  const token = tokens[idx];
+  const meta = token.meta as { raw?: unknown } | null | undefined;
+  const raw = typeof meta?.raw === 'string' ? meta.raw : token.content;
+  const display = token.type === 'math_display';
+  const skeletonEnv = env as SkeletonEnv | undefined;
+  const located = skeletonEnv?.skeleton
+    ? locateMathSource(skeletonEnv, raw)
+    : null;
+  let body: string;
+  let fallback = false;
+  try {
+    body = katex.renderToString(token.content, {
+      displayMode: display,
+      throwOnError: true,
+      trust: false,
+      strict: 'ignore',
+    });
+  } catch (error) {
+    fallback = true;
+    console.warn('katex render error:', error);
+    body = escapeHtml(raw);
+  }
+  const classes = display ? 'math-display' : 'math-inline';
+  const className = fallback ? `${classes} math-fallback` : classes;
+  const anchor = located
+    ? ` data-orig-start="${located.startCp}" data-orig-end="${located.endCp}" data-orig-atom="true"`
+    : '';
+  return `<span class="${className}"${anchor}>${body}</span>`;
+};
+
+md.inline.ruler.before('escape', 'math_inline', mathInlineRule);
+md.renderer.rules.math_inline = renderMath;
+md.renderer.rules.math_display = renderMath;
 
 /**
  * A decoded view of the markdown source used to locate rendered inline text.

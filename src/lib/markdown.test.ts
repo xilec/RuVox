@@ -171,3 +171,92 @@ describe('renderMarkdown table scrolling', () => {
     expect(plain).toContain('<td>вторая</td>');
   });
 });
+
+describe('renderMarkdown LaTeX math', () => {
+  function renderInto(source: string): HTMLElement {
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown(source);
+    return host;
+  }
+
+  it('renders inline LaTeX through KaTeX and anchors the formula source', () => {
+    const host = renderInto(String.raw`До \(x^2\)после`);
+    const math = host.querySelector('.math-inline');
+    expect(math).not.toBeNull();
+    expect(math?.querySelector('.katex')).not.toBeNull();
+    expect(math?.querySelector('annotation')?.textContent).toBe('x^2');
+    expect(math?.getAttribute('data-orig-start')).toBe('3');
+    expect(math?.getAttribute('data-orig-end')).toBe('10');
+    expect(math?.getAttribute('data-orig-atom')).toBe('true');
+    expect(host.querySelector('[data-orig-start="10"]')?.textContent).toBe('после');
+  });
+
+  it('renders guarded dollar inline math', () => {
+    const host = renderInto('Цена $5 и $10, формула $x^2$');
+    expect(host.querySelectorAll('.katex')).toHaveLength(1);
+    expect(host.querySelector('annotation')?.textContent).toBe('x^2');
+    expect(host.textContent).toContain('$5 и $10');
+  });
+
+  it('renders display math from both delimiter forms', () => {
+    const host = renderInto(
+      String.raw`$$\frac{a}{b}$$` + '\n\n' + String.raw`\[x^2 + 1\]`,
+    );
+    const display = [...host.querySelectorAll('.math-display')];
+    expect(display).toHaveLength(2);
+    for (const element of display) {
+      expect(element.querySelector('.katex-display')).not.toBeNull();
+      expect(element.closest('pre')).toBeNull();
+    }
+  });
+
+  it('keeps math inside code literal', () => {
+    const host = renderInto('`\\(x^2\\)`\n\n```\n$$y$$\n```');
+    expect(host.querySelector('.katex')).toBeNull();
+    expect(host.textContent).toContain('\\(x^2\\)');
+    expect(host.textContent).toContain('$$y$$');
+  });
+
+  it('leaves escaped and unmatched delimiters as text', () => {
+    const host = renderInto(String.raw`\\(x\\) \\(x $x`);
+    expect(host.querySelector('.katex')).toBeNull();
+  });
+
+  it('renders repeated formulas at distinct source ranges', () => {
+    const host = renderInto(String.raw`\(x\) и \(x\)`);
+    const wrappers = [...host.querySelectorAll('.math-inline')];
+    expect(wrappers).toHaveLength(2);
+    expect(
+      wrappers.map((wrapper) => [
+        wrapper.getAttribute('data-orig-start'),
+        wrapper.getAttribute('data-orig-end'),
+      ]),
+    ).toEqual([
+      ['0', '5'],
+      ['8', '13'],
+    ]);
+  });
+
+  it('falls back to literal TeX when KaTeX rejects a command', () => {
+    const host = renderInto(String.raw`До \(\unknowncommand{x}\) после`);
+    const fallback = host.querySelector('.math-fallback');
+    expect(fallback).not.toBeNull();
+    expect(fallback?.textContent).toBe(String.raw`\(\unknowncommand{x}\)`);
+    expect(fallback?.getAttribute('data-orig-atom')).toBe('true');
+    expect(host.textContent).toContain('после');
+  });
+
+  it('keeps markerless dollar spans literal like the TTS pipeline', () => {
+    const host = renderInto(String.raw`Формула $a \cdot b$ и $a+b$`);
+    expect(host.querySelector('.katex')).toBeNull();
+    expect(host.textContent).toContain(String.raw`$a \cdot b$`);
+    expect(host.textContent).toContain('$a+b$');
+  });
+
+  it('does not render math across a line break', () => {
+    const host = renderInto('$$\n' + String.raw`a \cdot b` + '\n$$');
+    expect(host.querySelector('.katex')).toBeNull();
+    expect(host.textContent).toContain('$$');
+    expect(host.textContent).toContain(String.raw`a \cdot b`);
+  });
+});

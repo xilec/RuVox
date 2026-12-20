@@ -9,6 +9,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
+- **LaTeX math in Markdown mode.** Inline `\(...\)` / `$...$` and display
+  `\[...\]` / `$$...$$` formulas render with KaTeX in the viewer. The source
+  view keeps the LaTeX text; if KaTeX rejects a formula its source is shown
+  literally, and each rendered formula highlights as one fragment during
+  playback.
+
 - **Queue navigation with the keyboard.** `↑`/`↓` move the selection through
   the queue (also from the search field); `Tab`/`Shift+Tab` move focus between
   records and card buttons; `Enter` starts playback of a ready record, `Space`
@@ -20,6 +26,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 - **Headset play/pause buttons control narration.** RuVox registers as an MPRIS player on Linux and an SMTC media session on Windows, so the button works even when the window is unfocused. Enabled by default; disable it in Settings → Interface.
 
 ### Fixed
+
+- **Pasted LaTeX formulas no longer stop GigaEdge with a caret error.**
+  Inline `\(...\)` and display `\[...\]` math now reads `^` as a power and
+  common commands such as `\cdot` and `\approx` by their symbol instead of
+  leaving a caret or command name in the normalized text.
 
 - **A Latin word glued to Cyrillic is no longer left unreadable.**
   `столкновенияExport to Sheets` now reads «столкновения экспорт то шитс»
