@@ -175,6 +175,7 @@ windows = { version = "0.62.2", features = [
     "Media",
     "Win32_Foundation",
     "Win32_System_WinRT",
+    "Win32_UI_Shell",
 ] }
 
 [dev-dependencies]

@@ -27,6 +27,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **Closing the window into the tray no longer aborts RuVox when media keys are
+  enabled.** The media-controls poll task could reach an already destroyed mpv
+  instance during the close; the player is now torn down before the mpv plugin
+  removes it, and the hidden window keeps working for tray restore and the
+  headset play/pause key.
+
+- **The Windows media flyout shows the real track duration and RuVox's name.**
+  The SMTC timeline was ten times too short (microseconds passed as WinRT
+  ticks), and the flyout fell back to `ruvox-tauri.exe` instead of the
+  installed RuVox app identity.
+
 - **New formula-bearing pastes are auto-detected as Markdown.** A recognized
   `\(...\)` or other LaTeX math span now selects Markdown in the preview and
   direct ingestion, so the viewer typesets the formula without a manual format

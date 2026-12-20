@@ -22,6 +22,19 @@ use crate::storage::title::{NO_TITLE, display_title};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
+/// Windows AppUserModelID for the process and SMTC session. Matches the
+/// bundle identifier and the AUMID the NSIS installer writes on the Start
+/// Menu shortcut.
+#[cfg(target_os = "windows")]
+pub(crate) const APP_USER_MODEL_ID: &str = "com.ruvox.app";
+
+/// WinRT `TimeSpan` counts 100-nanosecond ticks; the snapshot stores
+/// microseconds (as MPRIS expects).
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn smtc_ticks(length_micros: i64) -> i64 {
+    length_micros.max(0).saturating_mul(10)
+}
+
 /// Minimal metadata and playback state published to the OS media service.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrackSnapshot {
@@ -406,6 +419,15 @@ mod tests {
         assert_eq!(length_micros(Some(-1.0)), 0);
         assert_eq!(length_micros(Some(f64::NAN)), 0);
         assert_eq!(length_micros(Some(f64::INFINITY)), 0);
+    }
+
+    #[test]
+    fn smtc_ticks_converts_microseconds_to_100ns_ticks() {
+        assert_eq!(smtc_ticks(23_180_000), 231_800_000);
+        assert_eq!(smtc_ticks(1), 10);
+        assert_eq!(smtc_ticks(0), 0);
+        assert_eq!(smtc_ticks(-5), 0);
+        assert_eq!(smtc_ticks(i64::MAX), i64::MAX);
     }
 
     #[test]

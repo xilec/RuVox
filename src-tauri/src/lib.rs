@@ -856,14 +856,57 @@ fn hide_into_tray(configured: bool, tray_present: bool) -> bool {
     configured && tray_present
 }
 
+/// Mark the player destroyed before `tauri-plugin-mpv`'s own `on_event` hook
+/// runs. Tauri invokes plugin `on_event` hooks in registration order, and the
+/// mpv plugin destroys the instance on `CloseRequested` (even when RuVox hides
+/// the window into the tray). Marking synchronously here lets in-flight
+/// player commands drain while the instance still exists; the release build
+/// aborts on panic, so the plugin's `unwrap()` on a removed instance must
+/// never be reached.
+fn player_lifecycle_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("player-lifecycle")
+        .on_event(|app, event| {
+            if let RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { .. },
+                ..
+            } = event
+                && label == player::WINDOW_LABEL
+                && let Some(state) = app.try_state::<AppState>()
+            {
+                state.player.mark_destroyed();
+            }
+        })
+        .build()
+}
+
+/// Associate the process with the installed Start Menu shortcut's AUMID
+/// (`com.ruvox.app`, stamped by the NSIS installer) before Tauri creates any
+/// window, so SMTC and the Windows media flyout show "RuVox" instead of the
+/// executable file name.
+#[cfg(target_os = "windows")]
+fn set_windows_app_user_model_id() {
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    use windows::core::HSTRING;
+
+    if let Err(error) = unsafe {
+        SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(media_controls::APP_USER_MODEL_ID))
+    } {
+        tracing::warn!("failed to set AppUserModelID: {error}");
+    }
+}
+
 pub fn run() {
     #[cfg(unix)]
     reap_orphan_mpv();
+    #[cfg(target_os = "windows")]
+    set_windows_app_user_model_id();
     tauri::Builder::default()
         // Registered first so the other plugins' init records are captured.
         .plugin(logging_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(player_lifecycle_plugin())
         .plugin(tauri_plugin_mpv::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
