@@ -1,20 +1,16 @@
-import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
 import hljs from 'highlight.js';
 import katex from 'katex';
 import type { RenderRule } from 'markdown-it/lib/renderer.mjs';
 import { cpLen, escapeHtml, origAnchor } from './wordSpans';
 import { hasHighlightApi } from './highlightSupport';
-import { mathInlineRule } from './latexMath';
+import { createMathMarkdown } from './latexMath';
 
 function escapeMermaidCode(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-const md = new MarkdownIt({
-  html: false,
-  breaks: true,
-  linkify: true,
+const md = createMathMarkdown({
   highlight(str, lang) {
     if (lang && hljs.getLanguage(lang)) {
       try {
@@ -26,7 +22,6 @@ const md = new MarkdownIt({
     return '';
   },
 });
-
 
 function locateMathSource(
   env: SkeletonEnv,
@@ -84,7 +79,6 @@ const renderMath: RenderRule = (tokens, idx, _options, env) => {
   return `<span class="${className}"${anchor}>${body}</span>`;
 };
 
-md.inline.ruler.before('escape', 'math_inline', mathInlineRule);
 md.renderer.rules.math_inline = renderMath;
 md.renderer.rules.math_display = renderMath;
 

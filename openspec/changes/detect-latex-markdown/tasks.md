@@ -20,5 +20,5 @@
 - [x] 3.2 `pnpm typecheck`, `pnpm lint`, `pnpm knip`, and `pnpm build` green.
 - [x] 3.3 `nix develop -c pnpm dlx @fission-ai/openspec@1.6.0 validate
   detect-latex-markdown --strict` green.
-- [ ] 3.4 Run the reviewer pass over the branch diff and fold accepted findings.
+- [x] 3.4 Run the reviewer pass over the branch diff and fold accepted findings.
 - [ ] 3.5 Archive the change and sync the `preview-dialog` delta spec.

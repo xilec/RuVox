@@ -58,7 +58,7 @@ function findMathInlineDollarClose(src: string, from: number, max: number): numb
   return -1;
 }
 
-export const mathInlineRule: RuleInline = (state, silent) => {
+const mathInlineRule: RuleInline = (state, silent) => {
   const { src, pos, posMax } = state;
   const start = pos;
   const first = src[start];
@@ -107,10 +107,18 @@ export const mathInlineRule: RuleInline = (state, silent) => {
   return true;
 };
 
-// Detection and rendering must recognize the same spans; tokenizing with the
-// shared rule keeps code spans, fenced blocks and escapes literal for both.
-const mathProbe = new MarkdownIt({ html: false, breaks: true, linkify: true });
-mathProbe.inline.ruler.before('escape', 'math_inline', mathInlineRule);
+type MathMarkdownOptions = ConstructorParameters<typeof MarkdownIt>[0];
+
+export function createMathMarkdown(options: MathMarkdownOptions = {}): MarkdownIt {
+  const md = new MarkdownIt({ html: false, breaks: true, linkify: true, ...options });
+  md.inline.ruler.before('escape', 'math_inline', mathInlineRule);
+  return md;
+}
+
+// Detection and rendering must recognize the same spans; the probe uses the
+// same parser setup as the viewer, so code spans, fenced blocks and escapes
+// stay literal for both.
+const mathProbe = createMathMarkdown();
 
 function isMathToken(type: string): boolean {
   return type === 'math_inline' || type === 'math_display';

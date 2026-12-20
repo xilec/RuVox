@@ -46,12 +46,14 @@ prose. A URL heuristic was rejected for this change.
 
 ### D2. Extract the inline math rule into `src/lib/latexMath.ts`
 
-Move the inline math rule out of `markdown.ts` into a shared module. It exports
-`mathInlineRule` (registered by the viewer's MarkdownIt instance) and
-`hasLatexMath(text)` (used by `detectFormat`). The set of guards remains in one
-place: non-empty content, one line, an unescaped opening/closing dollar with
-non-space boundaries, no trailing digit, and the pipeline marker set for
-`$...$`.
+Move the inline math rule and parser setup out of `markdown.ts` into the shared
+module. It exports `createMathMarkdown(options)` — applies the shared
+`html`/`breaks`/`linkify` defaults and registers the rule before escapes — and
+`hasLatexMath(text)` (used by `detectFormat`). The viewer calls the factory
+with its highlight callback; the detector uses a probe without renderer rules.
+The set of guards remains in one place: non-empty content, one line, an
+unescaped opening/closing dollar with non-space boundaries, no trailing digit,
+and the pipeline marker set for `$...$`.
 
 Rejected alternatives:
 
@@ -88,7 +90,7 @@ formats and is a separate behavior change with its own rollout risk.
 - **Rule extraction could change rendering.** The existing Markdown math tests
   cover all four delimiter forms, anchors, fallback and guards; they run against
   the shared rule.
-- **The probe parser and the viewer could drift in options.** The probe mirrors
-  the viewer's `html`/`breaks`/`linkify` options and registers the same rule;
-  detection tests assert math in code spans, markerless dollars and escaped
-  delimiters stay plain.
+- **Probe and viewer parser setup could drift.** The shared
+  `createMathMarkdown()` factory owns the inline-affecting options and rule
+  registration; detection tests assert math in code spans, markerless dollars
+  and escaped delimiters stay plain.
