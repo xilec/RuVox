@@ -55,8 +55,8 @@
 - [x] 6.3 `nix develop -c pnpm dlx @fission-ai/openspec@1.6.0 validate --specs
   --strict` (or the change validation command) green.
 - [x] 6.4 Run a reviewer pass over the branch diff against `origin/main`.
-- [ ] 6.5 Manual WebKitGTK check in the dev app: the reported paragraph renders
+- [x] 6.5 Manual WebKitGTK check in the dev app: the reported paragraph renders
   with KaTeX, `n ≈ 384` remains plain bold text, the raw view still shows LaTeX,
   and highlighting the formula works during playback.
-- [ ] 6.6 After the manual check passes, archive the change and sync the delta
+- [x] 6.6 After the manual check passes, archive the change and sync the delta
   specs into `openspec/specs/`.
