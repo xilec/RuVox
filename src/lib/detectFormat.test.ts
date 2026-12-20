@@ -99,6 +99,27 @@ describe('detectFormat: markdown', () => {
   });
 });
 
+describe('detectFormat: markdown LaTeX math', () => {
+  it('detects recognized inline and display math', () => {
+    expect(
+      detectFormat(String.raw`Отчёт: \(0.40 + 0.25 + 0.15 + \dots = 0.85\).`),
+    ).toBe('markdown');
+    expect(detectFormat(String.raw`Формула $x^2$ в строке.`)).toBe('markdown');
+    expect(detectFormat(String.raw`\[a = b\]`)).toBe('markdown');
+    expect(detectFormat('$$a = b$$')).toBe('markdown');
+  });
+
+  it('keeps markerless, multiline and escaped math plain', () => {
+    expect(detectFormat(String.raw`Формула $a \cdot b$ и $a+b$.`)).toBe('plain');
+    expect(detectFormat('$$\n' + String.raw`a \cdot b` + '\n$$')).toBe('plain');
+    expect(detectFormat(String.raw`\\(x\\) и \$x^2\$`)).toBe('plain');
+  });
+
+  it('ignores math inside code spans', () => {
+    expect(detectFormat('Формула в коде: `\\(x^2\\)`.')).toBe('plain');
+  });
+});
+
 describe('detectFormat: plain', () => {
   it('classifies ordinary prose as plain', () => {
     expect(detectFormat('Вызови getUserData() через API и проверь ответ.')).toBe('plain');

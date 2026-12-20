@@ -27,6 +27,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **New formula-bearing pastes are auto-detected as Markdown.** A recognized
+  `\(...\)` or other LaTeX math span now selects Markdown in the preview and
+  direct ingestion, so the viewer typesets the formula without a manual format
+  choice. Entries already saved as `plain` keep their recorded format.
+
 - **Pasted LaTeX formulas no longer stop GigaEdge with a caret error.**
   Inline `\(...\)` and display `\[...\]` math now reads `^` as a power and
   common commands such as `\cdot` and `\approx` by their symbol instead of
