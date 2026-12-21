@@ -5,6 +5,13 @@ Notable changes in RuVox, in chronological order.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+### Fixed
+
+- **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`
+  before a vowel in a spoken form (`дор+ог`) is the stress mark the engine
+  consumes, while a bare `+` is still reported.
+
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
 ### Added

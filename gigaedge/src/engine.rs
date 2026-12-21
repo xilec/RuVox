@@ -54,12 +54,19 @@ impl Synthesis {
 
 /// The first formatted character the voice alphabet lacks, with its byte in
 /// `formatted`.
+///
+/// A `+` immediately before a Russian vowel is a user stress mark the stress
+/// stage consumes; any other `+` is dropped and stays unreadable here.
 fn first_unreadable(
     formatted: &crate::format::FormattedText,
     alphabet: &str,
 ) -> Option<(char, usize)> {
-    for (byte, character) in formatted.text().char_indices() {
-        if character.is_whitespace() || crate::text::marked::accepts_text(alphabet, character) {
+    let text = formatted.text();
+    for (byte, character) in text.char_indices() {
+        if character.is_whitespace()
+            || crate::text::marked::accepts_text(alphabet, character)
+            || crate::text::letters::is_stress_mark(text, byte)
+        {
             continue;
         }
         return Some((character, byte));
@@ -497,6 +504,21 @@ mod tests {
         let alphabet = "пишетда- \" .";
         let formatted = format("Пишите — «да»…");
         assert_eq!(first_unreadable(&formatted, alphabet), None);
+    }
+
+    /// A `+` before a vowel is the user stress mark the stress stage consumes,
+    /// so it is readable; a bare `+` is dropped and still reported.
+    #[test]
+    fn probe_accepts_a_user_stress_mark_before_a_vowel() {
+        let formatted = format("з+амок");
+        assert_eq!(first_unreadable(&formatted, "замок - ."), None);
+
+        let text = "а + б";
+        let formatted = format(text);
+        let (character, byte) =
+            first_unreadable(&formatted, "аб - .").expect("a bare plus is not a stress mark");
+        assert_eq!(character, '+');
+        assert_eq!(source_position(text, &formatted, byte), Some(('+', 2)));
     }
 
     /// A character the alphabet lacks is reported once, at its own source

@@ -17,6 +17,16 @@ pub(crate) fn is_vowel(ch: char) -> bool {
     VOWELS.contains(ch)
 }
 
+/// Whether the character at byte `byte` of `text` is a user stress mark:
+/// a `+` immediately before a Russian vowel. Any other `+` is dropped by
+/// the stress stage and is not a mark.
+pub(crate) fn is_stress_mark(text: &str, byte: usize) -> bool {
+    text[byte..]
+        .strip_prefix('+')
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(is_vowel)
+}
+
 /// The number of characters of a word.
 pub(crate) fn letter_count(word: &str) -> usize {
     word.chars().count()
@@ -106,6 +116,16 @@ mod tests {
         assert!(!is_stressed_word("+замок"));
         assert!(!is_stressed_word("зам+к"));
         assert!(!is_stressed_word("замок+"));
+    }
+
+    #[test]
+    fn stress_mark_stands_before_a_vowel_only() {
+        let plus = |text: &str| text.find('+').expect("plus");
+        assert!(is_stress_mark("з+амок", plus("з+амок")));
+        assert!(is_stress_mark("+амок", plus("+амок")));
+        assert!(!is_stress_mark("зам+к", plus("зам+к")));
+        assert!(!is_stress_mark("замок+", plus("замок+")));
+        assert!(!is_stress_mark("замок", 0));
     }
 
     #[test]
