@@ -455,6 +455,22 @@ mod tests {
         );
     }
 
+    /// Every Russian vowel accepts an explicit user stress mark and reaches
+    /// the marked spelling with only that vowel upper-cased.
+    #[test]
+    fn user_stress_marks_before_every_vowel_reach_the_marked_spelling() {
+        let (_dir, mut stresser) = stresser(&[]);
+        for vowel in "аеёиоуыэюя".chars() {
+            let upper = vowel.to_uppercase().to_string();
+            let input = format!("м+{vowel}м");
+            let (sentence, dropped) = stresser.prepare_text(&input, ALPHABET).unwrap();
+            assert_eq!(sentence.plain, format!("м{vowel}м"), "{input}");
+            assert_eq!(sentence.marked, format!("м{upper}м"), "{input}");
+            assert!(dropped.is_empty(), "{input}: {dropped:?}");
+            assert!(sentence.check().is_ok(), "{input}");
+        }
+    }
+
     #[test]
     fn source_ranges_point_into_the_stress_input() {
         let (_dir, mut stresser) = stresser(&[]);

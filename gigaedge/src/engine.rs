@@ -54,12 +54,19 @@ impl Synthesis {
 
 /// The first formatted character the voice alphabet lacks, with its byte in
 /// `formatted`.
+///
+/// A `+` immediately before a Russian vowel is a user stress mark the stress
+/// stage consumes; any other `+` is dropped and stays unreadable here.
 fn first_unreadable(
     formatted: &crate::format::FormattedText,
     alphabet: &str,
 ) -> Option<(char, usize)> {
-    for (byte, character) in formatted.text().char_indices() {
-        if character.is_whitespace() || crate::text::marked::accepts_text(alphabet, character) {
+    let text = formatted.text();
+    for (byte, character) in text.char_indices() {
+        if character.is_whitespace()
+            || crate::text::marked::accepts_text(alphabet, character)
+            || crate::text::letters::is_stress_mark(text, byte)
+        {
             continue;
         }
         return Some((character, byte));
@@ -497,6 +504,72 @@ mod tests {
         let alphabet = "пишетда- \" .";
         let formatted = format("Пишите — «да»…");
         assert_eq!(first_unreadable(&formatted, alphabet), None);
+    }
+
+    /// Every Russian vowel, in any case and anywhere in a word, can carry a
+    /// user stress mark: the stress stage consumes the `+` before the vowel.
+    #[test]
+    fn probe_accepts_a_user_stress_mark_before_every_vowel() {
+        let alphabet = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя -.\"";
+        for vowel in "аеёиоуыэюя".chars() {
+            let upper = vowel.to_uppercase().to_string();
+            for text in [
+                format!("м+{vowel}м"),
+                format!("+{vowel}м"),
+                format!("М+{upper}М"),
+            ] {
+                let formatted = format(&text);
+                assert_eq!(first_unreadable(&formatted, alphabet), None, "{text:?}");
+            }
+        }
+        let formatted = format("«З+АМОК» — К+ОТ");
+        assert_eq!(first_unreadable(&formatted, alphabet), None);
+    }
+
+    /// A `+` not immediately before a Russian vowel is dropped by the stage,
+    /// so the probe must report the first one and map it back to source.
+    #[test]
+    fn probe_reports_every_plus_that_is_not_a_stress_mark() {
+        let alphabet = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя -.\"";
+        let cases = [
+            ("+", '+', 0),
+            ("а + б", '+', 2),
+            ("м+к", '+', 1),
+            ("м+й", '+', 1),
+            ("м+ь", '+', 1),
+            ("молок+", '+', 5),
+            ("кот+.", '+', 3),
+            ("кот+1", '+', 3),
+            ("кот+a", '+', 3),
+            ("з++амок", '+', 1),
+            ("м+к+о", '+', 1),
+            ("з+амок +", '+', 7),
+            ("к+от+", '+', 4),
+            ("«з+»", '+', 2),
+            ("з+амок — 1", '1', 9),
+        ];
+        for (text, expected_character, expected_index) in cases {
+            let formatted = format(text);
+            let (character, byte) = first_unreadable(&formatted, alphabet)
+                .unwrap_or_else(|| panic!("{text:?} must report {expected_character:?}"));
+            assert_eq!(character, expected_character, "{text:?}");
+            assert_eq!(
+                source_position(text, &formatted, byte),
+                Some((expected_character, expected_index)),
+                "{text:?}"
+            );
+        }
+    }
+
+    /// A valid stress mark only excuses the `+`: a vowel the voice alphabet
+    /// lacks is still the reported character.
+    #[test]
+    fn probe_still_reports_a_stressed_vowel_the_alphabet_lacks() {
+        let text = "м+ём";
+        let formatted = format(text);
+        let (character, byte) = first_unreadable(&formatted, "м -.").expect("ё is missing");
+        assert_eq!(character, 'ё');
+        assert_eq!(source_position(text, &formatted, byte), Some(('ё', 2)));
     }
 
     /// A character the alphabet lacks is reported once, at its own source
