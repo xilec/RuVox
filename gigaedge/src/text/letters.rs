@@ -108,17 +108,31 @@ mod tests {
     fn stress_marks_must_precede_vowels() {
         assert!(is_stressed_word("з+амок"));
         assert!(is_stressed_word("зам+ок"));
+        assert!(is_stressed_word("+амок"));
         assert!(is_stressed_word("замок"));
+        for vowel in "аеёиоуыэюя".chars() {
+            assert!(is_stressed_word(&format!("м+{vowel}м")), "{vowel}");
+        }
         assert!(!is_stressed_word("+замок"));
         assert!(!is_stressed_word("зам+к"));
         assert!(!is_stressed_word("замок+"));
+        assert!(!is_stressed_word("м+й"));
+        assert!(!is_stressed_word("з++амок"));
     }
 
     #[test]
     fn stress_mark_stands_before_a_vowel_only() {
         let plus = |text: &str| text.find('+').expect("plus");
+        for vowel in "аеёиоуыэюя".chars() {
+            let text = format!("м+{vowel}м");
+            assert!(is_stress_mark(&text, plus(&text)), "{text}");
+            let leading = format!("+{vowel}");
+            assert!(is_stress_mark(&leading, 0), "{vowel}");
+        }
         assert!(is_stress_mark("з+амок", plus("з+амок")));
-        assert!(is_stress_mark("+амок", plus("+амок")));
+        assert!(!is_stress_mark("м+к", plus("м+к")));
+        assert!(!is_stress_mark("м+й", plus("м+й")));
+        assert!(!is_stress_mark("м+ь", plus("м+ь")));
         assert!(!is_stress_mark("зам+к", plus("зам+к")));
         assert!(!is_stress_mark("замок+", plus("замок+")));
         assert!(!is_stress_mark("замок", 0));
