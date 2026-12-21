@@ -8,8 +8,8 @@
 use super::lexicon::{self, Currency, MONTHS_GENITIVE, MONTHS_NOMINATIVE, Reference, Scale, Unit};
 use super::morphology::{self, Case, Gender, ends_in_one};
 use super::parse::{
-    Approx, Body, Date, MixedFraction, Number, OrdinalSuffix, Sign, Span, Time, Trailing,
-    TrailingKind, YearWord, is_year, read_digits, read_word, skip_spaces, year_word_at,
+    Approx, Body, Date, MixedFraction, Number, OrdinalSuffix, RatioSide, Sign, Span, Time,
+    Trailing, TrailingKind, YearWord, is_year, read_digits, read_word, skip_spaces, year_word_at,
 };
 
 /// Percent noun forms by count.
@@ -56,12 +56,12 @@ fn read_number(span: &Span, number: &Number, text: &str, units: bool) -> Option<
         Some(read_time(time, text, span))
     } else if number.leading_dot {
         read_leading_dot(number, span.trailing)
+    } else if !number.slash_groups.is_empty() {
+        read_slash(number, span.trailing, text, span, forced)
     } else if !number.dot_groups.is_empty() {
         read_dotted(number, span.trailing, text, span)
     } else if let Some(frac) = &number.comma_frac {
         read_fraction(number, frac, span.trailing, text, span, forced)
-    } else if !number.slash_groups.is_empty() {
-        read_slash(number, span.trailing, text, span, forced)
     } else if let Some(half) = number.half {
         read_mixed(number, half, span.trailing, text, span, forced)
     } else {
@@ -394,9 +394,14 @@ fn read_slash(
     forced: Option<Case>,
 ) -> Option<String> {
     let case = case_at(text, span.start, forced);
-    if number.slash_groups.len() == 1 {
+    if number.slash_groups.len() == 1
+        && number.comma_frac.is_none()
+        && number.dot_groups.is_empty()
+        && number.slash_groups[0].comma_frac.is_none()
+        && number.slash_groups[0].dot_frac.is_none()
+    {
         let numerator = readable_value(number);
-        let denominator = number.slash_groups.first()?.parse::<u64>().ok();
+        let denominator = number.slash_groups[0].int.parse::<u64>().ok();
         if let (Some(numerator), Some(denominator)) = (numerator, denominator) {
             if let Some(mut out) = morphology::simple_fraction(numerator, denominator, case) {
                 // A simple fraction is an adjective ("одна вторая"), so its
@@ -412,18 +417,27 @@ fn read_slash(
         }
     }
 
-    // A ratio such as `23/28` has no simple-fraction name. Read every side
-    // with the cardinal register rather than leaving raw digits for the model
-    // alphabet to drop. More than one slash is a chain of ratios.
-    let mut out = ratio_side(&number.int, case);
+    let left = RatioSide {
+        int: number.int.clone(),
+        comma_frac: number.comma_frac.clone(),
+        dot_frac: if number.dot_groups.len() == 1 {
+            number.dot_groups.first().cloned()
+        } else {
+            None
+        },
+    };
+    // A ratio such as `23/28` or `60,1/65,6` has no simple-fraction name. Read
+    // every side with the cardinal or decimal register rather than leaving
+    // raw digits for the model alphabet to drop. More than one slash is a
+    // chain of ratios.
+    let mut out = ratio_side_reading(&left, case);
     let (last, rest) = number.slash_groups.split_last()?;
-    for group in rest {
+    for side in rest {
         out.push_str(" слэш ");
-        out.push_str(&ratio_side(group, case));
+        out.push_str(&ratio_side_reading(side, case));
     }
     out.push_str(" слэш ");
-    let last_value = ratio_cardinal(last);
-    out.push_str(&ratio_last_reading(last, last_value, trailing, case));
+    out.push_str(&ratio_last_reading(last, trailing, text, span, case));
     Some(out)
 }
 
@@ -433,6 +447,28 @@ fn ratio_side(digits: &str, case: Case) -> String {
         Some(value) => morphology::count(value, Gender::Masculine, case),
         None => digit_words(digits),
     }
+}
+
+/// A side of a slash ratio: an integer reads as a cardinal, a comma decimal as
+/// a natural fraction and a dot decimal in the technical register.
+fn ratio_side_reading(side: &RatioSide, case: Case) -> String {
+    if let Some(frac) = &side.comma_frac {
+        return match ratio_cardinal(&side.int) {
+            Some(value) if frac.len() <= MAX_FRACTION_DIGITS => {
+                morphology::fraction(value, frac, Gender::Masculine, case)
+            }
+            Some(value) => read_technical_fraction(value, frac, None),
+            None => format!("{} точка {}", digit_words(&side.int), digit_words(frac)),
+        };
+    }
+    if let Some(frac) = &side.dot_frac {
+        let int = match ratio_cardinal(&side.int) {
+            Some(value) => morphology::count(value, Gender::Masculine, Case::Nominative),
+            None => digit_words(&side.int),
+        };
+        return format!("{int} точка {}", group_reading(frac));
+    }
+    ratio_side(&side.int, case)
 }
 
 /// A ratio side becomes a cardinal only when it fits and has no leading zeros;
@@ -453,11 +489,43 @@ fn ratio_cardinal(digits: &str) -> Option<u64> {
 /// and its percent/unit/currency/scale must not be dropped. Year abbreviations
 /// keep their year reading when the final side is a year.
 fn ratio_last_reading(
-    last: &str,
-    last_value: Option<u64>,
+    side: &RatioSide,
     trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
     case: Case,
 ) -> String {
+    if let Some(frac) = &side.comma_frac {
+        let number = Number {
+            int: side.int.clone(),
+            comma_frac: Some(frac.clone()),
+            ..Number::default()
+        };
+        if let Some(reading) = read_fraction(&number, frac, trailing, text, span, Some(case)) {
+            return reading;
+        }
+        let mut out = format!("{} точка {}", digit_words(&side.int), digit_words(frac));
+        let tail = trailing_reading(trailing, text, span, case, true);
+        if let Some(suffix) = tail.suffix {
+            out.push(' ');
+            out.push_str(&suffix);
+        }
+        return out;
+    }
+    if let Some(frac) = &side.dot_frac {
+        let number = Number {
+            int: side.int.clone(),
+            dot_groups: vec![frac.clone()],
+            ..Number::default()
+        };
+        if let Some(reading) = read_dotted(&number, trailing, text, span) {
+            return reading;
+        }
+        return ratio_side_reading(side, case);
+    }
+
+    let last = side.int.as_str();
+    let last_value = ratio_cardinal(last);
     let Some(trailing) = trailing else {
         return ratio_side(last, case);
     };
@@ -491,17 +559,17 @@ fn ratio_last_reading(
         }
     }
 
-    let side = ratio_side(last, case);
+    let reading = ratio_side(last, case);
     match trailing.kind {
         TrailingKind::Percent => {
-            format!("{} {}", side, noun_after_count(0, PERCENT, case))
+            format!("{} {}", reading, noun_after_count(0, PERCENT, case))
         }
         TrailingKind::Unit(unit) if unit.forms.fixed => {
-            format!("{} {}", side, unit.forms.sg_nom)
+            format!("{} {}", reading, unit.forms.sg_nom)
         }
         TrailingKind::Unit(unit) => format!(
             "{} {}",
-            side,
+            reading,
             append_tail(
                 &noun_after_count(
                     0,
@@ -515,7 +583,7 @@ fn ratio_last_reading(
             let forms = currency.forms();
             format!(
                 "{} {}",
-                side,
+                reading,
                 noun_after_count(0, (forms.0, forms.1, forms.2), case)
             )
         }
@@ -526,11 +594,11 @@ fn ratio_last_reading(
                 Some(currency) => format!("{noun} {}", currency.forms().2),
                 None => noun,
             };
-            format!("{side} {suffix}")
+            format!("{reading} {suffix}")
         }
-        TrailingKind::Plus => format!("{side} и больше"),
-        TrailingKind::YearAbbreviation => format!("{side} года"),
-        TrailingKind::YearRange => format!("{side} год"),
+        TrailingKind::Plus => format!("{reading} и больше"),
+        TrailingKind::YearAbbreviation => format!("{reading} года"),
+        TrailingKind::YearRange => format!("{reading} год"),
     }
 }
 

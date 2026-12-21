@@ -87,6 +87,48 @@ input = "13/22/24"
 expected = "тринадцать слэш двадцать два слэш двадцать четыре"
 
 [[case]]
+id = "audit_readings/decimal-ratio"
+subcategory = "slash"
+status = "locked"
+input = "60,1/65,6"
+expected = "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых"
+
+[[case]]
+id = "audit_readings/decimal-ratio-half"
+subcategory = "slash"
+status = "locked"
+input = "56,5/57,3"
+expected = "пятьдесят шесть с половиной слэш пятьдесят семь целых три десятых"
+
+[[case]]
+id = "audit_readings/decimal-ratio-denominator"
+subcategory = "slash"
+status = "locked"
+input = "1/65,6"
+expected = "один слэш шестьдесят пять целых шесть десятых"
+
+[[case]]
+id = "audit_readings/dot-decimal-ratio"
+subcategory = "slash"
+status = "locked"
+input = "60.1/65.6"
+expected = "шестьдесят точка один слэш шестьдесят пять точка шесть"
+
+[[case]]
+id = "audit_readings/letter-slash-digit"
+subcategory = "slash"
+status = "locked"
+input = "метка A/1 в словаре"
+expected = "метка эй слэш один в словаре"
+
+[[case]]
+id = "audit_readings/word-slash-digit"
+subcategory = "slash"
+status = "locked"
+input = "путь foo/2 в тексте"
+expected = "путь фу слэш два в тексте"
+
+[[case]]
 id = "audit_readings/cyrillic-slash-word"
 subcategory = "slash"
 status = "locked"

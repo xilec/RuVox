@@ -310,6 +310,16 @@ pub(crate) struct Time {
     pub seconds: Option<String>,
 }
 
+/// One side of a slash ratio: a digit run with an optional decimal tail.
+/// A comma tail reads naturally ("шестьдесят пять целых шесть десятых"), a
+/// dot tail keeps the technical register ("шестьдесят пять точка шесть").
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RatioSide {
+    pub int: String,
+    pub comma_frac: Option<String>,
+    pub dot_frac: Option<String>,
+}
+
 /// A number literal with everything that was attached to it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Number {
@@ -326,7 +336,7 @@ pub(crate) struct Number {
     pub dot_groups: Vec<String>,
     pub comma_frac: Option<String>,
     pub time: Option<Time>,
-    pub slash_groups: Vec<String>,
+    pub slash_groups: Vec<RatioSide>,
     pub ordinal_suffix: Option<OrdinalSuffix>,
     pub version_suffix: Option<&'static str>,
     /// Digits after a pre-release suffix word ("1.2.0-rc1" → "1").
@@ -338,7 +348,10 @@ pub(crate) struct Number {
 impl Number {
     /// One dot group is a decimal or a version, two or more a version.
     fn is_dot_decimal(&self) -> bool {
-        self.dot_groups.len() == 1 && self.comma_frac.is_none() && self.time.is_none()
+        self.dot_groups.len() == 1
+            && self.comma_frac.is_none()
+            && self.time.is_none()
+            && self.slash_groups.is_empty()
     }
 
     /// Whether the reading has a numeral head an approximation prefix can put
@@ -498,8 +511,11 @@ pub(crate) fn scan(text: &str, expand_units: bool) -> Vec<Span> {
 /// Fragments another phase owns are skipped here rather than being partially
 /// consumed: a digit glued to a letter is an alphanumeric identifier token
 /// ("x86", "H264"), a digit after `.`-after-letter is a dotted label
-/// ("example.5"), and a digit after `/` or a letter-prefixed `-` is a path or
-/// an identifier part ("HTTP/2", "UTF-8").
+/// ("example.5"). A digit after a letter-prefixed `-` is an identifier part
+/// ("UTF-8"), and a digit after a slash stays with the alphanumeric
+/// abbreviation phase only when that slash closes an all-caps abbreviation
+/// token ("HTTP/2"); every other prose slash lets the number after it read
+/// normally ("A/1", "foo/2", "60,1/65,6").
 fn digit_start_allowed(text: &str, pos: usize) -> bool {
     let Some(prev) = text[..pos].chars().next_back() else {
         return true;
@@ -513,8 +529,11 @@ fn digit_start_allowed(text: &str, pos: usize) -> bool {
             .next_back()
             .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
     }
-    if prev == '/' || prev == '\\' {
+    if prev == '\\' {
         return false;
+    }
+    if prev == '/' {
+        return !slash_owns_abbreviation(text, pos - 1);
     }
     if prev == '-' {
         return text[..pos - 1]
@@ -523,6 +542,31 @@ fn digit_start_allowed(text: &str, pos: usize) -> bool {
             .is_none_or(|c| is_cyrillic(c) || (!c.is_alphabetic() && c != '_'));
     }
     true
+}
+
+/// Whether the slash at `slash` closes an all-caps abbreviation token
+/// (`HTTP/2`) that the alphanumeric abbreviation phase reads as one unit.
+/// The numeric layer leaves the digit to that phase; every other prose slash
+/// lets the number after it read normally (`A/1`, `foo/2`, `60,1/65,6`).
+fn slash_owns_abbreviation(text: &str, slash: usize) -> bool {
+    let before = &text[..slash];
+    let run_start = before
+        .char_indices()
+        .rev()
+        .take_while(|(_, character)| character.is_ascii_uppercase())
+        .last()
+        .map(|(index, _)| index);
+    let Some(run_start) = run_start else {
+        return false;
+    };
+    if before[run_start..].len() < 2 {
+        return false;
+    }
+    let boundary = before[..run_start]
+        .chars()
+        .next_back()
+        .is_none_or(|character| !(character.is_alphanumeric() || character == '_'));
+    boundary && text[slash + 1..].starts_with(|character: char| character.is_ascii_digit())
 }
 
 fn is_word_start(text: &str, pos: usize) -> bool {
@@ -1086,24 +1130,37 @@ fn parse_number_tail(
     };
 
     loop {
-        if let Some(group) = parser.space_group() {
-            number.int.push_str(&group);
-            number.grouped = true;
-            continue;
-        }
-        if number.comma_frac.is_none() {
-            if let Some(frac) = parser.comma_fraction() {
-                number.comma_frac = Some(frac);
-                break;
+        if number.comma_frac.is_none()
+            && number.dot_groups.is_empty()
+            && number.slash_groups.is_empty()
+        {
+            if let Some(group) = parser.space_group() {
+                number.int.push_str(&group);
+                number.grouped = true;
+                continue;
             }
         }
-        if number.dot_groups.len() < 3 {
+        if number.comma_frac.is_none()
+            && number.dot_groups.is_empty()
+            && number.slash_groups.is_empty()
+        {
+            if let Some(frac) = parser.comma_fraction() {
+                number.comma_frac = Some(frac);
+                continue;
+            }
+        }
+        if number.dot_groups.len() < 3
+            && number.comma_frac.is_none()
+            && number.slash_groups.is_empty()
+        {
             if let Some(group) = parser.dot_group() {
                 number.dot_groups.push(group);
                 continue;
             }
         }
-        if number.slash_groups.len() < 2 {
+        // A slash ratio may follow an integer, a comma decimal or a single dot
+        // decimal. A version (two or more dot groups) keeps its own reading.
+        if number.slash_groups.len() < 2 && number.dot_groups.len() <= 1 {
             if let Some(group) = parser.slash_group() {
                 number.slash_groups.push(group);
                 continue;
@@ -1731,20 +1788,25 @@ impl<'a> NumParser<'a> {
         Some(digits)
     }
 
-    fn slash_group(&mut self) -> Option<String> {
-        let start = self.pos + 1;
+    fn slash_group(&mut self) -> Option<RatioSide> {
         if !self.text[self.pos..].starts_with('/') {
             return None;
         }
-        let digits: String = self.text[start..]
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect();
-        if digits.is_empty() {
-            return None;
+        let mut parser = NumParser::new(self.text, self.pos + 1);
+        let int = parser.digits()?;
+        let mut comma_frac = None;
+        let mut dot_frac = None;
+        if let Some(frac) = parser.comma_fraction() {
+            comma_frac = Some(frac);
+        } else if let Some(frac) = parser.dot_group() {
+            dot_frac = Some(frac);
         }
-        self.pos = start + digits.len();
-        Some(digits)
+        self.pos = parser.pos;
+        Some(RatioSide {
+            int,
+            comma_frac,
+            dot_frac,
+        })
     }
 }
 
