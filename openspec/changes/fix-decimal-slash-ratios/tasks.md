@@ -12,6 +12,7 @@
 - [x] 2.4 Share the slash abbreviation shape between the numeric guard and the abbreviation phase.
 - [x] 2.5 Keep leading-zero/out-of-range decimal sides and trailing constructs consistent across all ratio sides.
 - [x] 2.6 Read dotted abbreviation versions, including slash versions, as one token.
+- [x] 2.7 Keep leading-dot and dotted decimals identical before a scale.
 
 ## 3. Validation
 

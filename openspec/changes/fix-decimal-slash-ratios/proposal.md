@@ -28,7 +28,7 @@ all-caps abbreviation (`HTTP/2`).
 - The numeric layer SHALL read a digit after a prose slash unless the slash
   closes an all-caps abbreviation token (`HTTP/2`, `HTTP/1.1`) owned by the
   abbreviation phase, so `A/1` and `foo/2` no longer leave raw digits; dotted
-  versions (`HTTP/1.1`, `HTTP2.0`) read whole instead of leaking a raw tail.
+  versions (`HTTP/1.1`, `HTTP2.0`, `IPv6.1`) read whole instead of leaking a raw tail.
 - Regression coverage: numeric unit tests, corpus cases, GigaEdge golden
   fixtures, and a full-source re-audit of the original report.
 

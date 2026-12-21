@@ -1121,7 +1121,7 @@ fn dotted_abbreviation_versions_read_whole() {
         ("HTTP2.0", "эйч ти ти пи два точка ноль"),
         ("IPv6.1", "ай пи ви шесть точка один"),
     ] {
-        let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
         assert_eq!(out.text, expected, "input: {input:?}");
         assert!(
             !out.text.chars().any(|c| c.is_ascii_digit()),
@@ -1377,6 +1377,15 @@ fn decimal_letter_runs_are_narrated_as_one_span() {
             out.text
         );
     }
+}
+
+#[test]
+fn leading_dot_decimal_matches_dotted_before_scale() {
+    let mut p = TTSPipeline::new();
+    let leading = p.process_for_engine(".5 тыс.", &profiles::SILERO_PROFILE);
+    let dotted = p.process_for_engine("0.5 тыс.", &profiles::SILERO_PROFILE);
+    assert_eq!(leading.text, dotted.text, ".5 тыс. must read like 0.5 тыс.");
+    assert_eq!(leading.text, "ноль целых пять десятых тысячи");
 }
 
 #[test]

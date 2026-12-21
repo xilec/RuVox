@@ -55,7 +55,7 @@ fn read_number(span: &Span, number: &Number, text: &str, units: bool) -> Option<
     } else if let Some(time) = &number.time {
         Some(read_time(time, text, span))
     } else if number.leading_dot {
-        read_leading_dot(number, span.trailing)
+        read_leading_dot(number, span.trailing, text, span)
     } else if !number.slash_groups.is_empty() {
         read_slash(number, span.trailing, text, span, forced)
     } else if !number.dot_groups.is_empty() {
@@ -633,8 +633,8 @@ fn ratio_decimal_int(value: Option<u64>, int: &str) -> String {
 }
 
 /// The technical register's trailing suffix: a decimal read digit by digit
-/// keeps the count-like plural forms. A dot decimal with a scale is read as a
-/// natural fraction before reaching this table.
+/// keeps the count-like plural forms. A dotted or leading-dot decimal with a
+/// scale is read as a natural fraction before reaching this table.
 fn append_technical_suffix(out: &mut String, trailing: Option<Trailing>) {
     let Some(trailing) = trailing else {
         return;
@@ -806,11 +806,46 @@ fn fraction_noun(
     }
 }
 
-fn read_leading_dot(number: &Number, trailing: Option<Trailing>) -> Option<String> {
+fn read_leading_dot(
+    number: &Number,
+    trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
+) -> Option<String> {
     let frac = number.comma_frac.as_deref()?;
+    if matches!(
+        trailing.map(|trailing| trailing.kind),
+        Some(TrailingKind::Scale(_))
+    ) {
+        let zero = Number {
+            int: "0".to_string(),
+            comma_frac: Some(frac.to_string()),
+            ..Number::default()
+        };
+        return read_scaled_decimal(&zero, frac, trailing, text, span);
+    }
     let mut out = format!("ноль точка {}", digit_words(frac));
     append_technical_suffix(&mut out, trailing);
     Some(out)
+}
+
+/// A dotted or leading-dot decimal before a scale reads as a natural fraction,
+/// with a scale currency appended when the scale carries one.
+fn read_scaled_decimal(
+    number: &Number,
+    frac: &str,
+    trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
+) -> Option<String> {
+    let currency = trailing.and_then(|trailing| trailing.currency);
+    read_fraction(number, frac, trailing, text, span, None).map(|reading| {
+        if let Some(currency) = currency {
+            format!("{reading} {}", currency.forms().2)
+        } else {
+            reading
+        }
+    })
 }
 
 fn read_dotted(
@@ -824,14 +859,7 @@ fn read_dotted(
         Some(TrailingKind::Scale(_))
     ) {
         let frac = number.dot_groups.first()?;
-        let currency = trailing.and_then(|trailing| trailing.currency);
-        return read_fraction(number, frac, trailing, text, span, None).map(|reading| {
-            if let Some(currency) = currency {
-                format!("{reading} {}", currency.forms().2)
-            } else {
-                reading
-            }
-        });
+        return read_scaled_decimal(number, frac, trailing, text, span);
     }
 
     let mut out = technical(number)?;

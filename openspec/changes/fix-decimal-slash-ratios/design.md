@@ -43,10 +43,10 @@ whose slash branch is an all-caps run of at least two letters followed by
 digits and optional dot groups. The guard now skips a digit only when the slash
 closes that shape and claims the digit otherwise. `A/1`, `foo/2` and `60,1/65,6`
 then reach the numeric or prose phases; `HTTP/2` and `HTTP/1.1` still reach the
-abbreviation phase whole. The shared branch consumes dotted versions (`HTTP/1.1`,
-`HTTP2.0`), and the abbreviation reader names each dot as «точка», so no dotted
-tail leaks raw digits. The guard tests the abbreviation phase's own slash regex
-branch, so the two cannot drift.
+abbreviation phase whole. The abbreviation phase consumes dotted versions
+(`HTTP/1.1`, `HTTP2.0`, `IPv6.1`), and its reader names each dot as «точка», so
+no dotted tail leaks raw digits. The guard tests the abbreviation phase's own
+slash regex branch, so the two cannot drift.
 
 ## Risks / Trade-offs
 

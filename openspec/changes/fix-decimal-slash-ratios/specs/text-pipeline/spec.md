@@ -60,8 +60,9 @@ fragments belong to the alphanumeric-token or address phases. A digit after a
 prose slash SHALL be claimed unless the slash closes an all-caps abbreviation
 token (`HTTP/2`) that the alphanumeric abbreviation phase reads whole; a slash
 between prose words is punctuation, so `A/1` and `foo/2` read their digits
-normally. An all-caps abbreviation token with a dotted version (`HTTP/1.1`,
-`HTTP2.0`) SHALL read its dots as «точка» and stay one token. A number
+normally. An alphanumeric abbreviation token (all-caps or `IPv…`) with a dotted
+version (`HTTP/1.1`, `HTTP2.0`, `IPv6.1`) SHALL read its dots as «точка» and stay
+one token. A number
 immediately before a terminal dot SHALL be read normally. Readings SHALL be
 applied positionally over one snapshot so a span cannot corrupt another span
 or a longer number.
