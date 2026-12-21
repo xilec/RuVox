@@ -1338,7 +1338,7 @@ pub fn updater_supported() -> bool {
 /// destroy the mpv instance so in-flight player commands short-circuit.
 #[tauri::command]
 pub async fn shutdown_player_for_update(state: State<'_, AppState>) -> CmdResult<()> {
-    state.media_controls.stop();
+    state.media_controls.shutdown();
     state.player.mark_destroyed();
     Ok(())
 }

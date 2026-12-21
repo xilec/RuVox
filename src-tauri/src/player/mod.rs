@@ -220,6 +220,7 @@ impl<R: Runtime> Player<R> {
             && let Err(e) = self.app.mpv().destroy(WINDOW_LABEL)
         {
             warn!("failed to destroy stale mpv instance before reinit: {e}");
+            return Err(PlayerError::Op(format!("destroy stale mpv instance: {e}")));
         }
 
         Self::init_mpv(&self.app)?;
@@ -250,9 +251,10 @@ impl<R: Runtime> Player<R> {
 
         let path_str = path.to_string_lossy().into_owned();
 
-        self.mpv_command(json!(["loadfile", path_str]))?;
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(json!(["loadfile", path_str]))?;
         // Pause immediately after load so the caller can call play() explicitly.
-        self.mpv_command(json!(["set_property", "pause", true]))?;
+        self.mpv_command_gated(json!(["set_property", "pause", true]))?;
 
         {
             let mut s = self.state.lock();
@@ -263,7 +265,7 @@ impl<R: Runtime> Player<R> {
 
         // Attempt to read duration; mpv may not have it ready yet — that is
         // fine, spawn_position_emitter will update it on the first poll.
-        if let Ok(dur) = self.read_property_f64("duration") {
+        if let Ok(dur) = self.read_property_f64_gated("duration") {
             self.state.lock().duration_sec = Some(dur);
         }
 
@@ -293,8 +295,9 @@ impl<R: Runtime> Player<R> {
 
     /// Pause playback.
     pub fn pause(&self) -> Result<()> {
-        self.mpv_command(json!(["set_property", "pause", true]))?;
-        let pos = self.position_sec().unwrap_or(0.0);
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(json!(["set_property", "pause", true]))?;
+        let pos = self.position_sec_gated().unwrap_or(0.0);
         let entry_id = {
             let mut s = self.state.lock();
             s.is_playing = false;
@@ -386,6 +389,11 @@ impl<R: Runtime> Player<R> {
     /// Current playback position in seconds, or `None` if nothing is loaded.
     pub fn position_sec(&self) -> Option<f64> {
         self.read_property_f64("time-pos").ok()
+    }
+
+    /// Like [`position_sec`] but assumes the lifecycle gate is already held.
+    pub fn position_sec_gated(&self) -> Option<f64> {
+        self.read_property_f64_gated("time-pos").ok()
     }
 
     /// Total duration in seconds, or `None` if not yet available.
@@ -486,6 +494,37 @@ impl<R: Runtime> Player<R> {
 
     fn read_property_f64(&self, property: &str) -> Result<f64> {
         let _gate = self.mpv_gate.lock();
+        if !self.mpv_alive.load(Ordering::SeqCst) || !self.has_instance() {
+            self.mark_instance_gone();
+            return Err(PlayerError::Op("mpv instance destroyed".into()));
+        }
+        let cmd = MpvCommand {
+            command: vec![json!("get_property"), json!(property)],
+            request_id: Some(1),
+        };
+        let response = self
+            .app
+            .mpv()
+            .command(cmd, WINDOW_LABEL)
+            .map_err(|e| PlayerError::Op(e.to_string()))?;
+
+        if response.error != "success" {
+            return Err(PlayerError::Op(format!(
+                "get_property {property} error: {}",
+                response.error
+            )));
+        }
+
+        response
+            .data
+            .as_ref()
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| PlayerError::Op(format!("get_property {property} returned non-f64")))
+    }
+
+    /// Like [`read_property_f64`] but assumes the lifecycle gate is already
+    /// held by the caller.
+    fn read_property_f64_gated(&self, property: &str) -> Result<f64> {
         if !self.mpv_alive.load(Ordering::SeqCst) || !self.has_instance() {
             self.mark_instance_gone();
             return Err(PlayerError::Op("mpv instance destroyed".into()));
