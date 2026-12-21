@@ -1133,6 +1133,10 @@ pub fn run() {
                     // and mpv instance go away.
                     state.media_controls.shutdown();
                     state.player.mark_destroyed();
+                } else {
+                    tracing::warn!(
+                        "AppState unavailable on Exit; mpv instance not explicitly destroyed"
+                    );
                 }
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     // The preview instance is a second mpv process; exit is
