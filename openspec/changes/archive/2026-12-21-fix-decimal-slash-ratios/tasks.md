@@ -22,9 +22,9 @@
 - [x] 3.3 App golden and span-invariant tests green.
 - [x] 3.4 Full-source re-audit on the original report: GigaEdge and Silero have no digit, Latin letter or out-of-alphabet character.
 - [x] 3.5 Add GigaEdge golden fixtures for the reported line, slash-adjacent digits and dotted abbreviation versions.
-- [ ] 3.6 Reviewer pass over the branch diff (including the review fixes).
+- [x] 3.6 Reviewer pass over the branch diff (including the review fixes).
 
 ## 4. Wrap up
 
 - [x] 4.1 `CHANGELOG.md` `[Unreleased]` note.
-- [ ] 4.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
+- [x] 4.2 Archive the change and sync the delta into `openspec/specs/text-pipeline/spec.md`.
