@@ -16,7 +16,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::core::HSTRING;
 
-use super::{MediaEvent, TrackSnapshot, status_name};
+use super::{APP_USER_MODEL_ID, MediaEvent, TrackSnapshot, smtc_ticks, status_name};
 
 pub(crate) struct SmtcBackend {
     controls: SystemMediaTransportControls,
@@ -62,7 +62,7 @@ impl SmtcBackend {
             .SetType(MediaPlaybackType::Music)
             .map_err(win_error)?;
         display
-            .SetAppMediaId(&HSTRING::from("com.ruvox.app"))
+            .SetAppMediaId(&HSTRING::from(APP_USER_MODEL_ID))
             .map_err(win_error)?;
 
         controls.SetIsEnabled(true).map_err(win_error)?;
@@ -116,7 +116,7 @@ impl SmtcBackend {
             .map_err(win_error)?;
         self.timeline
             .SetEndTime(TimeSpan {
-                Duration: snapshot.length_micros.max(0),
+                Duration: smtc_ticks(snapshot.length_micros),
             })
             .map_err(win_error)?;
         self.timeline

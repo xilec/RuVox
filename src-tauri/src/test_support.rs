@@ -305,6 +305,7 @@ impl PlayerBackend for FakePlayer {
 
     fn mark_destroyed(&self) {
         self.destroyed.store(true, Ordering::SeqCst);
+        self.inner.lock().is_playing = false;
     }
 
     fn clear_is_playing(&self) {

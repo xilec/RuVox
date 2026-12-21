@@ -29,7 +29,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::Mutex;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
-use tauri_plugin_mpv::MpvExt;
 
 use commands::*;
 use dictionary::DictionaryStore;
@@ -856,19 +855,70 @@ fn hide_into_tray(configured: bool, tray_present: bool) -> bool {
     configured && tray_present
 }
 
+/// Mark the player destroyed and remove the mpv instance before
+/// `tauri-plugin-mpv`'s own `on_event` hook runs. Tauri invokes plugin
+/// `on_event` hooks in registration order, and the mpv plugin destroys the
+/// instance on `CloseRequested` (even when RuVox hides the window into the
+/// tray). Marking + destroying synchronously here under the lifecycle gate
+/// lets in-flight player commands drain while the instance still exists and
+/// leaves the plugin nothing to schedule asynchronously; the release build
+/// aborts on panic, so the plugin's `unwrap()` on a removed instance must
+/// never be reached.
+fn player_lifecycle_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("player-lifecycle")
+        .on_event(|app, event| {
+            if let RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { .. },
+                ..
+            } = event
+                && label == player::WINDOW_LABEL
+                && let Some(state) = app.try_state::<AppState>()
+            {
+                state.player.mark_destroyed();
+            }
+        })
+        .build()
+}
+
+/// Associate the process with the installed Start Menu shortcut's AUMID
+/// (`com.ruvox.app`, stamped by the NSIS installer) before Tauri creates any
+/// window, so SMTC and the Windows media flyout show "RuVox" instead of the
+/// executable file name.
+#[cfg(target_os = "windows")]
+fn set_windows_app_user_model_id() -> Option<String> {
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    use windows::core::HSTRING;
+
+    if let Err(error) = unsafe {
+        SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(media_controls::APP_USER_MODEL_ID))
+    } {
+        Some(error.to_string())
+    } else {
+        None
+    }
+}
+
 pub fn run() {
     #[cfg(unix)]
     reap_orphan_mpv();
+    #[cfg(target_os = "windows")]
+    let aumid_error = set_windows_app_user_model_id();
     tauri::Builder::default()
         // Registered first so the other plugins' init records are captured.
         .plugin(logging_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(player_lifecycle_plugin())
         .plugin(tauri_plugin_mpv::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             install_window_icon(app.handle())?;
+            #[cfg(target_os = "windows")]
+            if let Some(error) = aumid_error {
+                tracing::warn!("failed to set AppUserModelID: {error}");
+            }
             // The tray-menu handlers are registered once for the app lifetime:
             // Tauri never prunes menu-event listeners, so per-icon
             // registration would multiply the menu actions.
@@ -1074,7 +1124,7 @@ pub fn run() {
                 }
             }
             RunEvent::Exit => {
-                // Mark Player as destroyed *before* calling mpv().destroy() so
+                // Mark Player as destroyed *and* destroy the mpv instance so
                 // any in-flight command (position-emitter tick, tray callback)
                 // short-circuits rather than tripping the plugin's internal
                 // unwrap on an already-removed instance.
@@ -1091,9 +1141,6 @@ pub fn run() {
                     if let Err(e) = state.preview_audio.shutdown() {
                         tracing::warn!("preview mpv shutdown on exit failed: {e}");
                     }
-                }
-                if let Err(e) = app_handle.mpv().destroy(player::WINDOW_LABEL) {
-                    tracing::warn!("mpv destroy on exit failed: {e}");
                 }
             }
             _ => {}

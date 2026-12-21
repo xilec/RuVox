@@ -19,7 +19,6 @@
 //! Position polling via `get_property` IPC round-trips every 100 ms is
 //! adequate for word-highlight sync.
 
-use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,6 +111,15 @@ struct State {
     seek_suppress_until: Option<Instant>,
 }
 
+impl State {
+    /// Stop reporting playback while keeping the loaded entry id: media
+    /// controls track the last entry from `current_entry_id` to reload it
+    /// when the media key is pressed after a close-to-tray teardown.
+    fn stop_playing(&mut self) {
+        self.is_playing = false;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Public Player struct
 // ---------------------------------------------------------------------------
@@ -119,9 +127,16 @@ struct State {
 pub struct Player<R: Runtime> {
     app: AppHandle<R>,
     state: Mutex<State>,
-    /// False after mpv is destroyed (on exit). All subsequent commands
-    /// short-circuit to avoid tauri-plugin-mpv's internal unwrap() panicking
-    /// when the instance has been removed from its map.
+    /// Serializes mpv commands with destruction and re-initialization.
+    ///
+    /// tauri-plugin-mpv removes the instance from its map on close, and its
+    /// command dispatcher unwraps the lookup; the release profile aborts on
+    /// panic. Holding this gate while a command calls the plugin, and taking
+    /// it in `mark_destroyed` before the plugin's close handler runs, keeps a
+    /// command from reaching a removed instance.
+    mpv_gate: Mutex<()>,
+    /// False after mpv is destroyed (close-to-tray, update, exit). All
+    /// subsequent commands short-circuit instead of calling the plugin.
     mpv_alive: AtomicBool,
 }
 
@@ -144,6 +159,7 @@ impl<R: Runtime> Player<R> {
                 is_playing: false,
                 seek_suppress_until: None,
             }),
+            mpv_gate: Mutex::new(()),
             mpv_alive: AtomicBool::new(true),
         };
 
@@ -187,31 +203,29 @@ impl<R: Runtime> Player<R> {
     /// closing it for the tray-on-close UX.  Calling this method on
     /// window-show restores playback capability.  Idempotent.
     pub fn ensure_mpv_alive(&self) -> Result<()> {
+        let _gate = self.mpv_gate.lock();
         let alive = self.mpv_alive.load(Ordering::SeqCst);
-        let in_map = self
-            .app
-            .mpv()
-            .instances
-            .lock()
-            .map(|m| m.contains_key(WINDOW_LABEL))
-            .unwrap_or(false);
-        if alive && in_map {
+        if alive && self.has_instance() {
             return Ok(());
         }
 
         // Reset state — the previous file is gone with mpv.
+        self.reset_playback_state();
+
+        // Remove any stale instance left from an earlier teardown before
+        // initialising. The plugin's init would otherwise treat the running
+        // process as already initialised and leave the stale entry in its
+        // map.
+        if self.has_instance()
+            && let Err(e) = self.app.mpv().destroy(WINDOW_LABEL)
         {
-            let mut s = self.state.lock();
-            s.current_entry_id = None;
-            s.duration_sec = None;
-            s.is_playing = false;
-            s.seek_suppress_until = None;
+            warn!("failed to destroy stale mpv instance before reinit: {e}");
         }
 
         Self::init_mpv(&self.app)?;
         self.mpv_alive.store(true, Ordering::SeqCst);
 
-        if let Err(e) = self.mpv_command(json!(["set_property", "af", "scaletempo2"])) {
+        if let Err(e) = self.mpv_command_gated(json!(["set_property", "af", "scaletempo2"])) {
             warn!("failed to set af=scaletempo2 after reinit: {e}");
         }
 
@@ -257,8 +271,12 @@ impl<R: Runtime> Player<R> {
     }
 
     /// Start (or resume) playback.
+    ///
+    /// The lifecycle gate is held across the command and the state update so
+    /// `mark_destroyed` can never leave `is_playing = true` on a dead player.
     pub fn play(&self) -> Result<()> {
-        self.mpv_command(json!(["set_property", "pause", false]))?;
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(json!(["set_property", "pause", false]))?;
         let (entry_id, duration_sec) = {
             let mut s = self.state.lock();
             s.is_playing = true;
@@ -295,7 +313,8 @@ impl<R: Runtime> Player<R> {
     /// flips the play/pause toggle back to "pause" (frontend state is in
     /// terms of events, not idempotent flags).
     pub fn resume(&self) -> Result<()> {
-        self.mpv_command(json!(["set_property", "pause", false]))?;
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(json!(["set_property", "pause", false]))?;
         let (entry_id, duration_sec) = {
             let mut s = self.state.lock();
             s.is_playing = true;
@@ -397,59 +416,89 @@ impl<R: Runtime> Player<R> {
     // Helpers
     // -----------------------------------------------------------------------
 
-    /// Mark the player as destroyed so subsequent mpv commands short-circuit
-    /// instead of triggering tauri-plugin-mpv's internal unwrap() panic.
+    /// Mark the player as destroyed and remove the mpv instance so subsequent
+    /// mpv commands short-circuit instead of triggering tauri-plugin-mpv's
+    /// internal unwrap() panic.
+    ///
+    /// Called synchronously on the main window's `CloseRequested` before the
+    /// mpv plugin's own `on_event` hook runs. Holding the lifecycle gate across
+    /// mark + destroy waits for any in-flight command while the instance still
+    /// exists, and removes the instance before the plugin can schedule its
+    /// asynchronous destroy (the plugin then sees no instance and does
+    /// nothing). `is_playing` is cleared so emitters and media controls stop
+    /// reporting playback; `current_entry_id` is kept because the
+    /// hidden-to-tray media-key reload path tracks the last entry from it.
     pub fn mark_destroyed(&self) {
+        let _gate = self.mpv_gate.lock();
         self.mpv_alive.store(false, Ordering::SeqCst);
+        self.state.lock().stop_playing();
+        if self.has_instance()
+            && let Err(e) = self.app.mpv().destroy(WINDOW_LABEL)
+        {
+            warn!("mpv destroy on mark_destroyed failed: {e}");
+        }
+    }
+
+    /// Instance gone (detected by a command): stop reporting playback too, so
+    /// media controls cannot keep publishing `Playing` for a dead instance.
+    fn mark_instance_gone(&self) {
+        self.mpv_alive.store(false, Ordering::SeqCst);
+        self.state.lock().stop_playing();
+    }
+
+    fn has_instance(&self) -> bool {
+        self.app
+            .mpv()
+            .instances
+            .lock()
+            .map(|instances| instances.contains_key(WINDOW_LABEL))
+            .unwrap_or(false)
+    }
+
+    fn reset_playback_state(&self) {
+        let mut s = self.state.lock();
+        s.current_entry_id = None;
+        s.duration_sec = None;
+        s.is_playing = false;
+        s.seek_suppress_until = None;
     }
 
     fn mpv_command(&self, command: serde_json::Value) -> Result<()> {
-        if !self.mpv_alive.load(Ordering::SeqCst) {
+        let _gate = self.mpv_gate.lock();
+        self.mpv_command_gated(command)
+    }
+
+    fn mpv_command_gated(&self, command: serde_json::Value) -> Result<()> {
+        if !self.mpv_alive.load(Ordering::SeqCst) || !self.has_instance() {
+            self.mark_instance_gone();
             return Err(PlayerError::Op("mpv instance destroyed".into()));
         }
         let cmd = MpvCommand {
             command: command.as_array().cloned().unwrap_or_default(),
             request_id: None,
         };
-        // tauri-plugin-mpv panics with `Option::unwrap()` in its command
-        // dispatcher when the instance has been removed from its map (e.g.
-        // its own CloseRequested handler destroyed mpv).  Catch that, mark
-        // mpv as dead so subsequent calls short-circuit, and surface as Err.
-        let app = self.app.clone();
-        let result =
-            std::panic::catch_unwind(AssertUnwindSafe(|| app.mpv().command(cmd, WINDOW_LABEL)));
-        match result {
-            Err(_) => {
-                self.mpv_alive.store(false, Ordering::SeqCst);
-                Err(PlayerError::Op(
-                    "mpv command panicked (instance gone?)".into(),
-                ))
-            }
-            Ok(Err(e)) => Err(PlayerError::Op(e.to_string())),
-            Ok(Ok(_)) => Ok(()),
-        }
+        self.app
+            .mpv()
+            .command(cmd, WINDOW_LABEL)
+            .map_err(|e| PlayerError::Op(e.to_string()))?;
+        Ok(())
     }
 
     fn read_property_f64(&self, property: &str) -> Result<f64> {
-        if !self.mpv_alive.load(Ordering::SeqCst) {
+        let _gate = self.mpv_gate.lock();
+        if !self.mpv_alive.load(Ordering::SeqCst) || !self.has_instance() {
+            self.mark_instance_gone();
             return Err(PlayerError::Op("mpv instance destroyed".into()));
         }
         let cmd = MpvCommand {
             command: vec![json!("get_property"), json!(property)],
             request_id: Some(1),
         };
-        let app = self.app.clone();
-        let response = match std::panic::catch_unwind(AssertUnwindSafe(|| {
-            app.mpv().command(cmd, WINDOW_LABEL)
-        })) {
-            Err(_) => {
-                self.mpv_alive.store(false, Ordering::SeqCst);
-                return Err(PlayerError::Op(
-                    "mpv command panicked (instance gone?)".into(),
-                ));
-            }
-            Ok(r) => r.map_err(|e| PlayerError::Op(e.to_string()))?,
-        };
+        let response = self
+            .app
+            .mpv()
+            .command(cmd, WINDOW_LABEL)
+            .map_err(|e| PlayerError::Op(e.to_string()))?;
 
         if response.error != "success" {
             return Err(PlayerError::Op(format!(
@@ -752,6 +801,38 @@ mod tests {
     #[test_case(PlayerError::FileNotFound("/tmp/x.wav".to_string()) => "file not found: /tmp/x.wav"; "file_not_found")]
     fn player_error_display(err: PlayerError) -> String {
         err.to_string()
+    }
+
+    #[test]
+    fn mark_destroyed_stops_playing_and_keeps_loaded_entry() {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_mpv::init())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app");
+        let player = Player::<tauri::test::MockRuntime> {
+            app: app.handle().clone(),
+            state: Mutex::new(State {
+                current_entry_id: Some("entry-1".to_owned()),
+                duration_sec: Some(23.0),
+                is_playing: true,
+                seek_suppress_until: None,
+            }),
+            mpv_gate: Mutex::new(()),
+            mpv_alive: AtomicBool::new(true),
+        };
+
+        player.mark_destroyed();
+
+        assert!(!player.is_playing());
+        assert_eq!(player.current_entry_id().as_deref(), Some("entry-1"));
+        assert!(matches!(
+            player.mpv_command(json!(["stop"])),
+            Err(PlayerError::Op(_))
+        ));
+        assert!(matches!(
+            player.read_property_f64("time-pos"),
+            Err(PlayerError::Op(_))
+        ));
     }
 
     // -- resolve_mpv_path ----------------------------------------------------

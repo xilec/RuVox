@@ -3,9 +3,7 @@
 ## Purpose
 
 Registers RuVox with the desktop media service so headset play/pause buttons control narration on Linux (MPRIS) and Windows (SMTC).
-
 ## Requirements
-
 ### Requirement: System media player registration
 
 When `media_keys_enabled` is true, the system SHALL register RuVox as a media
@@ -44,7 +42,11 @@ the first line of its text), `mpris:length` from its `duration_sec` in
 microseconds, and `mpris:trackid` as a stable D-Bus object path derived from
 the entry id. No artwork, artist, album, URL, lyrics or track list SHALL be
 published. State SHALL be refreshed after every player state change, including
-end-of-file detection performed by the position emitter.
+end-of-file detection performed by the position emitter. On Windows the SMTC
+timeline end SHALL equal the track duration, converting the snapshot's
+microseconds to WinRT `TimeSpan` 100-nanosecond ticks. When mpv is destroyed by
+closing the window into the tray, the published status SHALL NOT remain
+`Playing`.
 
 #### Scenario: Track becomes active
 
@@ -70,6 +72,12 @@ end-of-file detection performed by the position emitter.
 - GIVEN a loaded entry has no known `duration_sec`
 - WHEN the media controls build the metadata
 - THEN no length is published and the title and track id are still published
+
+#### Scenario: SMTC timeline uses 100-nanosecond ticks
+
+- GIVEN a loaded entry has a duration of 23,180,000 microseconds
+- WHEN the Windows SMTC backend publishes the timeline
+- THEN the timeline end is 231,800,000 WinRT `TimeSpan` ticks (23.18 seconds), not 2,318 milliseconds
 
 ### Requirement: Media control failure tolerance
 
@@ -103,3 +111,32 @@ no loaded file.
 - GIVEN the window was hidden to the tray and mpv was destroyed
 - WHEN the headset play button is pressed
 - THEN RuVox recreates mpv, reloads the entry's audio and starts playback
+
+### Requirement: Windows media session identity
+
+On Windows the application SHALL set its process AppUserModelID to the bundle
+identifier `com.ruvox.app` before creating its windows, matching the AUMID the
+NSIS installer writes onto the Start Menu shortcut. The SMTC session SHALL
+report that AppUserModelID and the system media flyout SHALL show the RuVox
+application name instead of the executable file name.
+
+#### Scenario: Media flyout names the app
+
+- GIVEN RuVox is installed and running on Windows with a track loaded
+- WHEN the system media flyout is opened
+- THEN the SMTC `SourceAppUserModelId` is `com.ruvox.app`
+- AND the flyout shows RuVox as the app name, not `ruvox-tauri.exe`
+
+### Requirement: Media control status after mpv is destroyed
+
+When closing the window into the tray destroys mpv, the media controls SHALL
+stop reporting `Playing` while retaining the last entry id so a subsequent
+play/pause key reloads that entry.
+
+#### Scenario: Playing stops while hidden to tray
+
+- GIVEN an entry is playing and the user closes the window into the tray
+- WHEN the media controls refresh
+- THEN the published status is not `Playing`
+- AND pressing the headset play/pause key recreates mpv and replays the entry
+
