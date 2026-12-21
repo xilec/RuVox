@@ -17,6 +17,16 @@ pub(crate) fn is_vowel(ch: char) -> bool {
     VOWELS.contains(ch)
 }
 
+/// Whether the character at byte `byte` of `text` is a user stress mark:
+/// a `+` immediately before a Russian vowel. Any other `+` is dropped by
+/// the stress stage and is not a mark.
+pub(crate) fn is_stress_mark(text: &str, byte: usize) -> bool {
+    text[byte..]
+        .strip_prefix('+')
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(is_vowel)
+}
+
 /// The number of characters of a word.
 pub(crate) fn letter_count(word: &str) -> usize {
     word.chars().count()
@@ -37,16 +47,12 @@ pub(crate) fn without_marks(stressed: &str) -> String {
     stressed.chars().filter(|ch| *ch != '+').collect()
 }
 
-/// Whether the word carries valid stress marks: `+` before every vowel only,
+/// Whether the word carries valid stress marks: every `+` is a stress mark
 /// and Russian letters otherwise.
 pub(crate) fn is_stressed_word(stressed: &str) -> bool {
-    let chars: Vec<char> = stressed.chars().collect();
-    for (index, ch) in chars.iter().enumerate() {
-        if *ch == '+' {
-            match chars.get(index + 1) {
-                Some(next) if is_vowel(*next) => {}
-                _ => return false,
-            }
+    for (byte, ch) in stressed.char_indices() {
+        if ch == '+' && !is_stress_mark(stressed, byte) {
+            return false;
         }
     }
     is_russian_word(&without_marks(stressed))
@@ -102,10 +108,34 @@ mod tests {
     fn stress_marks_must_precede_vowels() {
         assert!(is_stressed_word("з+амок"));
         assert!(is_stressed_word("зам+ок"));
+        assert!(is_stressed_word("+амок"));
         assert!(is_stressed_word("замок"));
+        for vowel in "аеёиоуыэюя".chars() {
+            assert!(is_stressed_word(&format!("м+{vowel}м")), "{vowel}");
+        }
         assert!(!is_stressed_word("+замок"));
         assert!(!is_stressed_word("зам+к"));
         assert!(!is_stressed_word("замок+"));
+        assert!(!is_stressed_word("м+й"));
+        assert!(!is_stressed_word("з++амок"));
+    }
+
+    #[test]
+    fn stress_mark_stands_before_a_vowel_only() {
+        let plus = |text: &str| text.find('+').expect("plus");
+        for vowel in "аеёиоуыэюя".chars() {
+            let text = format!("м+{vowel}м");
+            assert!(is_stress_mark(&text, plus(&text)), "{text}");
+            let leading = format!("+{vowel}");
+            assert!(is_stress_mark(&leading, 0), "{vowel}");
+        }
+        assert!(is_stress_mark("з+амок", plus("з+амок")));
+        assert!(!is_stress_mark("м+к", plus("м+к")));
+        assert!(!is_stress_mark("м+й", plus("м+й")));
+        assert!(!is_stress_mark("м+ь", plus("м+ь")));
+        assert!(!is_stress_mark("зам+к", plus("зам+к")));
+        assert!(!is_stress_mark("замок+", plus("замок+")));
+        assert!(!is_stress_mark("замок", 0));
     }
 
     #[test]
