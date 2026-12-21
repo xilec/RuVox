@@ -8,8 +8,8 @@
 use super::lexicon::{self, Currency, MONTHS_GENITIVE, MONTHS_NOMINATIVE, Reference, Scale, Unit};
 use super::morphology::{self, Case, Gender, ends_in_one};
 use super::parse::{
-    Approx, Body, Date, MixedFraction, Number, OrdinalSuffix, Sign, Span, Time, Trailing,
-    TrailingKind, YearWord, is_year, read_digits, read_word, skip_spaces, year_word_at,
+    Approx, Body, Date, MixedFraction, Number, OrdinalSuffix, RatioSide, Sign, Span, Time,
+    Trailing, TrailingKind, YearWord, is_year, read_digits, read_word, skip_spaces, year_word_at,
 };
 
 /// Percent noun forms by count.
@@ -55,13 +55,13 @@ fn read_number(span: &Span, number: &Number, text: &str, units: bool) -> Option<
     } else if let Some(time) = &number.time {
         Some(read_time(time, text, span))
     } else if number.leading_dot {
-        read_leading_dot(number, span.trailing)
+        read_leading_dot(number, span.trailing, text, span)
+    } else if !number.slash_groups.is_empty() {
+        read_slash(number, span.trailing, text, span, forced)
     } else if !number.dot_groups.is_empty() {
         read_dotted(number, span.trailing, text, span)
     } else if let Some(frac) = &number.comma_frac {
         read_fraction(number, frac, span.trailing, text, span, forced)
-    } else if !number.slash_groups.is_empty() {
-        read_slash(number, span.trailing, text, span, forced)
     } else if let Some(half) = number.half {
         read_mixed(number, half, span.trailing, text, span, forced)
     } else {
@@ -367,22 +367,7 @@ fn read_technical_fraction(int: u64, frac: &str, trailing: Option<Trailing>) -> 
         morphology::count(int, Gender::Masculine, Case::Nominative),
         digit_words(frac)
     );
-    match trailing.map(|trailing| trailing.kind) {
-        Some(TrailingKind::Percent) => out.push_str(" процентов"),
-        Some(TrailingKind::Unit(unit)) if unit.forms.fixed => {
-            out.push(' ');
-            out.push_str(unit.forms.sg_nom);
-        }
-        Some(TrailingKind::Unit(unit)) => {
-            out.push(' ');
-            out.push_str(unit.forms.pl_gen);
-        }
-        Some(TrailingKind::Currency(currency)) => {
-            out.push(' ');
-            out.push_str(currency.forms().2);
-        }
-        _ => {}
-    }
+    append_technical_suffix(&mut out, trailing);
     out
 }
 
@@ -394,9 +379,14 @@ fn read_slash(
     forced: Option<Case>,
 ) -> Option<String> {
     let case = case_at(text, span.start, forced);
-    if number.slash_groups.len() == 1 {
+    if number.slash_groups.len() == 1
+        && number.comma_frac.is_none()
+        && number.dot_groups.is_empty()
+        && number.slash_groups[0].comma_frac.is_none()
+        && number.slash_groups[0].dot_frac.is_none()
+    {
         let numerator = readable_value(number);
-        let denominator = number.slash_groups.first()?.parse::<u64>().ok();
+        let denominator = number.slash_groups[0].int.parse::<u64>().ok();
         if let (Some(numerator), Some(denominator)) = (numerator, denominator) {
             if let Some(mut out) = morphology::simple_fraction(numerator, denominator, case) {
                 // A simple fraction is an adjective ("одна вторая"), so its
@@ -412,27 +402,60 @@ fn read_slash(
         }
     }
 
-    // A ratio such as `23/28` has no simple-fraction name. Read every side
-    // with the cardinal register rather than leaving raw digits for the model
-    // alphabet to drop. More than one slash is a chain of ratios.
-    let mut out = ratio_side(&number.int, case);
+    let left = RatioSide {
+        int: number.int.clone(),
+        comma_frac: number.comma_frac.clone(),
+        dot_frac: if number.dot_groups.len() == 1 {
+            number.dot_groups.first().cloned()
+        } else {
+            None
+        },
+    };
+    // A ratio such as `23/28` or `60,1/65,6` has no simple-fraction name. Read
+    // every side with the cardinal or decimal register rather than leaving
+    // raw digits for the model alphabet to drop. More than one slash is a
+    // chain of ratios.
+    let mut out = ratio_side_reading(&left, case);
     let (last, rest) = number.slash_groups.split_last()?;
-    for group in rest {
+    for side in rest {
         out.push_str(" слэш ");
-        out.push_str(&ratio_side(group, case));
+        out.push_str(&ratio_side_reading(side, case));
     }
     out.push_str(" слэш ");
-    let last_value = ratio_cardinal(last);
-    out.push_str(&ratio_last_reading(last, last_value, trailing, case));
+    out.push_str(&ratio_last_reading(last, trailing, text, span, case));
     Some(out)
 }
 
-/// A side of a slash ratio: a cardinal when it fits, digit by digit otherwise.
+/// An integer side of a slash ratio: a cardinal when it fits, digit by digit
+/// otherwise.
 fn ratio_side(digits: &str, case: Case) -> String {
     match ratio_cardinal(digits) {
         Some(value) => morphology::count(value, Gender::Masculine, case),
         None => digit_words(digits),
     }
+}
+
+/// A side of a slash ratio: a cardinal integer when it fits, a comma decimal as
+/// a natural fraction and a dot decimal in the technical register; an
+/// out-of-range or leading-zero integer reads digit by digit.
+fn ratio_side_reading(side: &RatioSide, case: Case) -> String {
+    if let Some(frac) = &side.comma_frac {
+        return match ratio_cardinal(&side.int) {
+            Some(value) if frac.len() <= MAX_FRACTION_DIGITS => {
+                morphology::fraction(value, frac, Gender::Masculine, case)
+            }
+            Some(value) => read_technical_fraction(value, frac, None),
+            None => format!("{} точка {}", digit_words(&side.int), digit_words(frac)),
+        };
+    }
+    if let Some(frac) = &side.dot_frac {
+        let int = match ratio_cardinal(&side.int) {
+            Some(value) => morphology::count(value, Gender::Masculine, Case::Nominative),
+            None => digit_words(&side.int),
+        };
+        return format!("{int} точка {}", group_reading(frac));
+    }
+    ratio_side(&side.int, case)
 }
 
 /// A ratio side becomes a cardinal only when it fits and has no leading zeros;
@@ -453,11 +476,21 @@ fn ratio_cardinal(digits: &str) -> Option<u64> {
 /// and its percent/unit/currency/scale must not be dropped. Year abbreviations
 /// keep their year reading when the final side is a year.
 fn ratio_last_reading(
-    last: &str,
-    last_value: Option<u64>,
+    side: &RatioSide,
     trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
     case: Case,
 ) -> String {
+    if let Some(frac) = &side.comma_frac {
+        return ratio_comma_last_reading(side, frac, trailing, text, span, case);
+    }
+    if let Some(frac) = &side.dot_frac {
+        return ratio_dot_last_reading(side, frac, trailing, text, span);
+    }
+
+    let last = side.int.as_str();
+    let last_value = ratio_cardinal(last);
     let Some(trailing) = trailing else {
         return ratio_side(last, case);
     };
@@ -491,17 +524,17 @@ fn ratio_last_reading(
         }
     }
 
-    let side = ratio_side(last, case);
+    let reading = ratio_side(last, case);
     match trailing.kind {
         TrailingKind::Percent => {
-            format!("{} {}", side, noun_after_count(0, PERCENT, case))
+            format!("{} {}", reading, noun_after_count(0, PERCENT, case))
         }
         TrailingKind::Unit(unit) if unit.forms.fixed => {
-            format!("{} {}", side, unit.forms.sg_nom)
+            format!("{} {}", reading, unit.forms.sg_nom)
         }
         TrailingKind::Unit(unit) => format!(
             "{} {}",
-            side,
+            reading,
             append_tail(
                 &noun_after_count(
                     0,
@@ -515,7 +548,7 @@ fn ratio_last_reading(
             let forms = currency.forms();
             format!(
                 "{} {}",
-                side,
+                reading,
                 noun_after_count(0, (forms.0, forms.1, forms.2), case)
             )
         }
@@ -526,11 +559,110 @@ fn ratio_last_reading(
                 Some(currency) => format!("{noun} {}", currency.forms().2),
                 None => noun,
             };
-            format!("{side} {suffix}")
+            format!("{reading} {suffix}")
         }
-        TrailingKind::Plus => format!("{side} и больше"),
-        TrailingKind::YearAbbreviation => format!("{side} года"),
-        TrailingKind::YearRange => format!("{side} год"),
+        TrailingKind::Plus => format!("{reading} и больше"),
+        TrailingKind::YearAbbreviation => format!("{reading} года"),
+        TrailingKind::YearRange => format!("{reading} год"),
+    }
+}
+
+/// A decimal final side keeps the same reading rules as the other sides and
+/// keeps its trailing construct. Leading-zero or out-of-range integer parts
+/// read digit by digit, matching [`ratio_side_reading`].
+fn ratio_comma_last_reading(
+    side: &RatioSide,
+    frac: &str,
+    trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
+    case: Case,
+) -> String {
+    let value = ratio_cardinal(&side.int);
+    if value.is_some() && frac.len() <= MAX_FRACTION_DIGITS {
+        let number = Number {
+            int: side.int.clone(),
+            comma_frac: Some(frac.to_string()),
+            ..Number::default()
+        };
+        if let Some(reading) = read_fraction(&number, frac, trailing, text, span, Some(case)) {
+            return reading;
+        }
+    }
+    let mut out = format!(
+        "{} точка {}",
+        ratio_decimal_int(value, &side.int),
+        digit_words(frac)
+    );
+    append_technical_suffix(&mut out, trailing);
+    out
+}
+
+fn ratio_dot_last_reading(
+    side: &RatioSide,
+    frac: &str,
+    trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
+) -> String {
+    let value = ratio_cardinal(&side.int);
+    if value.is_some() && frac.len() <= MAX_FRACTION_DIGITS {
+        let number = Number {
+            int: side.int.clone(),
+            dot_groups: vec![frac.to_string()],
+            ..Number::default()
+        };
+        if let Some(reading) = read_dotted(&number, trailing, text, span) {
+            return reading;
+        }
+    }
+    let mut out = format!(
+        "{} точка {}",
+        ratio_decimal_int(value, &side.int),
+        group_reading(frac)
+    );
+    append_technical_suffix(&mut out, trailing);
+    out
+}
+
+fn ratio_decimal_int(value: Option<u64>, int: &str) -> String {
+    value.map_or_else(
+        || digit_words(int),
+        |value| morphology::count(value, Gender::Masculine, Case::Nominative),
+    )
+}
+
+/// The technical register's trailing suffix: a decimal read digit by digit
+/// keeps the count-like plural forms. A dotted or leading-dot decimal with a
+/// scale is read as a natural fraction before reaching this table.
+fn append_technical_suffix(out: &mut String, trailing: Option<Trailing>) {
+    let Some(trailing) = trailing else {
+        return;
+    };
+    match trailing.kind {
+        TrailingKind::Percent => out.push_str(" процентов"),
+        TrailingKind::Unit(unit) if unit.forms.fixed => {
+            out.push(' ');
+            out.push_str(unit.forms.sg_nom);
+        }
+        TrailingKind::Unit(unit) => {
+            out.push(' ');
+            out.push_str(unit.forms.pl_gen);
+        }
+        TrailingKind::Currency(currency) => {
+            out.push(' ');
+            out.push_str(currency.forms().2);
+        }
+        TrailingKind::Scale(scale) => {
+            let forms = scale.forms();
+            out.push(' ');
+            out.push_str(forms.2);
+            if let Some(currency) = trailing.currency {
+                out.push(' ');
+                out.push_str(currency.forms().2);
+            }
+        }
+        TrailingKind::Plus | TrailingKind::YearAbbreviation | TrailingKind::YearRange => {}
     }
 }
 
@@ -674,22 +806,39 @@ fn fraction_noun(
     }
 }
 
-fn read_leading_dot(number: &Number, trailing: Option<Trailing>) -> Option<String> {
+fn read_leading_dot(
+    number: &Number,
+    trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
+) -> Option<String> {
     let frac = number.comma_frac.as_deref()?;
-    let mut out = format!("ноль точка {}", digit_words(frac));
-    match trailing.map(|trailing| trailing.kind) {
-        Some(TrailingKind::Percent) => out.push_str(" процентов"),
-        Some(TrailingKind::Unit(unit)) if unit.forms.fixed => {
-            out.push(' ');
-            out.push_str(unit.forms.sg_nom);
-        }
-        Some(TrailingKind::Unit(unit)) => {
-            out.push(' ');
-            out.push_str(unit.forms.pl_gen);
-        }
-        _ => {}
+    if matches!(
+        trailing.map(|trailing| trailing.kind),
+        Some(TrailingKind::Scale(_))
+    ) {
+        let zero = Number {
+            int: "0".to_string(),
+            comma_frac: Some(frac.to_string()),
+            ..Number::default()
+        };
+        return read_scaled_decimal(&zero, frac, trailing, text, span);
     }
+    let mut out = format!("ноль точка {}", digit_words(frac));
+    append_technical_suffix(&mut out, trailing);
     Some(out)
+}
+
+/// A dotted or leading-dot decimal before a scale reads as a natural fraction.
+/// `read_fraction`'s scale suffix already carries any scale currency.
+fn read_scaled_decimal(
+    number: &Number,
+    frac: &str,
+    trailing: Option<Trailing>,
+    text: &str,
+    span: &Span,
+) -> Option<String> {
+    read_fraction(number, frac, trailing, text, span, None)
 }
 
 fn read_dotted(
@@ -703,14 +852,7 @@ fn read_dotted(
         Some(TrailingKind::Scale(_))
     ) {
         let frac = number.dot_groups.first()?;
-        let currency = trailing.and_then(|trailing| trailing.currency);
-        return read_fraction(number, frac, trailing, text, span, None).map(|reading| {
-            if let Some(currency) = currency {
-                format!("{reading} {}", currency.forms().2)
-            } else {
-                reading
-            }
-        });
+        return read_scaled_decimal(number, frac, trailing, text, span);
     }
 
     let mut out = technical(number)?;
@@ -722,22 +864,7 @@ fn read_dotted(
             out.push_str(&version_digits(digits));
         }
     }
-    match trailing.map(|trailing| trailing.kind) {
-        Some(TrailingKind::Percent) => out.push_str(" процентов"),
-        Some(TrailingKind::Unit(unit)) if unit.forms.fixed => {
-            out.push(' ');
-            out.push_str(unit.forms.sg_nom);
-        }
-        Some(TrailingKind::Unit(unit)) => {
-            out.push(' ');
-            out.push_str(unit.forms.pl_gen);
-        }
-        Some(TrailingKind::Currency(currency)) => {
-            out.push(' ');
-            out.push_str(currency.forms().2);
-        }
-        _ => {}
-    }
+    append_technical_suffix(&mut out, trailing);
     Some(out)
 }
 

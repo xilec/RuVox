@@ -459,6 +459,26 @@ mod tests {
     }
 
     #[test]
+    fn decimal_slash_ratios_read_every_side() {
+        assert_eq!(
+            read_all("60,1/65,6", true),
+            "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых"
+        );
+        assert_eq!(
+            read_all("56,5/57,3", true),
+            "пятьдесят шесть с половиной слэш пятьдесят семь целых три десятых"
+        );
+        assert_eq!(
+            read_all("1/65,6", true),
+            "один слэш шестьдесят пять целых шесть десятых"
+        );
+        assert_eq!(
+            read_all("60.1/65.6", true),
+            "шестьдесят точка один слэш шестьдесят пять точка шесть"
+        );
+    }
+
+    #[test]
     fn dates_and_times_read_as_calendar_values() {
         assert_eq!(
             read_all("31.12.2024", true),

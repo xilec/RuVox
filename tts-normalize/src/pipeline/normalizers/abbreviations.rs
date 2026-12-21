@@ -150,6 +150,8 @@ impl AbbreviationNormalizer {
                     "слэш".to_string()
                 } else if c == '\\' {
                     "бэкслэш".to_string()
+                } else if c == '.' {
+                    "точка".to_string()
                 } else {
                     c.to_string()
                 }
