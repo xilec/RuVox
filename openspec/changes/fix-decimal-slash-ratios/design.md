@@ -27,7 +27,9 @@ decimal (`56,5` → «пятьдесят шесть с половиной», `57
 целых три десятых»); a dot side reads through the dotted technical reader
 (`60.1` → «шестьдесят точка один»). A trailing percent, unit, currency or scale
 attaches to the final side through the existing trailing reader, so decimal
-ratios do not lose their unit.
+ratios do not lose their unit. A side whose integer part has leading zeros or
+exceeds the cardinal range reads digit by digit, matching the other ratio
+sides, and still keeps its trailing construct.
 
 ### D3. The slash guard leaves only abbreviation tokens
 
@@ -38,6 +40,8 @@ whose slash branch is an all-caps run of at least two letters followed by
 digits. The guard now skips a digit only when the slash closes that shape and
 claims the digit otherwise. `A/1`, `foo/2` and `60,1/65,6` then reach the
 numeric or prose phases; `HTTP/2` still reaches the abbreviation phase whole.
+The guard tests the abbreviation phase's own slash regex branch, so the two
+cannot drift.
 
 ## Risks / Trade-offs
 

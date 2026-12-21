@@ -9,6 +9,8 @@
 - [x] 2.1 Store decimal tails on slash ratio sides and parse decimal sides as one span.
 - [x] 2.2 Read comma and dot decimal sides with their existing registers and trailing constructs.
 - [x] 2.3 Let the numeric layer claim a digit after a prose slash unless the slash closes an all-caps abbreviation token.
+- [x] 2.4 Share the slash abbreviation shape between the numeric guard and the abbreviation phase.
+- [x] 2.5 Keep leading-zero/out-of-range decimal sides and trailing constructs consistent across all ratio sides.
 
 ## 3. Validation
 
@@ -16,7 +18,8 @@
 - [x] 3.2 `cargo clippy --manifest-path tts-normalize/Cargo.toml --all-targets --all-features --no-deps -- -D warnings` clean.
 - [x] 3.3 App golden and span-invariant tests green.
 - [x] 3.4 Full-source re-audit on the original report: GigaEdge and Silero have no digit, Latin letter or out-of-alphabet character.
-- [ ] 3.5 Reviewer pass over the branch diff.
+- [x] 3.5 Add GigaEdge golden fixtures for the reported line and slash-adjacent digits.
+- [ ] 3.6 Reviewer pass over the branch diff (including the review fixes).
 
 ## 4. Wrap up
 

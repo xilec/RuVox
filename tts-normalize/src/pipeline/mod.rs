@@ -514,6 +514,18 @@ fn replace_identifier_matches<F>(
     );
 }
 
+/// The alphanumeric abbreviation phase's slash-free token shapes. The slash
+/// branch is shared with the numeric digit-start guard, so both phases agree
+/// on which slash token this phase owns (`HTTP/2`).
+const ALNUM_ABBREV_BASE: &str = r"\b(?:[A-Z]{2,}|IPv)[0-9]+(?:\.[0-9]+)*\b";
+const ALNUM_ABBREV_SLASH: &str = r"\b[A-Z]{2,}/[0-9]+\b";
+
+/// The slash branch of [`re_alnum_abbrev`], shared with the numeric guard.
+pub(crate) fn re_alnum_abbrev_slash() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(ALNUM_ABBREV_SLASH).expect("valid regex"))
+}
+
 fn re_alnum_abbrev() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Alphanumeric tokens the model alphabet cannot read as one word:
@@ -521,8 +533,7 @@ fn re_alnum_abbrev() -> &'static Regex {
     // exists so a Native prose route does not leave half-normalized fragments
     // (`HTTPслэш два`) behind.
     RE.get_or_init(|| {
-        Regex::new(r"\b(?:[A-Z]{2,}|IPv)[0-9]+(?:\.[0-9]+)*\b|\b[A-Z]{2,}/[0-9]+\b")
-            .expect("valid regex")
+        Regex::new(&format!("{ALNUM_ABBREV_BASE}|{ALNUM_ABBREV_SLASH}")).expect("valid regex")
     })
 }
 
@@ -532,8 +543,7 @@ fn re_alnum_abbrev() -> &'static Regex {
 fn re_alnum_abbrev_ci() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:[A-Z]{2,}|IPv)[0-9]+(?:\.[0-9]+)*\b|\b[A-Z]{2,}/[0-9]+\b")
-            .expect("valid regex")
+        Regex::new(&format!("(?i){ALNUM_ABBREV_BASE}|{ALNUM_ABBREV_SLASH}")).expect("valid regex")
     })
 }
 

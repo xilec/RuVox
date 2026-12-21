@@ -115,6 +115,48 @@ input = "60.1/65.6"
 expected = "шестьдесят точка один слэш шестьдесят пять точка шесть"
 
 [[case]]
+id = "audit_readings/decimal-ratio-unit"
+subcategory = "slash"
+status = "locked"
+input = "60,1/65,6 кг"
+expected = "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых килограмма"
+
+[[case]]
+id = "audit_readings/decimal-ratio-percent"
+subcategory = "slash"
+status = "locked"
+input = "1/65,6 %"
+expected = "один слэш шестьдесят пять целых шесть десятых процента"
+
+[[case]]
+id = "audit_readings/dot-decimal-ratio-unit"
+subcategory = "slash"
+status = "locked"
+input = "60.1/65.6 кг"
+expected = "шестьдесят точка один слэш шестьдесят пять точка шесть килограммов"
+
+[[case]]
+id = "audit_readings/decimal-ratio-scale"
+subcategory = "slash"
+status = "locked"
+input = "60,1/65,6 тыс."
+expected = "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых тысячи"
+
+[[case]]
+id = "audit_readings/dot-decimal-ratio-currency"
+subcategory = "slash"
+status = "locked"
+input = "60.1/65.6 ₽"
+expected = "шестьдесят точка один слэш шестьдесят пять точка шесть рублей"
+
+[[case]]
+id = "audit_readings/decimal-ratio-leading-zero"
+subcategory = "slash"
+status = "locked"
+input = "1/0000123,5 %"
+expected = "один слэш ноль ноль ноль ноль один два три точка пять процентов"
+
+[[case]]
 id = "audit_readings/letter-slash-digit"
 subcategory = "slash"
 status = "locked"

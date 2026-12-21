@@ -549,24 +549,18 @@ fn digit_start_allowed(text: &str, pos: usize) -> bool {
 /// The numeric layer leaves the digit to that phase; every other prose slash
 /// lets the number after it read normally (`A/1`, `foo/2`, `60,1/65,6`).
 fn slash_owns_abbreviation(text: &str, slash: usize) -> bool {
-    let before = &text[..slash];
-    let run_start = before
+    let Some(run_start) = text[..slash]
         .char_indices()
         .rev()
         .take_while(|(_, character)| character.is_ascii_uppercase())
         .last()
-        .map(|(index, _)| index);
-    let Some(run_start) = run_start else {
+        .map(|(index, _)| index)
+    else {
         return false;
     };
-    if before[run_start..].len() < 2 {
-        return false;
-    }
-    let boundary = before[..run_start]
-        .chars()
-        .next_back()
-        .is_none_or(|character| !(character.is_alphanumeric() || character == '_'));
-    boundary && text[slash + 1..].starts_with(|character: char| character.is_ascii_digit())
+    crate::pipeline::re_alnum_abbrev_slash()
+        .find_at(text, run_start)
+        .is_some_and(|token| token.start() == run_start && token.end() > slash + 1)
 }
 
 fn is_word_start(text: &str, pos: usize) -> bool {
