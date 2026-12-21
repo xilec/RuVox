@@ -38,7 +38,7 @@ use crate::pipeline::spans::{
     record_native_excluding, resolve_spans,
 };
 use crate::pipeline::tracked_text::{CharMapping, TrackedText};
-use tts_contract::{Digits, Parentheses, Reading, Stress, TextProfile, Units};
+use tts_contract::{Digits, Parentheses, Reading, SingleQuote, Stress, TextProfile, Units};
 
 // ── Static compiled regexes ───────────────────────────────────────────────────
 
@@ -726,6 +726,8 @@ pub struct TTSPipeline {
     /// Whether a bare `%` is read as a word: derived from the profile's unit
     /// route at the start of every `process_for_engine` run.
     read_percent: bool,
+    /// Whether the active profile folds a single quote to a double one.
+    fold_single_quote: bool,
     /// How the user wants Latin prose read (the `english_reading` config
     /// value), resolved against the engine capability per run.
     english_reading: EnglishReading,
@@ -751,6 +753,7 @@ impl TTSPipeline {
             mark_stress: false,
             drop_parentheses: false,
             read_percent: false,
+            fold_single_quote: false,
             // Implicit default matches the `english_reading` config default
             // (auto = follow the engine); production code always sets the
             // preference from config.
@@ -882,6 +885,7 @@ impl TTSPipeline {
         self.mark_stress = profile.stress != Stress::None;
         self.drop_parentheses = profile.parentheses == Parentheses::Drop;
         self.read_percent = expand_units;
+        self.fold_single_quote = profile.single_quote == SingleQuote::FoldToDouble;
 
         // The language the engine reads a native fragment in — the same one a
         // `Native` span carries.
@@ -935,7 +939,7 @@ impl TTSPipeline {
         // forms are written straight to their final character: a replacement
         // is protected from later phases, so folding them to `'` first would
         // leave the single quote behind.
-        let fold_single = profile.single_quote == tts_contract::SingleQuote::FoldToDouble;
+        let fold_single = self.fold_single_quote;
         let single = if fold_single { "\"" } else { "'" };
         tracked.replace("\u{2018}", single); // '
         tracked.replace("\u{2019}", single); // '
@@ -1434,6 +1438,7 @@ impl TTSPipeline {
             && !transformed.chars().any(is_unread_symbol)
             && !(self.drop_parentheses && (transformed.contains('(') || transformed.contains(')')))
             && !(self.read_percent && transformed.contains('%'))
+            && !(!self.fold_single_quote && transformed.contains('"'))
         {
             return;
         }
@@ -1551,7 +1556,7 @@ impl TTSPipeline {
                 || is_latex_math_placeholder(character)
                 || (self.read_percent && character == '%');
             if !readable {
-                if is_unread_symbol(character) {
+                if is_unread_symbol(character) || (!self.fold_single_quote && character == '"') {
                     // The same boundary rule as the `_` branch above: a space
                     // between two words, nothing next to whitespace.
                     if glued {
