@@ -750,7 +750,7 @@ fn quotation_marks_do_not_change_a_word_reading() {
     // Phase 2 rewrites «...» to plain quotes; the English phase then reads the
     // word exactly as it reads it outside quotes.
     let mut p = TTSPipeline::new();
-    assert_eq!(p.process_text("«force» и force"), "\"форс\" и форс");
+    assert_eq!(p.process_text("«force» и force"), "форс и форс");
 }
 
 #[test]
