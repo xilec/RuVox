@@ -47,16 +47,12 @@ pub(crate) fn without_marks(stressed: &str) -> String {
     stressed.chars().filter(|ch| *ch != '+').collect()
 }
 
-/// Whether the word carries valid stress marks: `+` before every vowel only,
+/// Whether the word carries valid stress marks: every `+` is a stress mark
 /// and Russian letters otherwise.
 pub(crate) fn is_stressed_word(stressed: &str) -> bool {
-    let chars: Vec<char> = stressed.chars().collect();
-    for (index, ch) in chars.iter().enumerate() {
-        if *ch == '+' {
-            match chars.get(index + 1) {
-                Some(next) if is_vowel(*next) => {}
-                _ => return false,
-            }
+    for (byte, ch) in stressed.char_indices() {
+        if ch == '+' && !is_stress_mark(stressed, byte) {
+            return false;
         }
     }
     is_russian_word(&without_marks(stressed))
