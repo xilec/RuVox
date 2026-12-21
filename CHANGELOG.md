@@ -5,7 +5,7 @@ Notable changes in RuVox, in chronological order.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
-## [Unreleased]
+## [0.8.0] — 2026-12-21
 
 ### Added
 
@@ -98,7 +98,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   expanded and Latin prose and identifiers routed natively, `Taylor C602` reads
   «Taylor си шестьсот два» and digit-bearing tokens (`Wav2Vec2`,
   `getUserData2`, `UTF-8`, `b7cd7a19`, `Société2`) are narrated as on the
-  narrating route instead of leaving a digit the engine cannot read.
+
+- **Unreadable quote characters are dropped instead of being read aloud.**
+  Quotes that cannot be pronounced (smart quotes, primes, etc.) are now removed
+  from the normalized text instead of being passed through verbatim to the
+  engine. (#508)
 
 ## [0.7.1] — 2026-12-15 — Normalization Polish
 
