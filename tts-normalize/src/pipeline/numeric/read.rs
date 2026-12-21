@@ -367,22 +367,7 @@ fn read_technical_fraction(int: u64, frac: &str, trailing: Option<Trailing>) -> 
         morphology::count(int, Gender::Masculine, Case::Nominative),
         digit_words(frac)
     );
-    match trailing.map(|trailing| trailing.kind) {
-        Some(TrailingKind::Percent) => out.push_str(" процентов"),
-        Some(TrailingKind::Unit(unit)) if unit.forms.fixed => {
-            out.push(' ');
-            out.push_str(unit.forms.sg_nom);
-        }
-        Some(TrailingKind::Unit(unit)) => {
-            out.push(' ');
-            out.push_str(unit.forms.pl_gen);
-        }
-        Some(TrailingKind::Currency(currency)) => {
-            out.push(' ');
-            out.push_str(currency.forms().2);
-        }
-        _ => {}
-    }
+    append_technical_suffix(&mut out, trailing);
     out
 }
 
@@ -609,7 +594,7 @@ fn ratio_comma_last_reading(
         ratio_decimal_int(value, &side.int),
         digit_words(frac)
     );
-    append_technical_tail(&mut out, trailing);
+    append_technical_suffix(&mut out, trailing);
     out
 }
 
@@ -636,7 +621,7 @@ fn ratio_dot_last_reading(
         ratio_decimal_int(value, &side.int),
         group_reading(frac)
     );
-    append_technical_tail(&mut out, trailing);
+    append_technical_suffix(&mut out, trailing);
     out
 }
 
@@ -647,7 +632,10 @@ fn ratio_decimal_int(value: Option<u64>, int: &str) -> String {
     )
 }
 
-fn append_technical_tail(out: &mut String, trailing: Option<Trailing>) {
+/// The technical register's trailing suffix: a decimal read digit by digit
+/// keeps the count-like plural forms. A dot decimal with a scale is read as a
+/// natural fraction before reaching this table.
+fn append_technical_suffix(out: &mut String, trailing: Option<Trailing>) {
     let Some(trailing) = trailing else {
         return;
     };
@@ -821,18 +809,7 @@ fn fraction_noun(
 fn read_leading_dot(number: &Number, trailing: Option<Trailing>) -> Option<String> {
     let frac = number.comma_frac.as_deref()?;
     let mut out = format!("ноль точка {}", digit_words(frac));
-    match trailing.map(|trailing| trailing.kind) {
-        Some(TrailingKind::Percent) => out.push_str(" процентов"),
-        Some(TrailingKind::Unit(unit)) if unit.forms.fixed => {
-            out.push(' ');
-            out.push_str(unit.forms.sg_nom);
-        }
-        Some(TrailingKind::Unit(unit)) => {
-            out.push(' ');
-            out.push_str(unit.forms.pl_gen);
-        }
-        _ => {}
-    }
+    append_technical_suffix(&mut out, trailing);
     Some(out)
 }
 
@@ -866,22 +843,7 @@ fn read_dotted(
             out.push_str(&version_digits(digits));
         }
     }
-    match trailing.map(|trailing| trailing.kind) {
-        Some(TrailingKind::Percent) => out.push_str(" процентов"),
-        Some(TrailingKind::Unit(unit)) if unit.forms.fixed => {
-            out.push(' ');
-            out.push_str(unit.forms.sg_nom);
-        }
-        Some(TrailingKind::Unit(unit)) => {
-            out.push(' ');
-            out.push_str(unit.forms.pl_gen);
-        }
-        Some(TrailingKind::Currency(currency)) => {
-            out.push(' ');
-            out.push_str(currency.forms().2);
-        }
-        _ => {}
-    }
+    append_technical_suffix(&mut out, trailing);
     Some(out)
 }
 

@@ -545,9 +545,9 @@ fn digit_start_allowed(text: &str, pos: usize) -> bool {
 }
 
 /// Whether the slash at `slash` closes an all-caps abbreviation token
-/// (`HTTP/2`) that the alphanumeric abbreviation phase reads as one unit.
-/// The numeric layer leaves the digit to that phase; every other prose slash
-/// lets the number after it read normally (`A/1`, `foo/2`, `60,1/65,6`).
+/// (`HTTP/2`, `HTTP/1.1`) that the alphanumeric abbreviation phase reads as one
+/// unit. The numeric layer leaves the digit to that phase; every other prose
+/// slash lets the number after it read normally (`A/1`, `foo/2`, `60,1/65,6`).
 fn slash_owns_abbreviation(text: &str, slash: usize) -> bool {
     let Some(run_start) = text[..slash]
         .char_indices()

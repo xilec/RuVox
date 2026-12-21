@@ -60,7 +60,8 @@ fragments belong to the alphanumeric-token or address phases. A digit after a
 prose slash SHALL be claimed unless the slash closes an all-caps abbreviation
 token (`HTTP/2`) that the alphanumeric abbreviation phase reads whole; a slash
 between prose words is punctuation, so `A/1` and `foo/2` read their digits
-normally. A number
+normally. An all-caps abbreviation token with a dotted version (`HTTP/1.1`,
+`HTTP2.0`) SHALL read its dots as «точка» and stay one token. A number
 immediately before a terminal dot SHALL be read normally. Readings SHALL be
 applied positionally over one snapshot so a span cannot corrupt another span
 or a longer number.
@@ -103,6 +104,13 @@ routes.
 - WHEN the pipeline processes them with the reference profile
 - THEN the digits read as Russian numerals: "метка эй слэш один в словаре"
   and "путь фу слэш два в тексте"
+
+#### Scenario: Dotted abbreviation versions read whole
+
+- GIVEN the inputs "HTTP/1.1", "HTTP2.0" and "IPv6.1"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "эйч ти ти пи слэш один точка один", "эйч ти ти пи два
+  точка ноль" and "ай пи ви шесть точка один"
 
 #### Scenario: Ratio with a multi-digit number
 
@@ -249,8 +257,9 @@ denominator has no simple-fraction name (outside 2–10), when a side does not f
 the cardinal range, or when the expression contains more than one slash:
 `23/28` SHALL read «двадцать три слэш двадцать восемь», `13/22/24` SHALL read
 «тринадцать слэш двадцать два слэш двадцать четыре», and neither raw digits nor
-a literal `/` may survive in the narrated output. A side with a leading zero
-SHALL read digit by digit instead of as a count. A simple fraction (`1/2`,
+a literal `/` may survive in the narrated output. A side of three or more
+digits with a leading zero SHALL read digit by digit instead of as a count. A
+simple fraction (`1/2`,
 `2/3`) SHALL keep its fraction reading. A decimal side SHALL keep its own
 register: a comma decimal reads as a natural fraction («шестьдесят целых одна
 десятая»), a dot decimal keeps the technical register («шестьдесят точка
@@ -259,7 +268,9 @@ register: a comma decimal reads as a natural fraction («шестьдесят ц
 `56,5/57,3` SHALL read «пятьдесят шесть с половиной слэш пятьдесят семь целых
 три десятых», and `1/65,6` SHALL keep its denominator. A trailing percent,
 unit, currency or scale SHALL agree with the final denominator as a count; a
-decimal final side keeps its own decimal reading before the trailing construct.
+decimal final side keeps its own decimal reading before the trailing construct,
+except that a scale on a dot decimal final side uses the natural-fraction
+reading.
 
 #### Scenario: Unsupported denominator reads both numbers
 
@@ -311,4 +322,11 @@ decimal final side keeps its own decimal reading before the trailing construct.
   килограммов", "шестьдесят целых одна десятая слэш шестьдесят пять целых
   шесть десятых тысячи" and "шестьдесят точка один слэш шестьдесят пять точка
   шесть рублей"
+
+#### Scenario: A dot decimal before a scale reads as a natural fraction
+
+- GIVEN the input "60.1/65.6 тыс."
+- WHEN the pipeline processes it with the reference profile
+- THEN the output is "шестьдесят точка один слэш шестьдесят пять целых шесть
+  десятых тысячи"
 

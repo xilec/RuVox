@@ -516,9 +516,9 @@ fn replace_identifier_matches<F>(
 
 /// The alphanumeric abbreviation phase's slash-free token shapes. The slash
 /// branch is shared with the numeric digit-start guard, so both phases agree
-/// on which slash token this phase owns (`HTTP/2`).
+/// on which slash token this phase owns (`HTTP/2`, `HTTP/1.1`).
 const ALNUM_ABBREV_BASE: &str = r"\b(?:[A-Z]{2,}|IPv)[0-9]+(?:\.[0-9]+)*\b";
-const ALNUM_ABBREV_SLASH: &str = r"\b[A-Z]{2,}/[0-9]+\b";
+const ALNUM_ABBREV_SLASH: &str = r"\b[A-Z]{2,}/[0-9]+(?:\.[0-9]+)*\b";
 
 /// The slash branch of [`re_alnum_abbrev`], shared with the numeric guard.
 pub(crate) fn re_alnum_abbrev_slash() -> &'static Regex {

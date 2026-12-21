@@ -20,15 +20,17 @@ all-caps abbreviation (`HTTP/2`).
 ## What Changes
 
 - A slash ratio SHALL accept decimal sides. A comma decimal side keeps its
-  natural reading, a dot decimal side keeps the technical register, and the
+  natural reading, a dot decimal side keeps the technical register (a dot
+  decimal with a scale keeps its natural-fraction reading), and the
   sides are joined with «слэш»; `60,1/65,6` reads «шестьдесят целых одна
   десятая слэш шестьдесят пять целых шесть десятых» and `1/65,6` keeps its
   denominator. Simple fractions stay unchanged.
 - The numeric layer SHALL read a digit after a prose slash unless the slash
-  closes an all-caps abbreviation token (`HTTP/2`) owned by the abbreviation
-  phase, so `A/1` and `foo/2` no longer leave raw digits.
-- Regression coverage: numeric unit tests, corpus cases, and a full-source
-  re-audit of the original report.
+  closes an all-caps abbreviation token (`HTTP/2`, `HTTP/1.1`) owned by the
+  abbreviation phase, so `A/1` and `foo/2` no longer leave raw digits; dotted
+  versions (`HTTP/1.1`, `HTTP2.0`) read whole instead of leaking a raw tail.
+- Regression coverage: numeric unit tests, corpus cases, GigaEdge golden
+  fixtures, and a full-source re-audit of the original report.
 
 ## Non-goals
 
@@ -40,12 +42,12 @@ all-caps abbreviation (`HTTP/2`).
 
 ## Capabilities
 
-- `text-pipeline` (modified): decimal slash ratios and digits after prose
-  slashes.
+- `text-pipeline` (modified): decimal slash ratios, digits after prose
+  slashes, and dotted abbreviation versions.
 
 ## Impact
 
-- `tts-normalize`: numeric parser/reader, slash digit-start guard, unit and
-  corpus tests.
+- `tts-normalize`: numeric parser/reader, slash digit-start guard, abbreviation
+  reader, unit and corpus tests, and GigaEdge golden fixtures.
 - `CHANGELOG.md`: `[Unreleased]` note.
 - Full-source audit of the original report.

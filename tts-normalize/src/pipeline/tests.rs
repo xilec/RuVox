@@ -1112,6 +1112,25 @@ fn alphanumeric_abbreviations_are_narrated_on_both_routes() {
     }
 }
 
+#[test]
+fn dotted_abbreviation_versions_read_whole() {
+    let mut p = TTSPipeline::new();
+    for (input, expected) in [
+        ("HTTP/1.1", "эйч ти ти пи слэш один точка один"),
+        ("HTTP/2.0", "эйч ти ти пи слэш два точка ноль"),
+        ("HTTP2.0", "эйч ти ти пи два точка ноль"),
+        ("IPv6.1", "ай пи ви шесть точка один"),
+    ] {
+        let out = p.process_for_engine(input, &profiles::GIGAEDGE_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_digit()),
+            "a digit reached the narrated text: {:?}",
+            out.text
+        );
+    }
+}
+
 /// A Latin run glued to a Cyrillic letter sits inside one Unicode word, so a
 /// `\b`-bounded scan never saw it. The script change is a word boundary: the
 /// runs must be separated so the identifier and English phases read the Latin
@@ -2633,6 +2652,8 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
         ),
         ("AB/2x", "эй би слэш два икс"),
         ("HTTP/2", "эйч ти ти пи слэш два"),
+        ("HTTP/1.1", "эйч ти ти пи слэш один точка один"),
+        ("05/11", "пять слэш одиннадцать"),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);

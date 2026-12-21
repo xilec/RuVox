@@ -8,8 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
-- **Decimal slash ratios and digits after prose slashes are now read.**
-  `60,1/65,6` reads «шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых», `1/65,6` keeps its denominator, and `A/1` no longer leaves a raw digit.
+- **Decimal slash ratios, digits after prose slashes and dotted abbreviation versions are now read.**
+  `60,1/65,6` reads «шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых», `1/65,6` keeps its denominator, `A/1` no longer leaves a raw digit, and `HTTP/1.1` reads its dotted version whole.
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
