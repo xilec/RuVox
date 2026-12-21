@@ -1382,10 +1382,22 @@ fn decimal_letter_runs_are_narrated_as_one_span() {
 #[test]
 fn leading_dot_decimal_matches_dotted_before_scale() {
     let mut p = TTSPipeline::new();
-    let leading = p.process_for_engine(".5 тыс.", &profiles::SILERO_PROFILE);
-    let dotted = p.process_for_engine("0.5 тыс.", &profiles::SILERO_PROFILE);
-    assert_eq!(leading.text, dotted.text, ".5 тыс. must read like 0.5 тыс.");
-    assert_eq!(leading.text, "ноль целых пять десятых тысячи");
+    for (leading_input, dotted_input, expected) in [
+        (".5 тыс.", "0.5 тыс.", "ноль целых пять десятых тысячи"),
+        (
+            ".5 млн $",
+            "0.5 млн $",
+            "ноль целых пять десятых миллиона долларов",
+        ),
+    ] {
+        let leading = p.process_for_engine(leading_input, &profiles::SILERO_PROFILE);
+        let dotted = p.process_for_engine(dotted_input, &profiles::SILERO_PROFILE);
+        assert_eq!(
+            leading.text, dotted.text,
+            "{leading_input:?} must read like {dotted_input:?}"
+        );
+        assert_eq!(leading.text, expected, "input: {leading_input:?}");
+    }
 }
 
 #[test]
@@ -2663,6 +2675,10 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
         ("HTTP/2", "эйч ти ти пи слэш два"),
         ("HTTP/1.1", "эйч ти ти пи слэш один точка один"),
         ("05/11", "пять слэш одиннадцать"),
+        (
+            "60.1/65.6 тыс. ₽",
+            "шестьдесят точка один слэш шестьдесят пять целых шесть десятых тысячи рублей",
+        ),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);

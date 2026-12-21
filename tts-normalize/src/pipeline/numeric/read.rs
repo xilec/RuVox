@@ -829,8 +829,8 @@ fn read_leading_dot(
     Some(out)
 }
 
-/// A dotted or leading-dot decimal before a scale reads as a natural fraction,
-/// with a scale currency appended when the scale carries one.
+/// A dotted or leading-dot decimal before a scale reads as a natural fraction.
+/// `read_fraction`'s scale suffix already carries any scale currency.
 fn read_scaled_decimal(
     number: &Number,
     frac: &str,
@@ -838,14 +838,7 @@ fn read_scaled_decimal(
     text: &str,
     span: &Span,
 ) -> Option<String> {
-    let currency = trailing.and_then(|trailing| trailing.currency);
-    read_fraction(number, frac, trailing, text, span, None).map(|reading| {
-        if let Some(currency) = currency {
-            format!("{reading} {}", currency.forms().2)
-        } else {
-            reading
-        }
-    })
+    read_fraction(number, frac, trailing, text, span, None)
 }
 
 fn read_dotted(

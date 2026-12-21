@@ -13,6 +13,7 @@
 - [x] 2.5 Keep leading-zero/out-of-range decimal sides and trailing constructs consistent across all ratio sides.
 - [x] 2.6 Read dotted abbreviation versions, including slash versions, as one token.
 - [x] 2.7 Keep leading-dot and dotted decimals identical before a scale.
+- [x] 2.8 Avoid duplicating a scale currency in dotted, leading-dot and ratio readings.
 
 ## 3. Validation
 
