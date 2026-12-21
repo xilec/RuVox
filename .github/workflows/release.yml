@@ -83,6 +83,13 @@ jobs:
       # The updater manifest (latest.json) is written by the updater-manifest
       # job, which needs both platforms' signatures — this job only uploads
       # its own signature as a workflow artifact.
+      - name: Upload installer (dry run)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-windows
+          path: target/release/bundle/nsis/*_x64-setup.exe
+
       - name: Upload NSIS updater signature for the manifest job
         uses: actions/upload-artifact@v7
         with:
@@ -219,6 +226,15 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Upload installers (dry run)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-linux
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
 
       - name: Upload AppImage updater signature for the manifest job
         uses: actions/upload-artifact@v7
