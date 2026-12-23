@@ -12,6 +12,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   entry's UUID with a copy button, so a single history entry can be cited
   verbatim in bug reports and debugging references.
 
+- **Paste validation on the `Ctrl+V` hotkey.** A paste now runs the active
+  engine's readability probe before the entry is created: a character the
+  engine cannot read blocks the ingestion with a red notification instead of
+  being synthesized. `Ctrl+Shift+V` (`Cmd+Shift+V`) runs the Add flow with the
+  preview-dialog gate, like the Add button.
+
 ### Fixed
 
 - **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`

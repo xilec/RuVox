@@ -15,8 +15,9 @@ import { useState, useEffect, useRef } from 'react';
 import { readText as readClipboardText } from '@tauri-apps/plugin-clipboard-manager';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { commands } from '../lib/tauri';
-import type { EntryFormat, EntrySource, UIConfig, UnlistenFn } from '../lib/tauri';
+import type { EntryFormat, EntrySource, UIConfig, UnlistenFn, UnreadableCharacter } from '../lib/tauri';
 import type { ReadTextFileResult, TextEntry } from '../lib/tauri';
+import { formatCodepoint } from '../lib/previewReport';
 import { formatError } from '../lib/errors';
 import { canonicalReadingWidth, READING_SCALE_DEFAULT } from '../lib/reading';
 import { useT } from '../lib/i18n';
@@ -113,19 +114,29 @@ export function AppShell() {
 
   // Ctrl+F / Cmd+F focuses the queue search field. preventDefault stops the
   // webview's built-in "find in page" behaviour so the hotkey is consistent
-  // across platforms.
-  useHotkeys([
+  // across platforms. Ctrl+Shift+V / Cmd+Shift+V runs the gated Add flow on
+  // the clipboard (preview-dialog spec, "Add flow gating"): the preview dialog
+  // opens when `preview_dialog_enabled` is on. The Russian-layout counterpart
+  // keeps it working without switching layouts (same rule as mod+а above).
+  useHotkeys(
     [
-      'mod+F',
-      () => searchInputRef.current?.focus(),
-      { preventDefault: true },
+      [
+        'mod+F',
+        () => searchInputRef.current?.focus(),
+        { preventDefault: true },
+      ],
+      [
+        'mod+а',
+        () => searchInputRef.current?.focus(),
+        { preventDefault: true },
+      ],
+      ['mod+shift+V', () => void runAddFlow(), { preventDefault: true }],
+      ['mod+shift+Ю', () => void runAddFlow(), { preventDefault: true }],
     ],
-    [
-      'mod+а',
-      () => searchInputRef.current?.focus(),
-      { preventDefault: true },
-    ],
-  ]);
+    // The paste hotkeys must fire while the search field or another input
+    // holds focus — the paste listener skips input targets on its own.
+    [],
+  );
 
   function onNavResizeDown(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
@@ -184,6 +195,13 @@ export function AppShell() {
   // carries the text/html flavor natively in the WKWebView (no permission
   // prompts, unlike navigator.clipboard.read), so this is the primary
   // HTML-detection path (html-ingestion spec).
+  //
+  // `Ctrl+V` is the fast path: it never opens the preview dialog, but it
+  // validates before ingesting — the text that would be synthesized runs
+  // through the same readability probe the dialog uses, and a character the
+  // active engine cannot read blocks the entry instead of being narrated
+  // (preview-dialog spec, "Add flow gating"). The dialog is one keystroke
+  // away: `Ctrl+Shift+V` runs the gated Add flow instead.
   useEffect(() => {
     function handlePaste(e: ClipboardEvent) {
       // Don't hijack paste into text inputs (search field, preview editor).
@@ -197,9 +215,8 @@ export function AppShell() {
       e.preventDefault();
       setPending(true);
       // Paste shares the Add-flow decision with the preview gate always off
-      // (the dialog gates the Add button only — preview-dialog spec) and
-      // stays silent on an empty extraction: a passive paste event must not
-      // nag with the empty-clipboard hint, unlike the explicit Add click.
+      // and stays silent on an empty extraction: a passive paste event must
+      // not nag with the empty-clipboard hint, unlike the explicit Add click.
       const action = resolveAddAction({
         html: rawHtml,
         plain,
@@ -210,13 +227,13 @@ export function AppShell() {
           setPending(false);
           return;
         case 'direct-html':
-          void runDirectHtml(action.html, action.plainFallback, false).catch((err) => {
-            notifications.show({ title: tt('errors.title'), message: formatError(err), color: 'red' });
-            setPending(false);
-          });
+          // The HTML flavor goes through the same validated ingest: the
+          // probe runs on the extracted text, with the plain flavor as the
+          // fallback when the markup yields no readable text.
+          void validateThenAdd(plain, action.html, action.plainFallback);
           return;
         case 'direct-plain':
-          void doAddEntry(action.text, true);
+          void validateThenAdd(action.text, null, null);
           return;
         case 'preview':
           // Unreachable: previewEnabled is hard-coded false above.
@@ -226,9 +243,10 @@ export function AppShell() {
     }
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-    // Re-subscribing on `pending` is enough: addHtmlEntry/doAddEntry are
-    // state-independent (they only touch commands, notifications, stores);
-    // `tt` re-subscribes on locale switch so toasts use the active catalog.
+    // Re-subscribing on `pending` is enough: validateThenAdd and everything
+    // it calls are state-independent (they only touch commands, notifications,
+    // stores); `tt` re-subscribes on locale switch so toasts use the active
+    // catalog.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, tt]);
 
@@ -412,18 +430,17 @@ export function AppShell() {
     };
   }, []);
 
-  // Shared direct-HTML executor for the Add button and the paste listener.
-  // HTML whose markup yields no readable text (e.g. pure nav/button chrome)
-  // falls back to the plain flavor; with no plain flavor there is nothing
-  // to ingest — `notifyOnEmpty` decides between the explicit-click hint and
-  // a silent no-op (paste stays silent by design).
+  // The gated Add flow's direct-HTML arm: HTML whose markup yields no
+  // readable text (e.g. pure nav/button chrome) falls back to the plain
+  // flavor; with no plain flavor there is nothing to ingest — `notifyOnEmpty`
+  // decides between the explicit-click hint and a silent no-op.
   async function runDirectHtml(
     html: string,
     plainFallback: string | null,
     notifyOnEmpty: boolean,
   ): Promise<void> {
-    // Only the clipboard paths (Add button, paste) go through here; imports
-    // call addHtmlEntry with their own source.
+    // Only the gated Add flow goes through here; imports call addHtmlEntry
+    // with their own source.
     if (await addHtmlEntry(html, true, 'clipboard')) return;
     if (plainFallback) {
       await doAddEntry(plainFallback, true, undefined, undefined, 'clipboard');
@@ -433,7 +450,12 @@ export function AppShell() {
     setPending(false);
   }
 
-  async function addEntry() {
+  /**
+   * The Add-button flow, shared with the `Ctrl+Shift+V` hotkey: probe both
+   * clipboard flavors, then run the resolved action under the
+   * `preview_dialog_enabled` gate (preview-dialog spec, "Add flow gating").
+   */
+  async function runAddFlow() {
     if (pending) return;
     setPending(true);
 
@@ -522,6 +544,93 @@ export function AppShell() {
       notifications.show({ title: tt('errors.title'), message, color: 'red' });
       setPending(false);
     }
+  }
+
+  /**
+   * The fast `Ctrl+V` ingest: run the active engine's readability probe on
+   * the text that would be synthesized, then add the entry only when the
+   * engine can read it. An unreadable character blocks the ingestion with
+   * one red notification (the same facts as the preview dialog's card);
+   * a failed probe surfaces its own error. `pending` stays set until the
+   * probe settles so a second paste cannot slip in.
+   */
+  async function validateThenAdd(
+    plain: string,
+    html: string | null,
+    plainFallback: string | null,
+  ) {
+    try {
+      if (html !== null && html.trim()) {
+        const ingest = resolveIngest(html, 'html');
+        if (ingest.kind === 'html') {
+          const unreadable = await probeUnreadable(ingest.text);
+          if (unreadable) {
+            notifyUnreadable(unreadable);
+            setPending(false);
+            return;
+          }
+          await doAddEntry(ingest.text, true, 'html', ingest.htmlSource, 'clipboard');
+          return;
+        }
+        // The markup yields no readable text: fall back to the plain flavor
+        // (the same rule as the ungated direct path), silently when there is
+        // nothing to fall back to — a passive paste never nags.
+        if (plainFallback !== null && plainFallback.trim()) {
+          const unreadable = await probeUnreadable(plainFallback);
+          if (unreadable) {
+            notifyUnreadable(unreadable);
+            setPending(false);
+            return;
+          }
+          await doAddEntry(plainFallback, true, undefined, undefined, 'clipboard');
+          return;
+        }
+        setPending(false);
+        return;
+      }
+      const unreadable = await probeUnreadable(plain);
+      if (unreadable) {
+        notifyUnreadable(unreadable);
+        setPending(false);
+        return;
+      }
+      await doAddEntry(plain, true);
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: formatError(err),
+        color: 'red',
+      });
+      setPending(false);
+    }
+  }
+
+  /** The first character the active engine cannot read in `text`, or null
+   *  when the engine reads it (or cannot answer — a busy/unloaded engine
+   *  never blocks a paste). */
+  async function probeUnreadable(text: string): Promise<UnreadableCharacter | null> {
+    const result = await commands.previewNormalize(text);
+    return result.unreadable ?? null;
+  }
+
+  /** Red notification for a paste the engine refused: the same character,
+   *  code point and position the preview dialog's card would show. */
+  function notifyUnreadable(unreadable: UnreadableCharacter) {
+    notifications.show({
+      title: tt('preview.unreadable.title'),
+      message: tt('preview.unreadable.character', [
+        unreadable.character,
+        formatCodepoint(unreadable.codepoint),
+        unreadable.source_line,
+        unreadable.source_column,
+      ]),
+      color: 'red',
+    });
+  }
+
+  /** The Add button: the same gated flow `Ctrl+Shift+V` runs. */
+  function addEntry() {
+    void runAddFlow();
   }
 
   // HTML ingestion path: sanitize → extract → add an entry with format
