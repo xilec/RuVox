@@ -675,6 +675,73 @@ describe('QueueList Delete hotkey', () => {
     expect(deleteEntry).not.toHaveBeenCalled();
   });
 
+  it('Delete does nothing with a modifier key held', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Delete',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(deleteDialog()).toBeNull();
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it('Delete does nothing while the IME is composing', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+
+    act(() => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Delete',
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+      window.dispatchEvent(event);
+    });
+
+    expect(deleteDialog()).toBeNull();
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it('Delete does nothing while another dialog is open', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+    const other = document.createElement('div');
+    other.setAttribute('role', 'dialog');
+    other.textContent = 'Чужой диалог';
+    document.body.appendChild(other);
+
+    pressDelete();
+
+    expect(deleteDialog()).toBeNull();
+    expect(deleteEntry).not.toHaveBeenCalled();
+    other.remove();
+  });
+
   it('Delete does nothing while a context menu is open', async () => {
     await renderWith(makeEntry('ready'));
     act(() => {

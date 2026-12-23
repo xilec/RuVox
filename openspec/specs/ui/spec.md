@@ -1156,4 +1156,3 @@ document the setting in the playback section.
 - GIVEN the media-keys checkbox is checked
 - WHEN the user unchecks it and saves
 - THEN `update_config` receives `media_keys_enabled: false`
-

@@ -653,6 +653,11 @@ export function QueueList({ onRegenerate }: QueueListProps) {
             return;
           }
           // A context menu or any open dialog owns the keys right now.
+          // Mantine marks role="menu" on Menu.Dropdown and role="dialog" on
+          // Modal content — and also on a Popover dropdown (withRoles), which
+          // is why an open popover would also suppress the hotkey. Every
+          // popover in the app lives inside a modal that this gate already
+          // covers, so the broadened selector is deliberate.
           if (document.querySelector('[role="dialog"], [role="menu"]')) return;
           const id = selectedIdRef.current;
           if (id === null) return;
