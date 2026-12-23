@@ -395,6 +395,160 @@ describe('PreviewDialog normalization explainer', () => {
     );
     expect(document.activeElement).toBe(confirm);
   });
+  it('ArrowLeft/Right also walk the checkboxes and the switch', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    const confirmBtn = Array.from(
+      document.body.querySelectorAll('button'),
+    ).find((b) => b.textContent === 'Синтезировать');
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(confirmBtn);
+    });
+
+    // The walk covers every footer control, not just buttons.
+    const footerControls = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        '[data-preview-footer] button, [data-preview-footer] input[type="checkbox"], [data-preview-footer] [role="switch"]',
+      ),
+    ).filter((el) => !el.hasAttribute('disabled'));
+    expect(footerControls.length).toBeGreaterThan(3);
+
+    // From «Синтезировать» (last) walk left to the end of the chain.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(document.activeElement).not.toBe(confirmBtn);
+    let guard = 0;
+    while (document.activeElement !== footerControls[0] && guard < 20) {
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+      });
+      guard += 1;
+    }
+    expect(document.activeElement).toBe(footerControls[0]);
+
+    // And back to «Синтезировать» with ArrowRight.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+    guard = 0;
+    while (document.activeElement !== confirmBtn && guard < 20) {
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      });
+      guard += 1;
+    }
+    expect(document.activeElement).toBe(confirmBtn);
+  });
+
+  it('Enter on a focused checkbox toggles it instead of confirming', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Focus the «Синхронный скроллинг» checkbox (it carries the attribute).
+    const syncCheckbox = document.body.querySelector(
+      '[data-preview-footer] input[type="checkbox"]',
+    ) as HTMLInputElement;
+    expect(syncCheckbox, 'footer checkbox rendered').toBeTruthy();
+    act(() => {
+      syncCheckbox.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(syncCheckbox.checked).toBe(true);
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Space on a focused switch toggles it instead of confirming', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    const readNow = document.body.querySelector(
+      '[data-preview-footer] [role="switch"]',
+    ) as HTMLInputElement;
+    expect(readNow, 'Read Now switch rendered').toBeTruthy();
+    expect(readNow.checked).toBe(true);
+    act(() => {
+      readNow.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    });
+    expect(readNow.checked).toBe(false);
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a focused non-primary button activates that button', async () => {
+    const onSynthesize = vi.fn();
+    const onCancel = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={onCancel}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Focus «Отмена» and press Enter: it must cancel, not synthesize.
+    const cancel = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Отмена',
+    ) as HTMLButtonElement;
+    expect(cancel, 'cancel button rendered').toBeTruthy();
+    act(() => {
+      cancel.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
 
   it('ArrowLeft does nothing when focus is outside the footer actions', async () => {
     act(() => {

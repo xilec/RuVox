@@ -300,12 +300,6 @@ export function PreviewDialog({
     // non-modal, so the settings behind it can switch engines.
   }, [opened, editedText, effectiveFormat, tt, dictionaryRevision, engine]);
 
-  // Confirm state read by the Enter branch: a ref keeps the window-level
-  // listener stable while the debounced normalization flips `loading` and the
-  // probe flips `unreadable`.
-  const confirmStateRef = useRef({ loading, unreadable, isRegen });
-  confirmStateRef.current = { loading, unreadable, isRegen };
-
   // Focus the primary action when the dialog (re)opens or un-suppresses and the
   // confirm button becomes enabled: while normalization is in flight the button
   // is disabled and cannot take focus (browsers ignore focus() on disabled
@@ -322,10 +316,12 @@ export function PreviewDialog({
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
   // With the help popover open, ESC closes it first and only a second ESC
-  // cancels the dialog. Enter confirms synthesis — the same path as clicking the
-  // confirm button. Arrow Left/Right walk the footer actions (the primary
-  // action and the buttons to its left) so the user can pick an action without
-  // the mouse; Tab/Shift+Tab keep the native focus order.
+  // cancels the dialog. Enter activates the focused footer control (the primary
+  // action confirms synthesis; «Отмена»/«Редактировать» cancel/edit; a focused
+  // checkbox or switch toggles), and Space toggles a focused checkbox/switch.
+  // Arrow Left/Right walk the footer controls (buttons, checkboxes, the switch)
+  // so the user can pick an action without the mouse; Tab/Shift+Tab keep the
+  // native focus order.
   useEffect(() => {
     if (!opened || suppressed) return;
     const onKey = (e: KeyboardEvent) => {
@@ -337,54 +333,39 @@ export function PreviewDialog({
         onCancel();
         return;
       }
-      if (e.key === 'Enter') {
+      const active = document.activeElement;
+      const inFooter =
+        active instanceof HTMLElement &&
+        active.closest('[data-preview-footer]') !== null;
+      if (e.key === 'Enter' || e.key === ' ') {
         if (helpOpened) return;
-        const { loading: busy, unreadable: bad, isRegen: regen } =
-          confirmStateRef.current;
-        if (busy || (bad !== null && !regen)) return;
-        const active = document.activeElement;
-        // Enter belongs to a focused interactive control that gives it a
-        // meaning of its own (edit-mode textarea newlines, input/select fields,
-        // switch/checkbox toggles); everywhere else — including the primary
-        // action button, which receives focus on open — Enter confirms.
-        if (
-          active instanceof HTMLElement &&
-          (active.tagName === 'TEXTAREA' ||
-            active.tagName === 'INPUT' ||
-            active.tagName === 'SELECT' ||
-            active.getAttribute('role') === 'switch' ||
-            active.getAttribute('role') === 'checkbox')
-        ) {
-          return;
-        }
-        handleSynthesize();
+        // The key activates the focused footer control — nothing else. With the
+        // confirm button focused on open, Enter therefore confirms through the
+        // button's own click; a focused «Отмена»/«Редактировать» activates
+        // itself; a checkbox/switch toggles on Enter or Space.
+        if (!(active instanceof HTMLElement) || !inFooter) return;
+        e.preventDefault();
+        active.click();
         return;
       }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (helpOpened) return;
-      const active = document.activeElement;
-      if (
-        !(active instanceof HTMLElement) ||
-        !(active.tagName === 'BUTTON' || active.closest('[data-preview-footer]'))
-      ) {
-        return;
-      }
-      const buttons = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[data-preview-footer] button'),
-      ).filter((b) => !b.disabled);
-      if (buttons.length === 0) return;
-      const index = buttons.indexOf(active as HTMLButtonElement);
+      if (!(active instanceof HTMLElement) || !inFooter) return;
+      const controls = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-preview-footer] button, [data-preview-footer] input[type="checkbox"], [data-preview-footer] [role="switch"]',
+        ),
+      ).filter((el) => !el.hasAttribute('disabled'));
+      if (controls.length === 0) return;
+      const index = controls.indexOf(active);
       if (index === -1) return;
       e.preventDefault();
       const delta = e.key === 'ArrowRight' ? 1 : -1;
-      const next = buttons[(index + delta + buttons.length) % buttons.length];
+      const next = controls[(index + delta + controls.length) % controls.length];
       next.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // `handleSynthesize` reads fresh dialog state per call; keeping it out of
-    // the deps avoids re-binding the window listener on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, suppressed, onCancel, helpOpened]);
 
   function handleSynthesize() {
@@ -783,6 +764,7 @@ export function PreviewDialog({
                 )}
                 {!isRegen && (
                   <Checkbox
+                    data-preview-footer
                     label={tt('preview.dont_show_again')}
                     checked={skipShortTexts}
                     onChange={(e) =>
@@ -791,6 +773,7 @@ export function PreviewDialog({
                   />
                 )}
                 <Checkbox
+                  data-preview-footer
                   label={tt('preview.sync_scroll')}
                   checked={syncScroll}
                   onChange={(e) => {
@@ -804,6 +787,7 @@ export function PreviewDialog({
 
               <Group className={classes.footerActions} data-preview-footer gap="sm" align="center">
                 <Switch
+                  data-preview-footer
                   label={tt('preview.read_now')}
                   checked={playWhenReady}
                   onChange={(e) => setPlayWhenReady(e.currentTarget.checked)}
