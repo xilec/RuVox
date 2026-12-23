@@ -135,6 +135,7 @@ belongs to the explicit Add click.
 - THEN no entry is created, no synthesis starts, and a modal shows the
   unreadable-character card with the character, its code point, its position
   and the two report actions
+
 #### Scenario: Fast paste ingests readable text without a dialog
 
 - GIVEN the clipboard holds text the active engine reads
@@ -146,6 +147,7 @@ belongs to the explicit Add click.
 - GIVEN the paste-error modal is open for a refused paste
 - WHEN the user presses Escape
 - THEN the modal closes and no entry is created
+
 #### Scenario: Shift-paste opens the dialog when the gate is on
 
 - GIVEN `preview_dialog_enabled` is `true`

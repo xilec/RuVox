@@ -11,11 +11,12 @@ import type { UIConfig, UnreadableCharacter } from '../lib/tauri';
  *  materializes a resolving stub for any command the mounted tree calls, so
  *  the test only spells out the handful whose results or calls it asserts
  *  on. */
-const { commands, events, clipboard, showNotification } = vi.hoisted(() => ({
+const { commands, events, clipboard, showNotification, writeText } = vi.hoisted(() => ({
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
   events: {} as Record<string, ReturnType<typeof vi.fn>>,
   clipboard: { readText: vi.fn() },
   showNotification: vi.fn(),
+  writeText: vi.fn(),
 }));
 
 vi.mock('../lib/tauri', async (importOriginal) => {
@@ -52,6 +53,7 @@ vi.mock('@tauri-apps/api/webview', () => ({
 // The gated flow (Ctrl+Shift+V) reads the clipboard through the Tauri plugin.
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
   readText: clipboard.readText,
+  writeText,
 }));
 
 vi.mock('../lib/mermaid', () => ({
@@ -155,6 +157,7 @@ describe('paste validation', () => {
     for (const key of Object.keys(events)) delete events[key];
     clipboard.readText.mockReset().mockResolvedValue(PLAIN_TEXT);
     showNotification.mockReset();
+    writeText.mockReset().mockResolvedValue(undefined);
     // jsdom has no navigator.clipboard; runAddFlow probes it best-effort and
     // falls through to the plugin read, so the stub only has to exist.
     Object.defineProperty(navigator, 'clipboard', {
@@ -284,6 +287,38 @@ describe('paste validation', () => {
       document.body.querySelector('[data-testid="preview-unreadable"]'),
       'modal closed by Escape',
     ).toBeNull();
+    expect(commands.addTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('copies the bug prompt from the error modal', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'фит квалити', unreadable: UNREADABLE });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+    commands.savePreviewSource = vi
+      .fn()
+      .mockResolvedValue('/tmp/bug-reports/2026-12-24T00-00-00.txt');
+
+    await act(async () => {
+      dispatchPaste('', 'фит|квалити');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const copyButton = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Скопировать промпт ошибки',
+    );
+    expect(copyButton, 'copy button in the modal').toBeTruthy();
+    act(() => copyButton!.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(commands.savePreviewSource).toHaveBeenCalledWith('фит|квалити');
+    expect(writeText).toHaveBeenCalled();
     expect(commands.addTextEntry).not.toHaveBeenCalled();
   });
 

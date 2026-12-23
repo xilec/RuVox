@@ -89,7 +89,6 @@ const MIN_W = 560;
 const MIN_H = 380;
 const DEBOUNCE_MS = 1000;
 
-
 /** Deep link targets for the help affordance — the README normalization
  *  section in the language matching the UI (see the README language policy:
  *  README.md is Russian, README.en.md is its English mirror). */
@@ -327,7 +326,6 @@ export function PreviewDialog({
   function handleSynthesize() {
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
   }
-
 
   function handleEdit() {
     setEditMode(true);
