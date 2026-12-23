@@ -1444,6 +1444,7 @@ impl TTSPipeline {
             && !transformed.contains('#')
             && !transformed.contains('{')
             && !transformed.contains('|')
+            && !transformed.contains('@')
             && !transformed.contains('}')
             && !transformed.chars().any(is_unread_symbol)
             && !(self.drop_parentheses && (transformed.contains('(') || transformed.contains(')')))
@@ -1562,8 +1563,10 @@ impl TTSPipeline {
                     continue;
                 }
             }
-            let readable = matches!(character, '<' | '>' | '+' | '/' | '=' | '*' | '#' | '^')
-                || is_latex_math_placeholder(character)
+            let readable = matches!(
+                character,
+                '<' | '>' | '+' | '/' | '=' | '*' | '#' | '^' | '@'
+            ) || is_latex_math_placeholder(character)
                 || (self.read_percent && character == '%');
             if !readable {
                 if is_unread_symbol(character) || (!self.fold_single_quote && character == '"') {

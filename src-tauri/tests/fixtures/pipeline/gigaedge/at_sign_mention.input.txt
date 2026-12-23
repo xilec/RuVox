@@ -1,0 +1,1 @@
+Improved composer statistics: generation speed now appears after the first Session step finishes, and turn and step counts come from Session stats. by @tianyicui

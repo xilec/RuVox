@@ -19,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   consumes, while a bare `+` is still reported.
 - **Decimal slash ratios, digits after prose slashes and dotted abbreviation versions are now read.**
   `60,1/65,6` reads «шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых», `1/65,6` keeps its denominator, `A/1` no longer leaves a raw digit, and `HTTP/1.1` reads its dotted version whole.
+- **A lone `@` in prose is now read aloud as «собака».** Mentions and author credits such as `by @tianyicui` no longer leave a literal `@` that GigaEdge rejects as an unreadable symbol or that Russian-only engines silently drop.
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
