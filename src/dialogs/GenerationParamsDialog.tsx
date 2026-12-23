@@ -212,6 +212,21 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
             {tt('generation.legacy')}
           </Text>
         )}
+        {/* The entry UUID first: the reference key for bug reports and logs,
+            rendered on one line with its copy button. */}
+        <Group justify="space-between" gap="md" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
+            {tt('generation.entry_id')}
+          </Text>
+          <Group gap="xs" wrap="nowrap">
+            <Text size="sm" ta="right" style={{ whiteSpace: 'nowrap' }}>
+              {entry.id}
+            </Text>
+            <Button size="compact-xs" variant="subtle" onClick={copyEntryId}>
+              {tt('common.copy')}
+            </Button>
+          </Group>
+        </Group>
         {rows.map(([label, value]) => (
           <Group key={label} justify="space-between" gap="md" wrap="nowrap">
             <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
@@ -222,19 +237,6 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
             </Text>
           </Group>
         ))}
-        <Group justify="space-between" gap="md" wrap="nowrap">
-          <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
-            {tt('generation.entry_id')}
-          </Text>
-          <Group gap="xs" wrap="nowrap">
-            <Text size="sm" ta="right" style={{ wordBreak: 'break-all' }}>
-              {entry.id}
-            </Text>
-            <Button size="compact-xs" variant="subtle" onClick={copyEntryId}>
-              {tt('common.copy')}
-            </Button>
-          </Group>
-        </Group>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             {tt('common.close')}

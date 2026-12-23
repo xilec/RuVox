@@ -124,7 +124,7 @@ export const ru = {
   'generation.duration': 'Длительность',
   'generation.generated_at': 'Сгенерировано',
   'generation.count': 'Номер генерации',
-  'generation.entry_id': 'ID записи',
+  'generation.entry_id': 'ID',
   'generation.timing.synthesis': 'Синтез речи',
   'generation.timing.saving': 'Сохранение записи',
   'generation.timing.total': 'Всего',

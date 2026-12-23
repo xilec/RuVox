@@ -952,9 +952,9 @@ first row, followed by the generation snapshot: engine, voice, sample rate,
 model identity (name and checksum when available), app version, the code-block
 narration mode used, the image narration mode used, normalized-text checksum, audio codec and size, the
 measured stage costs when the snapshot carries them, duration, generation
-timestamp, and the generation number (`generation_count`). After the
-generation number the dialog SHALL show the entry's UUID ("ID записи") in
-full, with a copy button that writes the complete UUID to the clipboard;
+timestamp, and the generation number (`generation_count`). The first row SHALL
+be the entry's UUID ("ID"), shown in full,
+with a copy button that writes the complete UUID to the clipboard;
 copy failures SHALL surface through the standard error notification. The id
 row SHALL render for legacy entries as well. The item SHALL be
 disabled for entries that have neither a snapshot nor a generation timestamp

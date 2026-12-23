@@ -213,13 +213,17 @@ describe('GenerationParamsDialog', () => {
     expect(body).not.toContain('Сохранение записи');
   });
 
-  it('renders the entry id row with the full UUID', () => {
+  it('renders the entry id as the first row with the full UUID', () => {
     render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
 
     const body = document.body.textContent ?? '';
-    expect(body).toContain('ID записи');
+    expect(body).toContain('ID');
     expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
     expect(body).toContain('Копировать');
+    // The id row precedes the snapshot rows (source first among them).
+    expect(body.indexOf('550e8400-e29b-41d4-a716-446655440000')).toBeLessThan(
+      body.indexOf('Ссылка') === -1 ? body.length : body.indexOf('Ссылка'),
+    );
   });
 
   it('renders the entry id row for a legacy entry without a snapshot', () => {
@@ -232,7 +236,7 @@ describe('GenerationParamsDialog', () => {
     );
 
     const body = document.body.textContent ?? '';
-    expect(body).toContain('ID записи');
+    expect(body).toContain('ID');
     expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
   });
 

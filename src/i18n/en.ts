@@ -123,7 +123,7 @@ export const en: Record<MessageKey, string> = {
   'generation.duration': 'Duration',
   'generation.generated_at': 'Generated',
   'generation.count': 'Generation number',
-  'generation.entry_id': 'Entry id',
+  'generation.entry_id': 'ID',
   'generation.timing.synthesis': 'Speech synthesis',
   'generation.timing.saving': 'Recording save',
   'generation.timing.total': 'Total',
