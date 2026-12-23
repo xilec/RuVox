@@ -43,6 +43,11 @@ const writeTextMock = vi.mocked(writeText);
 const TEXT = 'Вызови getUserData() через API';
 /** A source whose encoded issue URL cannot fit GitHub's request line. */
 const LONG_TEXT = 'я'.repeat(1000);
+/** File-wide polling budget for the 1 s debounce. The preview request is
+ *  debounced by real window.setTimeout — fake timers don't reach it in
+ *  jsdom, so the suite polls with waitFor (repo test convention) and waits
+ *  out the debounce. */
+const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
 
 interface HarnessProps {
   onSynthesize?: () => void;
@@ -225,7 +230,6 @@ describe('PreviewDialog normalization explainer', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -311,8 +315,11 @@ describe('PreviewDialog initial preview latency', () => {
     await vi.waitFor(
       () => {
         expect(previewNormalize).toHaveBeenCalledTimes(2);
+        expect(previewNormalize).toHaveBeenLastCalledWith(
+          'Изменил текст после открытия',
+        );
       },
-      { timeout: 3000, interval: 50 },
+      DEBOUNCE_WAIT,
     );
   });
 });

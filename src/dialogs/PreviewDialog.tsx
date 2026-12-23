@@ -202,7 +202,6 @@ export function PreviewDialog({
   // the one every position in the report refers to.
   const sourceRef = useRef('');
   // Ping-pong protection by value, not by timing: a scroll event echoed from
-  // Ping-pong protection by value, not by timing: a scroll event echoed from
   // the pane we just wrote arrives on a different frame in WKWebView than in
   // Chromium, so an rAF-cleared flag can miss it and drift both panes back.
   const syncedTopRef = useRef<{ left: number | null; right: number | null }>({
