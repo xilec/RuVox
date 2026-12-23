@@ -8,6 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
+- **Keyboard control in the preview dialog.** Once the preview is ready,
+  «Предпросмотр нормализации» moves focus to «Синтезировать» /
+  «Перегенерировать» (or «Редактировать» when normalization reports an
+  unreadable character): Enter and Space activate the focused control (the
+  primary action, «Отмена», «Редактировать», the checkboxes, the «Читать
+  сейчас» switch), and Arrow Left/Right walk the dialog's controls
+  (Tab/Shift+Tab keep the native focus order).
 - **Deleting a queue entry with the keyboard.** `Delete` on the selected
   record opens the same confirmation dialog as the context menu's «Удалить»;
   `Enter` confirms the deletion and `Esc` cancels it.
