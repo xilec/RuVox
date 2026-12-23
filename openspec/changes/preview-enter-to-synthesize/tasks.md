@@ -25,16 +25,16 @@
 
 ## 3. Validation
 
-- [ ] 3.1 `pnpm typecheck` and `pnpm test:unit`.
-- [ ] 3.2 `pnpm lint`.
+- [x] 3.1 `pnpm typecheck` and `pnpm test:unit`.
+- [x] 3.2 `pnpm lint`.
 - [ ] 3.3 `openspec validate preview-enter-to-synthesize --strict`, archive the
   change, `openspec validate --specs --strict`.
 
 ## Manual test
 
-- [ ] 4.1 Open the preview dialog with clipboard text, press Enter (no click):
+- [x] 4.1 Open the preview dialog with clipboard text, press Enter (no click):
   synthesis starts, entry appears in the queue, "Read Now" state respected.
-- [ ] 4.2 In edit mode, focus the textarea, press Enter: nothing confirms, the
+- [x] 4.2 In edit mode, focus the textarea, press Enter: nothing confirms, the
   newline behavior of the textarea is unchanged.
-- [ ] 4.3 With an unreadable character card shown, press Enter: nothing happens.
-- [ ] 4.4 Open the regeneration preview, press Enter: regeneration runs.
+- [x] 4.3 With an unreadable character card shown, press Enter: nothing happens.
+- [x] 4.4 Open the regeneration preview, press Enter: regeneration runs.
