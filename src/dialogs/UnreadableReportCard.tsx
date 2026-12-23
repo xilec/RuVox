@@ -4,7 +4,7 @@
 // engine refuses reports exactly what the dialog would report.
 
 import { useState } from 'react';
-import { Button, Group, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -112,7 +112,7 @@ export function UnreadableReportCard({
       color: 'blue',
       autoClose: false,
       message: (
-        <Group gap="xs">
+        <Stack gap="xs">
           <Text size="sm">{tt('preview.report.attach_hint', [path])}</Text>
           <Button
             size="xs"
@@ -121,7 +121,7 @@ export function UnreadableReportCard({
           >
             {tt('preview.report.show_file')}
           </Button>
-        </Group>
+        </Stack>
       ),
     });
   }

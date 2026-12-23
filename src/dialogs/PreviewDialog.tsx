@@ -96,7 +96,6 @@ const DEBOUNCE_MS = 300;
 const FOOTER_CONTROL_SELECTOR =
   '[data-preview-footer] button, [data-preview-footer] input[type="checkbox"], [data-preview-footer] [role="switch"]';
 
-
 /** Deep link targets for the help affordance — the README normalization
  *  section in the language matching the UI (see the README language policy:
  *  README.md is Russian, README.en.md is its English mirror). */
@@ -450,7 +449,6 @@ export function PreviewDialog({
   function handleSynthesize() {
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
   }
-
 
   function handleEdit() {
     // Seed the edit buffer from the current prop text. `editedText` is no
