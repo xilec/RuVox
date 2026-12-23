@@ -12,6 +12,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   entry's UUID with a copy button, so a single history entry can be cited
   verbatim in bug reports and debugging references.
 
+### Fixed
+
+- **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`
+  before a vowel in a spoken form (`дор+ог`) is the stress mark the engine
+  consumes, while a bare `+` is still reported.
+- **Decimal slash ratios, digits after prose slashes and dotted abbreviation versions are now read.**
+  `60,1/65,6` reads «шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых», `1/65,6` keeps its denominator, `A/1` no longer leaves a raw digit, and `HTTP/1.1` reads its dotted version whole.
+
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
 ### Added

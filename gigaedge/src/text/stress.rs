@@ -20,8 +20,8 @@ use crate::error::{Error, Result};
 use super::TextRange;
 use super::homographs::HomographTable;
 use super::letters::{
-    fold_yo, has_yo, is_russian_word, is_stressed_word, is_vowel, letter_at, letter_count,
-    without_marks,
+    fold_yo, has_yo, is_russian_word, is_stress_mark, is_stressed_word, is_vowel, letter_at,
+    letter_count, without_marks,
 };
 use super::stress_dict::{Marks, StressDict};
 use super::stress_model::StressModel;
@@ -516,10 +516,9 @@ impl Stresser {
         // source ranges of the words after it.
         let mut cleaned = String::with_capacity(text.len());
         let mut originals: Vec<(usize, usize)> = Vec::new();
-        let mut chars = text.char_indices().peekable();
-        while let Some((begin, ch)) = chars.next() {
+        for (begin, ch) in text.char_indices() {
             let end = begin + ch.len_utf8();
-            if ch == '+' && !chars.peek().is_some_and(|(_, next)| is_vowel(*next)) {
+            if ch == '+' && !is_stress_mark(text, begin) {
                 continue;
             }
             cleaned.push(ch);

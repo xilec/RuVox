@@ -1112,6 +1112,25 @@ fn alphanumeric_abbreviations_are_narrated_on_both_routes() {
     }
 }
 
+#[test]
+fn dotted_abbreviation_versions_read_whole() {
+    let mut p = TTSPipeline::new();
+    for (input, expected) in [
+        ("HTTP/1.1", "эйч ти ти пи слэш один точка один"),
+        ("HTTP/2.0", "эйч ти ти пи слэш два точка ноль"),
+        ("HTTP2.0", "эйч ти ти пи два точка ноль"),
+        ("IPv6.1", "ай пи ви шесть точка один"),
+    ] {
+        let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
+        assert_eq!(out.text, expected, "input: {input:?}");
+        assert!(
+            !out.text.chars().any(|c| c.is_ascii_digit()),
+            "a digit reached the narrated text: {:?}",
+            out.text
+        );
+    }
+}
+
 /// A Latin run glued to a Cyrillic letter sits inside one Unicode word, so a
 /// `\b`-bounded scan never saw it. The script change is a word boundary: the
 /// runs must be separated so the identifier and English phases read the Latin
@@ -1357,6 +1376,27 @@ fn decimal_letter_runs_are_narrated_as_one_span() {
             "Latin or digits left for a narrating profile: {input:?} -> {:?}",
             out.text
         );
+    }
+}
+
+#[test]
+fn leading_dot_decimal_matches_dotted_before_scale() {
+    let mut p = TTSPipeline::new();
+    for (leading_input, dotted_input, expected) in [
+        (".5 тыс.", "0.5 тыс.", "ноль целых пять десятых тысячи"),
+        (
+            ".5 млн $",
+            "0.5 млн $",
+            "ноль целых пять десятых миллиона долларов",
+        ),
+    ] {
+        let leading = p.process_for_engine(leading_input, &profiles::SILERO_PROFILE);
+        let dotted = p.process_for_engine(dotted_input, &profiles::SILERO_PROFILE);
+        assert_eq!(
+            leading.text, dotted.text,
+            "{leading_input:?} must read like {dotted_input:?}"
+        );
+        assert_eq!(leading.text, expected, "input: {leading_input:?}");
     }
 }
 
@@ -2591,6 +2631,54 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
             "2023/0002024 г.",
             "две тысячи двадцать три слэш ноль ноль ноль два ноль два четыре года",
         ),
+        (
+            "60,1/65,6 кг",
+            "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых килограмма",
+        ),
+        (
+            "1/65,6 %",
+            "один слэш шестьдесят пять целых шесть десятых процента",
+        ),
+        (
+            "60,1/65,6 ₽",
+            "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых рубля",
+        ),
+        (
+            "60,1/65,6 тыс.",
+            "шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых тысячи",
+        ),
+        (
+            "60.1/65.6 кг",
+            "шестьдесят точка один слэш шестьдесят пять точка шесть килограммов",
+        ),
+        (
+            "60.1/65.6 %",
+            "шестьдесят точка один слэш шестьдесят пять точка шесть процентов",
+        ),
+        (
+            "60.1/65.6 ₽",
+            "шестьдесят точка один слэш шестьдесят пять точка шесть рублей",
+        ),
+        (
+            "60.1/65.6 тыс.",
+            "шестьдесят точка один слэш шестьдесят пять целых шесть десятых тысячи",
+        ),
+        (
+            "1/0000123,5",
+            "один слэш ноль ноль ноль ноль один два три точка пять",
+        ),
+        (
+            "1/0000123,5 %",
+            "один слэш ноль ноль ноль ноль один два три точка пять процентов",
+        ),
+        ("AB/2x", "эй би слэш два икс"),
+        ("HTTP/2", "эйч ти ти пи слэш два"),
+        ("HTTP/1.1", "эйч ти ти пи слэш один точка один"),
+        ("05/11", "пять слэш одиннадцать"),
+        (
+            "60.1/65.6 тыс. ₽",
+            "шестьдесят точка один слэш шестьдесят пять целых шесть десятых тысячи рублей",
+        ),
     ];
     for (input, expected) in cases {
         let out = p.process_for_engine(input, &profiles::SILERO_PROFILE);
@@ -2611,6 +2699,18 @@ fn slash_ratios_without_a_simple_fraction_read_both_numbers() {
     assert!(
         out.text.ends_with(" процентов"),
         "trailing percent dropped: {:?}",
+        out.text
+    );
+    assert!(!out.text.contains(|c: char| c.is_ascii_alphanumeric()));
+    let out = p.process_for_engine("1/1000000000000.5 %", &profiles::SILERO_PROFILE);
+    assert!(
+        out.text.starts_with("один слэш один ноль"),
+        "unexpected decimal ratio reading: {:?}",
+        out.text
+    );
+    assert!(
+        out.text.ends_with(" точка пять процентов"),
+        "trailing percent dropped from a decimal ratio: {:?}",
         out.text
     );
     assert!(!out.text.contains(|c: char| c.is_ascii_alphanumeric()));
