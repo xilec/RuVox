@@ -26,4 +26,4 @@
   (Dup changelog line and comment, duplicate assertion, debounce literal, and
   edited-text payload assertion folded; dev-mode StrictMode double-invoke is
   noted but not fixed — production issues exactly one request.)
-- [ ] 3.7 Archive the change and sync the `preview-dialog` delta spec.
+- [x] 3.7 Archive the change and sync the `preview-dialog` delta spec.
