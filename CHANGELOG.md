@@ -23,6 +23,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   Opening the dialog fires the initial `previewNormalize` request immediately (it used
   to wait out the 1 s edit debounce), so the right pane appears as fast as the
   backend normalization itself; editing stays debounced as before.
+- **Re-opening the normalization preview with new text shows it immediately.**
+  Closing the dialog, copying different text and opening it again used to send the
+  previous clipboard text first and the new one a second later behind the debounce;
+  the first request now always reads the current text. The edit debounce is also
+  shorter — 300 ms instead of 1 s — so live re-normalization keeps up with typing.
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 

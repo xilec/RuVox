@@ -94,7 +94,7 @@ const INITIAL_W = 900;
 const INITIAL_H = 620;
 const MIN_W = 560;
 const MIN_H = 380;
-const DEBOUNCE_MS = 1000;
+const DEBOUNCE_MS = 300;
 
 /** One notification id, so a repeated attempt updates the hint in place. */
 const REPORT_ATTACH_NOTIFICATION_ID = 'preview-report-attach';
@@ -140,7 +140,7 @@ function IconHelp() {
  * sits above the app but doesn't block the UI underneath.  The user can:
  *   - drag the window by its header,
  *   - resize from any edge / corner,
- *   - edit the original text (right pane live-renormalizes with a 1 s debounce),
+ *   - edit the original text (right pane live-renormalizes with a short debounce),
  *   - toggle synchronised scrolling between the two panes.
  * ESC closes (behaves like Cancel).
  *
@@ -210,7 +210,7 @@ export function PreviewDialog({
   });
   // Tracks whether the first `previewNormalize` request of the current dialog
   // open has been fired already. The initial request must not wait out the
-  // 1 s edit debounce (startup latency for every open); once it has fired,
+  // edit debounce (startup latency for every open); once it has fired,
   // later changes — text edits, format/engine switches, dictionary
   // revisions — keep the debounce so typing stays cheap.
   const initialPreviewStartedRef = useRef(false);
@@ -223,7 +223,6 @@ export function PreviewDialog({
     setEditMode(false);
     setSkipShortTexts(false);
     setPlayWhenReady(true);
-    setEditedText(text);
     setSourceFormat(initialFormat ?? 'auto');
     setHelpOpened(false);
     syncedTopRef.current = { left: null, right: null };
@@ -260,7 +259,14 @@ export function PreviewDialog({
   // be narrated (preview-dialog spec).
   useEffect(() => {
     if (!opened) return;
-    const source = previewTextFor(editedText, effectiveFormat);
+    // Source of the preview request. On a fresh open the dialog is not in
+    // edit mode, so the authoritative text is the `text` prop; reading the
+    // `editedText` mirror here instead would lag one commit behind a re-open
+    // that changes `text` in the same batch as `opened` (the parent sets both
+    // together), firing the first request with the previous clipboard text
+    // and pushing the new one behind the debounce (reported bug). Match
+    // `synthesisText`: edited buffer while editing, prop otherwise.
+    const source = previewTextFor(editMode ? editedText : text, effectiveFormat);
     // The report needs the exact string the positions refer to, which is the
     // extracted text, not the raw clipboard/edited text.
     sourceRef.current = source;
@@ -274,8 +280,8 @@ export function PreviewDialog({
     // Guard against out-of-order responses: a slow preview_normalize for a
     // previous input/format must not overwrite a newer result.
     let stale = false;
-    // The first request of an open fires immediately: waiting out the 1 s
-    // edit debounce for the initial text would add a full second of startup
+    // The first request of an open fires immediately: waiting out the edit
+    // debounce for the initial text would add its full duration of startup
     // latency to every dialog open. Later changes (edits, format/engine
     // switches, dictionary revisions) keep the debounce.
     const firstForOpen = !initialPreviewStartedRef.current;
@@ -315,7 +321,7 @@ export function PreviewDialog({
     // now rewrite it differently. `engine` is in the deps for the same
     // reason: the probe follows the active engine, and the dialog is
     // non-modal, so the settings behind it can switch engines.
-  }, [opened, editedText, effectiveFormat, tt, dictionaryRevision, engine]);
+  }, [opened, editMode, editedText, text, effectiveFormat, tt, dictionaryRevision, engine]);
 
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
@@ -462,6 +468,11 @@ export function PreviewDialog({
   }
 
   function handleEdit() {
+    // Seed the edit buffer from the current prop text. `editedText` is no
+    // longer mirrored on every open (that extra commit re-entered the
+    // normalization effect and re-fired the same text a second later), so it
+    // is initialised here instead — the only moment it starts mattering.
+    setEditedText(text);
     setEditMode(true);
   }
 

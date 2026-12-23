@@ -43,7 +43,7 @@ const writeTextMock = vi.mocked(writeText);
 const TEXT = 'Вызови getUserData() через API';
 /** A source whose encoded issue URL cannot fit GitHub's request line. */
 const LONG_TEXT = 'я'.repeat(1000);
-/** File-wide polling budget for the 1 s debounce. The preview request is
+/** File-wide polling budget for the edit debounce. The preview request is
  *  debounced by real window.setTimeout — fake timers don't reach it in
  *  jsdom, so the suite polls with waitFor (repo test convention) and waits
  *  out the debounce. */
@@ -285,7 +285,41 @@ describe('PreviewDialog initial preview latency', () => {
     expect(previewNormalize).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the 1 s debounce for edits after the initial request', async () => {
+  it('re-fires immediately on a fresh open carrying different text', () => {
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // The reported bug: closing, copying a NEW text to the clipboard and
+    // reopening must still normalize immediately. An effect-based reset of
+    // the per-open flag ran after the normalization effect of the same
+    // commit, so the fresh open waited out the debounce and normalized the
+    // previous text.
+    renderPreview(false);
+    renderPreview(true, 'Совсем другой текст из буфера');
+    expect(previewNormalize).toHaveBeenCalledTimes(2);
+    expect(previewNormalize).toHaveBeenLastCalledWith('Совсем другой текст из буфера');
+  });
+
+  it('settles the loading state after a re-open with different text', async () => {
+    renderPreview(true);
+    renderPreview(false);
+    renderPreview(true, 'Другой текст из буфера');
+    expect(previewNormalize).toHaveBeenCalledTimes(2);
+
+    // The open effect mirrors `text` into `editedText` one commit later, which
+    // re-enters the normalization effect. The dedup guard skips that repeat,
+    // so it must not leave `loading` on — the pane would spin forever.
+    await vi.waitFor(
+      () => {
+        const loader = document.body.querySelector('[role="progressbar"], .mantine-Loader-root');
+        expect(loader, 'no loader left spinning').toBeNull();
+      },
+      DEBOUNCE_WAIT,
+    );
+    expect(document.body.textContent).toContain('Другой текст из буфера');
+  });
+
+  it('keeps the debounce for edits after the initial request', async () => {
     renderPreview(true);
     expect(previewNormalize).toHaveBeenCalledTimes(1);
 
@@ -311,7 +345,7 @@ describe('PreviewDialog initial preview latency', () => {
     // The debounce is still pending, so no second request has been issued.
     expect(previewNormalize).toHaveBeenCalledTimes(1);
 
-    // Once the 1 s debounce elapses, the edit re-normalizes.
+    // Once the debounce elapses, the edit re-normalizes.
     await vi.waitFor(
       () => {
         expect(previewNormalize).toHaveBeenCalledTimes(2);
@@ -379,7 +413,7 @@ describe('PreviewDialog regeneration mode', () => {
     return el!;
   }
 
-  /** The preview request is debounced by 1 s of real window.setTimeout —
+  /** The preview request is debounced by a real window.setTimeout —
    *  fake timers don't reach it in jsdom, so the suite polls with waitFor
    *  (repo test convention) and waits out the debounce. */
   const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
@@ -530,7 +564,7 @@ describe('PreviewDialog unreadable character', () => {
       );
     });
     // Same debounce convention as the regeneration block: poll instead of
-    // sleeping a fixed 1.1 s, so raising DEBOUNCE_MS cannot silently make
+    // sleeping a fixed duration, so changing DEBOUNCE_MS cannot silently make
     // these tests assert on a not-yet-resolved state.
     await vi.waitFor(() => {
       expect(screenCard()).toBeTruthy();
