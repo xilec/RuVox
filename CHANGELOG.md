@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+### Added
+
+- **Enter confirms in the preview dialog.** Pressing Enter while the
+  «Предпросмотр нормализации» window is open starts synthesis — the same action
+  as clicking «Синтезировать» / «Перегенерировать» — as long as no interactive
+  control (edit textarea, checkbox, switch, select, button) has focus.
+
 ### Fixed
 
 - **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`

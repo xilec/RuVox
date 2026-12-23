@@ -295,6 +295,12 @@ export function PreviewDialog({
     // non-modal, so the settings behind it can switch engines.
   }, [opened, editedText, effectiveFormat, tt, dictionaryRevision, engine]);
 
+  // Confirm state read by the Enter branch: a ref keeps the window-level
+  // listener stable while the debounced normalization flips `loading` and the
+  // probe flips `unreadable`.
+  const confirmStateRef = useRef({ loading, unreadable, isRegen });
+  confirmStateRef.current = { loading, unreadable, isRegen };
+
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
   // With the help popover open, ESC closes it first and only a second ESC
@@ -315,7 +321,8 @@ export function PreviewDialog({
       }
       if (e.key !== 'Enter') return;
       if (helpOpened) return;
-      if (loading || (unreadable !== null && !isRegen)) return;
+      const { loading: busy, unreadable: bad, isRegen: regen } = confirmStateRef.current;
+      if (busy || (bad !== null && !regen)) return;
       const active = document.activeElement;
       if (
         active instanceof HTMLElement &&
@@ -332,7 +339,10 @@ export function PreviewDialog({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [opened, suppressed, onCancel, helpOpened, loading, unreadable, isRegen]);
+    // `handleSynthesize` reads fresh dialog state per call; keeping it out of
+    // the deps avoids re-binding the window listener on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, suppressed, onCancel, helpOpened]);
 
   function handleSynthesize() {
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);

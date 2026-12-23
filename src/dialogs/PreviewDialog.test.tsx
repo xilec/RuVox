@@ -259,7 +259,7 @@ describe('PreviewDialog normalization explainer', () => {
   });
 
 
-  it('Enter while normalization is loading does not confirm', async () => {
+  it('Enter while normalization is loading does not confirm', () => {
     const onSynthesize = vi.fn();
     act(() => {
       root.render(
