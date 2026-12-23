@@ -839,6 +839,23 @@ describe('PreviewDialog unreadable character', () => {
     expect(confirmButton().disabled).toBe(true);
   });
 
+  it('falls focus back to an enabled footer control while synthesis is blocked', async () => {
+    await renderDialog();
+    card();
+    // The confirm button is disabled by the unreadable card, so focus cannot
+    // land on it: the dialog claims the nearest enabled footer control instead,
+    // keeping the arrow walk available for fixing the text.
+    await vi.waitFor(() => {
+      const active = document.activeElement;
+      expect(active, 'a footer control holds focus').toBeTruthy();
+      expect(
+        active instanceof HTMLElement &&
+          active.closest('[data-preview-footer]') !== null,
+      ).toBe(true);
+      expect(confirmButton().disabled).toBe(true);
+    });
+  });
+
   it('copies the bug prompt after dumping the source', async () => {
     await renderDialog();
     const item = buttonWithText('Скопировать промпт ошибки');

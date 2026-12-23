@@ -300,18 +300,51 @@ export function PreviewDialog({
     // non-modal, so the settings behind it can switch engines.
   }, [opened, editedText, effectiveFormat, tt, dictionaryRevision, engine]);
 
-  // Focus the primary action when the dialog (re)opens or un-suppresses and the
-  // confirm button becomes enabled: while normalization is in flight the button
-  // is disabled and cannot take focus (browsers ignore focus() on disabled
-  // buttons), so the effect re-runs when `loading` flips. Enter and the
-  // arrow/Tab walk then start from «Синтезировать» / «Перегенерировать»
+  // Focus the primary action when the dialog (re)opens or un-suppresses. While
+  // normalization is in flight or the unreadable card blocks the confirm
+  // button, it cannot take focus (browsers ignore focus() on disabled buttons),
+  // so the effect falls back to the nearest enabled footer control — the edit
+  // button stays available for fixing the text — and re-runs once the confirm
+  // button becomes enabled. Focus is only claimed while nothing else in the
+  // dialog holds it, so a user walking the controls is never yanked back
   // (preview-dialog spec, "Floating non-modal window").
   const confirmDisabled = loading || (unreadable !== null && !isRegen);
+  // Bumped each time the first normalization request settles for the current
+  // text: the focus effect keys on it, so a claim happens exactly once per
+  // settled state and later re-renders (an edit, a dictionary change) never
+  // steal focus from wherever the user walked to.
+  const [focusClaim, setFocusClaim] = useState(0);
   useEffect(() => {
-    if (!opened || suppressed || confirmDisabled) return;
-    const timer = window.setTimeout(() => confirmButtonRef.current?.focus(), 0);
+    if (!opened) return;
+    if (!loading && normalized !== '') {
+      setFocusClaim((n) => n + 1);
+    }
+  }, [opened, loading, normalized]);
+  useEffect(() => {
+    if (!opened || suppressed || focusClaim === 0) return;
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active.closest('[data-preview-footer]') !== null
+      ) {
+        return;
+      }
+      if (!confirmDisabled) {
+        confirmButtonRef.current?.focus();
+        return;
+      }
+      const fallback = document
+        .querySelector<HTMLElement>(
+          '[data-preview-footer] button:not([disabled]), [data-preview-footer] input[type="checkbox"], [data-preview-footer] [role="switch"]',
+        );
+      fallback?.focus();
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [opened, suppressed, confirmDisabled]);
+    // `confirmDisabled` is read at claim time; re-running on every render would
+    // steal focus back from the user mid-walk.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, suppressed, focusClaim]);
 
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
