@@ -1,4 +1,4 @@
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { notifications } from '@mantine/notifications';
 import type {
@@ -12,6 +12,7 @@ import { useT } from '../lib/i18n';
 import type { MessageKey } from '../i18n/ru';
 import { formatError } from '../lib/errors';
 import { useLocaleStore } from '../stores/locale';
+import { IconCopy } from '../components/icons';
 import {
   ABSENT,
   displayEngine,
@@ -205,7 +206,13 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
   };
 
   return (
-    <Modal opened={opened} onClose={onClose} title={tt('generation.title')} centered>
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={tt('generation.title')}
+      centered
+      size="sm"
+    >
       <Stack gap="sm">
         {legacy && (
           <Text size="sm" c="dimmed">
@@ -213,8 +220,8 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
           </Text>
         )}
         {/* The entry UUID first: the reference key for bug reports and logs,
-            rendered on one line with its copy button. */}
-        <Group justify="space-between" gap="md" wrap="nowrap">
+            rendered on one line with a copy-icon action. */}
+        <Group justify="space-between" gap="sm" wrap="nowrap">
           <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
             {tt('generation.entry_id')}
           </Text>
@@ -222,13 +229,20 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
             <Text size="sm" ta="right" style={{ whiteSpace: 'nowrap' }}>
               {entry.id}
             </Text>
-            <Button size="compact-xs" variant="subtle" onClick={copyEntryId}>
-              {tt('common.copy')}
-            </Button>
+            <Tooltip label={tt('common.copy')} withArrow position="left">
+              <ActionIcon
+                variant="subtle"
+                size="sm"
+                aria-label={tt('common.copy')}
+                onClick={copyEntryId}
+              >
+                <IconCopy size={14} />
+              </ActionIcon>
+            </Tooltip>
           </Group>
         </Group>
         {rows.map(([label, value]) => (
-          <Group key={label} justify="space-between" gap="md" wrap="nowrap">
+          <Group key={label} justify="space-between" gap="sm" wrap="nowrap">
             <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
               {label}
             </Text>

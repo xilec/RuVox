@@ -153,3 +153,12 @@ export function IconPencil({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+/** Two-page copy glyph for clipboard actions (entry id, error prompt). */
+export function IconCopy({ size = 14, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z" />
+    </svg>
+  );
+}

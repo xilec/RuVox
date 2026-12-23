@@ -219,7 +219,9 @@ describe('GenerationParamsDialog', () => {
     const body = document.body.textContent ?? '';
     expect(body).toContain('ID');
     expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
-    expect(body).toContain('Копировать');
+    expect(
+      document.querySelector('button[aria-label="Копировать"]'),
+    ).not.toBeNull();
     // The id row precedes the snapshot rows (source first among them).
     expect(body.indexOf('550e8400-e29b-41d4-a716-446655440000')).toBeLessThan(
       body.indexOf('Ссылка') === -1 ? body.length : body.indexOf('Ссылка'),
@@ -243,8 +245,8 @@ describe('GenerationParamsDialog', () => {
   it('copies the full UUID to the clipboard without a success notification', async () => {
     render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
 
-    const button = Array.from(document.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Копировать',
+    const button = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Копировать"]',
     );
     expect(button).toBeDefined();
     await act(async () => {
@@ -260,8 +262,8 @@ describe('GenerationParamsDialog', () => {
     writeTextMock.mockRejectedValue(new Error('clipboard down'));
     render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
 
-    const button = Array.from(document.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Копировать',
+    const button = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Копировать"]',
     );
     await act(async () => {
       button?.click();
