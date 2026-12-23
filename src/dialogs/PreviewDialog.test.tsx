@@ -98,6 +98,10 @@ describe('PreviewDialog normalization explainer', () => {
     );
     return el instanceof HTMLButtonElement ? el : null;
   }
+  /** The preview request is debounced by 1 s of real window.setTimeout —
+   *  fake timers don't reach it in jsdom, so the suite polls with waitFor. */
+  const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
+
 
   it('shows the explainer line on open', () => {
     render();
@@ -198,7 +202,41 @@ describe('PreviewDialog normalization explainer', () => {
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+  it('focuses the confirm button on open so Enter confirms synthesis', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    // Wait out the 1 s debounce: while normalization is in flight the confirm
+    // button is disabled and Enter must not fire.
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
 
+    // The dialog moved focus to «Синтезировать» on open (the focus effect runs
+    // on a 0 ms timer after mount).
+    await vi.waitFor(() => {
+      const confirm = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Синтезировать',
+      );
+      expect(document.activeElement, 'confirm button focused').toBe(confirm);
+    });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).toHaveBeenCalledTimes(1);
+    expect(onSynthesize).toHaveBeenCalledWith(TEXT, false, true, 'plain');
+  });
   it('ESC does nothing while suppressed and works again once unsuppressed', () => {
     const onCancel = vi.fn();
     const renderDialog = (suppressed: boolean) =>
@@ -230,6 +268,394 @@ describe('PreviewDialog normalization explainer', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+
+  it('Enter while normalization is loading does not confirm', () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    // Immediately after render the debounced request is still in flight.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter from a focused textarea does not confirm', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Enter edit mode and focus the textarea: Enter belongs to it.
+    const edit = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Редактировать',
+    );
+    expect(edit, 'edit button rendered').toBeTruthy();
+    act(() => {
+      edit!.click();
+    });
+    const textarea = document.body.querySelector('textarea');
+    expect(textarea, 'edit textarea rendered').toBeTruthy();
+    act(() => {
+      textarea!.focus();
+      textarea!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('a later normalization settle does not steal focus from the edit textarea', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Enter edit mode and focus the textarea.
+    const edit = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Редактировать',
+    );
+    act(() => {
+      edit!.click();
+    });
+    const textarea = document.body.querySelector('textarea');
+    act(() => {
+      textarea!.focus();
+    });
+    // Type: the debounce re-normalizes; when it settles the focus claim must
+    // not move focus away from the textarea (the user is mid-edit).
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(textarea, TEXT + ' x');
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(2),
+      DEBOUNCE_WAIT,
+    );
+    // Give the focus claim effect a chance to run, then assert focus stayed.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it('a focused source-format Select keeps its native Enter', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // The Select lives in the footer but is not a footer *control*: Enter on it
+    // must not be intercepted into a click (which would synthesize or toggle).
+    const select = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Формат источника"]',
+    );
+    expect(select, 'format select rendered').toBeTruthy();
+    act(() => {
+      select!.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter does not confirm while the help popover is open', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    const button = helpButton();
+    expect(button).toBeTruthy();
+    act(() => {
+      button!.click();
+    });
+    expect(document.body.textContent).toContain('Переписывается всё');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('ArrowLeft/Right walk the footer action buttons from the focused one', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Focus starts on «Синтезировать» (the last footer action button).
+    await vi.waitFor(() => {
+      const confirm = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Синтезировать',
+      );
+      expect(document.activeElement).toBe(confirm);
+    });
+
+    // ArrowLeft moves to «Редактировать» (the button to its left).
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    const edit = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Редактировать',
+    );
+    expect(document.activeElement).toBe(edit);
+
+    // ArrowRight goes back to «Синтезировать».
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+    const confirm = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Синтезировать',
+    );
+    expect(document.activeElement).toBe(confirm);
+  });
+  it('ArrowLeft/Right also walk the checkboxes and the switch', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    const confirmBtn = Array.from(
+      document.body.querySelectorAll('button'),
+    ).find((b) => b.textContent === 'Синтезировать');
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(confirmBtn);
+    });
+
+    // The walk covers every footer control, not just buttons.
+    const footerControls = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        '[data-preview-footer] button, [data-preview-footer] input[type="checkbox"], [data-preview-footer] [role="switch"]',
+      ),
+    ).filter((el) => !el.hasAttribute('disabled'));
+    expect(footerControls.length).toBeGreaterThan(3);
+
+    // From «Синтезировать» (last) walk left to the end of the chain.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(document.activeElement).not.toBe(confirmBtn);
+    let guard = 0;
+    while (document.activeElement !== footerControls[0] && guard < 20) {
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+      });
+      guard += 1;
+    }
+    expect(document.activeElement).toBe(footerControls[0]);
+
+    // And back to «Синтезировать» with ArrowRight.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+    guard = 0;
+    while (document.activeElement !== confirmBtn && guard < 20) {
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      });
+      guard += 1;
+    }
+    expect(document.activeElement).toBe(confirmBtn);
+  });
+
+  it('Enter on a focused checkbox toggles it instead of confirming', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Focus the «Синхронный скроллинг» checkbox (it carries the attribute).
+    const syncCheckbox = document.body.querySelector(
+      '[data-preview-footer] input[type="checkbox"]',
+    ) as HTMLInputElement;
+    expect(syncCheckbox, 'footer checkbox rendered').toBeTruthy();
+    act(() => {
+      syncCheckbox.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(syncCheckbox.checked).toBe(true);
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Space on a focused switch toggles it instead of confirming', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    const readNow = document.body.querySelector(
+      '[data-preview-footer] [role="switch"]',
+    ) as HTMLInputElement;
+    expect(readNow, 'Read Now switch rendered').toBeTruthy();
+    expect(readNow.checked).toBe(true);
+    act(() => {
+      readNow.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    });
+    expect(readNow.checked).toBe(false);
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a focused non-primary button activates that button', async () => {
+    const onSynthesize = vi.fn();
+    const onCancel = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={onCancel}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Focus «Отмена» and press Enter: it must cancel, not synthesize.
+    const cancel = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Отмена',
+    ) as HTMLButtonElement;
+    expect(cancel, 'cancel button rendered').toBeTruthy();
+    act(() => {
+      cancel.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+
+  it('ArrowLeft does nothing when focus is outside the footer actions', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Blur the confirm button (focus leaves the footer): arrows stay inert.
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -479,6 +905,23 @@ describe('PreviewDialog regeneration mode', () => {
     expect(onSynthesize).not.toHaveBeenCalled();
   });
 
+  it('Enter confirms regeneration like the confirm button', async () => {
+    const onSynthesize = vi.fn();
+    renderRegen({ onSynthesize });
+
+    // Wait out the debounce: while normalization is in flight the confirm is
+    // disabled and Enter must not fire.
+    await vi.waitFor(
+      () => expect(confirmButton().disabled).toBe(false),
+      DEBOUNCE_WAIT,
+    );
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).toHaveBeenCalledTimes(1);
+    expect(onSynthesize).toHaveBeenCalledWith(TEXT, false, true, 'plain');
+  });
+
   it('keeps the confirm enabled when the stored text has an unreadable character', async () => {
     // The entry text cannot be edited here: blocking the only action would
     // make the entry unregenerable (preview-dialog spec, "Unreadable
@@ -602,6 +1045,21 @@ describe('PreviewDialog unreadable character', () => {
     expect(document.body.textContent).toContain('фит|квалити');
     expect(document.body.textContent).not.toContain('фит квалити');
     expect(confirmButton().disabled).toBe(true);
+  });
+
+  it('falls focus back to «Редактировать» while synthesis is blocked', async () => {
+    await renderDialog();
+    card();
+    // The confirm button is disabled by the unreadable card, so focus cannot
+    // land on it: the dialog claims «Редактировать» instead, so the user can
+    // fix the text with the keyboard.
+    await vi.waitFor(() => {
+      const edit = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Редактировать',
+      );
+      expect(document.activeElement, 'edit button focused').toBe(edit);
+      expect(confirmButton().disabled).toBe(true);
+    });
   });
 
   it('copies the bug prompt after dumping the source', async () => {
