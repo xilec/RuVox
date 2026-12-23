@@ -197,7 +197,7 @@ describe('PreviewDialog normalization explainer', () => {
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
-  it('Enter confirms synthesis when focus is outside interactive controls', async () => {
+  it('focuses the confirm button on open so Enter confirms synthesis', async () => {
     const onSynthesize = vi.fn();
     act(() => {
       root.render(
@@ -218,7 +218,14 @@ describe('PreviewDialog normalization explainer', () => {
       DEBOUNCE_WAIT,
     );
 
-    // No interactive control focused (activeElement is <body> after mount).
+    // The dialog moved focus to «Синтезировать» on open (the focus effect runs
+    // on a 0 ms timer after mount).
+    await vi.waitFor(() => {
+      const confirm = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Синтезировать',
+      );
+      expect(document.activeElement, 'confirm button focused').toBe(confirm);
+    });
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     });
@@ -343,6 +350,75 @@ describe('PreviewDialog normalization explainer', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     });
     expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('ArrowLeft/Right walk the footer action buttons from the focused one', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Focus starts on «Синтезировать» (the last footer action button).
+    await vi.waitFor(() => {
+      const confirm = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Синтезировать',
+      );
+      expect(document.activeElement).toBe(confirm);
+    });
+
+    // ArrowLeft moves to «Редактировать» (the button to its left).
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    const edit = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Редактировать',
+    );
+    expect(document.activeElement).toBe(edit);
+
+    // ArrowRight goes back to «Синтезировать».
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+    const confirm = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Синтезировать',
+    );
+    expect(document.activeElement).toBe(confirm);
+  });
+
+  it('ArrowLeft does nothing when focus is outside the footer actions', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Blur the confirm button (focus leaves the footer): arrows stay inert.
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

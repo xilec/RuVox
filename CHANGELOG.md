@@ -8,10 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
-- **Enter confirms in the preview dialog.** Pressing Enter while the
-  «Предпросмотр нормализации» window is open starts synthesis — the same action
-  as clicking «Синтезировать» / «Перегенерировать» — as long as no interactive
-  control (edit textarea, checkbox, switch, select, button) has focus.
+- **Enter confirms in the preview dialog.** Opening «Предпросмотр
+  нормализации» moves focus to «Синтезировать» / «Перегенерировать»: pressing
+  Enter starts synthesis, and Arrow Left/Right walk the dialog's action buttons
+  (Tab/Shift+Tab keep the native focus order).
 
 ### Fixed
 

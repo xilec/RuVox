@@ -196,6 +196,11 @@ export function PreviewDialog({
     height: INITIAL_H,
   });
 
+
+  // The primary action receives focus when the dialog opens, so Enter and the
+  // arrow/Tab walk start from it (preview-dialog spec, "Floating non-modal
+  // window").
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const leftPaneRef = useRef<HTMLPreElement>(null);
   const rightPaneRef = useRef<HTMLPreElement>(null);
   // The last extracted source string — the text `previewNormalize` saw and
@@ -301,13 +306,26 @@ export function PreviewDialog({
   const confirmStateRef = useRef({ loading, unreadable, isRegen });
   confirmStateRef.current = { loading, unreadable, isRegen };
 
+  // Focus the primary action when the dialog (re)opens or un-suppresses and the
+  // confirm button becomes enabled: while normalization is in flight the button
+  // is disabled and cannot take focus (browsers ignore focus() on disabled
+  // buttons), so the effect re-runs when `loading` flips. Enter and the
+  // arrow/Tab walk then start from «Синтезировать» / «Перегенерировать»
+  // (preview-dialog spec, "Floating non-modal window").
+  const confirmDisabled = loading || (unreadable !== null && !isRegen);
+  useEffect(() => {
+    if (!opened || suppressed || confirmDisabled) return;
+    const timer = window.setTimeout(() => confirmButtonRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [opened, suppressed, confirmDisabled]);
+
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
   // With the help popover open, ESC closes it first and only a second ESC
   // cancels the dialog. Enter confirms synthesis — the same path as clicking the
-  // confirm button — but only when it reaches the dialog itself: a focused
-  // interactive control (edit textarea, footer buttons, checkbox, switch, select)
-  // owns Enter natively, and the help popover takes precedence like with ESC.
+  // confirm button. Arrow Left/Right walk the footer actions (the primary
+  // action and the buttons to its left) so the user can pick an action without
+  // the mouse; Tab/Shift+Tab keep the native focus order.
   useEffect(() => {
     if (!opened || suppressed) return;
     const onKey = (e: KeyboardEvent) => {
@@ -319,23 +337,48 @@ export function PreviewDialog({
         onCancel();
         return;
       }
-      if (e.key !== 'Enter') return;
+      if (e.key === 'Enter') {
+        if (helpOpened) return;
+        const { loading: busy, unreadable: bad, isRegen: regen } =
+          confirmStateRef.current;
+        if (busy || (bad !== null && !regen)) return;
+        const active = document.activeElement;
+        // Enter belongs to a focused interactive control that gives it a
+        // meaning of its own (edit-mode textarea newlines, input/select fields,
+        // switch/checkbox toggles); everywhere else — including the primary
+        // action button, which receives focus on open — Enter confirms.
+        if (
+          active instanceof HTMLElement &&
+          (active.tagName === 'TEXTAREA' ||
+            active.tagName === 'INPUT' ||
+            active.tagName === 'SELECT' ||
+            active.getAttribute('role') === 'switch' ||
+            active.getAttribute('role') === 'checkbox')
+        ) {
+          return;
+        }
+        handleSynthesize();
+        return;
+      }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (helpOpened) return;
-      const { loading: busy, unreadable: bad, isRegen: regen } = confirmStateRef.current;
-      if (busy || (bad !== null && !regen)) return;
       const active = document.activeElement;
       if (
-        active instanceof HTMLElement &&
-        (active.tagName === 'TEXTAREA' ||
-          active.tagName === 'INPUT' ||
-          active.tagName === 'SELECT' ||
-          active.tagName === 'BUTTON' ||
-          active.getAttribute('role') === 'switch' ||
-          active.getAttribute('role') === 'checkbox')
+        !(active instanceof HTMLElement) ||
+        !(active.tagName === 'BUTTON' || active.closest('[data-preview-footer]'))
       ) {
         return;
       }
-      handleSynthesize();
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('[data-preview-footer] button'),
+      ).filter((b) => !b.disabled);
+      if (buttons.length === 0) return;
+      const index = buttons.indexOf(active as HTMLButtonElement);
+      if (index === -1) return;
+      e.preventDefault();
+      const delta = e.key === 'ArrowRight' ? 1 : -1;
+      const next = buttons[(index + delta + buttons.length) % buttons.length];
+      next.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -693,12 +736,14 @@ export function PreviewDialog({
 
             <Group
               className={classes.footer}
+              data-preview-footer
               gap="sm"
               wrap="wrap"
             >
               <Group gap="md" wrap="wrap">
                 <Tooltip label={isSingleSourceToken(selection) ? '' : tt('dictionary.quickadd.hint')} disabled={isSingleSourceToken(selection)}>
                   <Button
+                    data-preview-footer
                     variant="default"
                     size="xs"
                     data-quick-add-dictionary
@@ -757,17 +802,17 @@ export function PreviewDialog({
                 />
               </Group>
 
-              <Group className={classes.footerActions} gap="sm" align="center">
+              <Group className={classes.footerActions} data-preview-footer gap="sm" align="center">
                 <Switch
                   label={tt('preview.read_now')}
                   checked={playWhenReady}
                   onChange={(e) => setPlayWhenReady(e.currentTarget.checked)}
                 />
-                <Button variant="default" onClick={onCancel}>
+                <Button variant="default" data-preview-footer onClick={onCancel}>
                   {tt('common.cancel')}
                 </Button>
                 {!editMode && !isRegen && (
-                  <Button variant="outline" onClick={handleEdit}>
+                  <Button variant="outline" data-preview-footer onClick={handleEdit}>
                     {tt('preview.edit')}
                   </Button>
                 )}
@@ -776,6 +821,8 @@ export function PreviewDialog({
                     unregenerable (preview-dialog spec, "Unreadable
                     character"). */}
                 <Button
+                  ref={confirmButtonRef}
+                  data-preview-footer
                   onClick={handleSynthesize}
                   disabled={loading || (unreadable !== null && !isRegen)}
                   aria-describedby={
