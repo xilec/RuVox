@@ -124,12 +124,14 @@ function dispatchPaste(html: string, plain: string): void {
   target.remove();
 }
 
-/** Ctrl+Shift+V (and the Russian-layout counterpart) on the document. */
-function pressShiftPaste(key = 'V'): void {
+/** Ctrl+Shift+V on the document. `usePhysicalKeys` matches `event.code`, so
+ *  the synthetic event carries the physical key code, not the layout key. */
+function pressShiftPaste(): void {
   act(() => {
     document.documentElement.dispatchEvent(
       new KeyboardEvent('keydown', {
-        key,
+        key: 'v',
+        code: 'KeyV',
         ctrlKey: true,
         shiftKey: true,
         bubbles: true,
@@ -255,6 +257,57 @@ describe('paste validation', () => {
     expect(previewDialogOpen()).toBe(false);
   });
 
+  it('ingests an HTML flavor through extraction and records the html format', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'Вызови API', unreadable: null });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+
+    await act(async () => {
+      dispatchPaste('<p>Вызови <b>API</b></p>', 'Вызови API');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // The probe runs on the extracted text, not the raw markup.
+    expect(commands.previewNormalize).toHaveBeenCalledWith('Вызови API');
+    expect(commands.addTextEntry).toHaveBeenCalledWith(
+      'Вызови API',
+      true,
+      'html',
+      '<p>Вызови <b>API</b></p>',
+      'clipboard',
+      undefined,
+    );
+  });
+
+  it('falls back to the plain flavor when the markup yields no readable text', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'Вызови API', unreadable: null });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+
+    await act(async () => {
+      dispatchPaste('<nav>меню</nav>', 'Вызови API');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(commands.previewNormalize).toHaveBeenCalledWith('Вызови API');
+    expect(commands.addTextEntry).toHaveBeenCalledWith(
+      'Вызови API',
+      true,
+      'plain',
+      undefined,
+      'clipboard',
+      undefined,
+    );
+  });
+
   it('surfaces the error and adds nothing when the probe itself fails', async () => {
     await mountShell();
     commands.previewNormalize = vi.fn().mockRejectedValue(new Error('pipeline down'));
@@ -321,7 +374,7 @@ describe('paste validation', () => {
     await mountShell();
 
     await act(async () => {
-      pressShiftPaste('Ю');
+      pressShiftPaste();
       await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();

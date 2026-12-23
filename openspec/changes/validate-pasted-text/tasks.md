@@ -12,8 +12,8 @@
 
 - [x] 2.1 Extract the Add button's clipboard flow into a shared
   `runAddFlow()` (probe both flavors, resolve the action with the real gate)
-  and register `Ctrl+Shift+V` / `Cmd+Shift+V` (plus the Russian-layout
-  `mod+Shift+Ю`) on it through `useHotkeys`.
+  and register `Ctrl+Shift+V` / `Cmd+Shift+V` on it through `useHotkeys`
+  with `usePhysicalKeys`, so one binding covers every layout.
 - [x] 2.2 Reuse the existing `preview.unreadable.title` /
   `preview.unreadable.character` catalog keys for the notification (same
   facts as the dialog card); no new strings were needed.

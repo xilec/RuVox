@@ -114,27 +114,30 @@ export function AppShell() {
 
   // Ctrl+F / Cmd+F focuses the queue search field. preventDefault stops the
   // webview's built-in "find in page" behaviour so the hotkey is consistent
-  // across platforms. Ctrl+Shift+V / Cmd+Shift+V runs the gated Add flow on
-  // the clipboard (preview-dialog spec, "Add flow gating"): the preview dialog
-  // opens when `preview_dialog_enabled` is on. The Russian-layout counterpart
-  // keeps it working without switching layouts (same rule as mod+а above).
-  useHotkeys(
+  // across platforms. The search hotkeys keep Mantine's default ignore list:
+  // they must not fire while an input holds focus.
+  useHotkeys([
     [
-      [
-        'mod+F',
-        () => searchInputRef.current?.focus(),
-        { preventDefault: true },
-      ],
-      [
-        'mod+а',
-        () => searchInputRef.current?.focus(),
-        { preventDefault: true },
-      ],
-      ['mod+shift+V', () => void runAddFlow(), { preventDefault: true }],
-      ['mod+shift+Ю', () => void runAddFlow(), { preventDefault: true }],
+      'mod+F',
+      () => searchInputRef.current?.focus(),
+      { preventDefault: true },
     ],
-    // The paste hotkeys must fire while the search field or another input
-    // holds focus — the paste listener skips input targets on its own.
+    [
+      'mod+а',
+      () => searchInputRef.current?.focus(),
+      { preventDefault: true },
+    ],
+  ]);
+
+  // Ctrl+Shift+V / Cmd+Shift+V runs the gated Add flow on the clipboard
+  // (preview-dialog spec, "Add flow gating"): the preview dialog opens when
+  // `preview_dialog_enabled` is on. `usePhysicalKeys` compares `event.code`
+  // (`KeyV`), so one binding covers every layout — the Russian counterpart
+  // would otherwise have to name the character the V key produces under ЙЦУКЕН.
+  // The empty ignore list lets the hotkey fire from inputs too: the paste
+  // listener skips input targets on its own.
+  useHotkeys(
+    [['mod+shift+V', () => void runAddFlow(), { preventDefault: true, usePhysicalKeys: true }]],
     [],
   );
 

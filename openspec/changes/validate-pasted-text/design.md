@@ -63,19 +63,21 @@ The `empty` arm stays silent: a passive paste must not nag with
 
 ### 3. `Ctrl+Shift+V` — the gated Add flow
 
-`useHotkeys` gains `mod+shift+V` (and the Russian-layout `mod+Shift+Ю`), whose
-handler reads the clipboard through the plugin and runs `resolveAddAction` with
-the real gate — the same code the Add button runs. Extracting that body into
-`runAddFlow()` shared by the button and the hotkey keeps one decision source
-instead of a copy.
+`useHotkeys` gains `mod+shift+V` with `usePhysicalKeys` (it matches
+`event.code` = `KeyV`), so one layout-independent binding covers every
+keyboard — a per-layout character binding would have to name the key the V
+key produces under ЙЦУКЕН. Its handler reads the clipboard through the plugin
+and runs `resolveAddAction` with the real gate — the same code the Add button
+runs. Extracting that body into `runAddFlow()` shared by the button and the
+hotkey keeps one decision source instead of a copy.
 
 ### 4. Strings
 
-Two new catalog keys: `preview.paste.unreadable.title` /
-`preview.paste.unreadable.message` (RU/EN). The message reuses the same facts
-as the dialog card — character, code point, line and column — through
-`formatCodepoint`, so the notification and the card never disagree.
-
+Superseded by tasks 2.2: the implementation reuses the existing
+`preview.unreadable.title` / `preview.unreadable.character` catalog keys
+(RU/EN) instead of new `preview.paste.*` ones. The notification carries the
+same facts as the dialog card — character, code point, line and column —
+through `formatCodepoint`, so the notification and the card never disagree.
 ### Chosen alternatives
 
 - *A dedicated backend `validate_text` command* — rejected: `preview_normalize`
