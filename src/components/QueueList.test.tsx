@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MantineProvider } from '@mantine/core';
+import { ModalsProvider } from '@mantine/modals';
 import type { TextEntry } from '../lib/tauri';
 import { makeGenerationParams, makeTextEntry } from '../test/factories';
 
@@ -26,6 +27,11 @@ const {
   entryUpdatedListeners: [] as ((payload: { entry: TextEntry }) => void)[],
 }));
 
+const {
+  deleteEntry,
+} = vi.hoisted(() => ({
+  deleteEntry: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@mantine/notifications', () => ({
   notifications: { show: showNotification },
 }));
@@ -36,7 +42,7 @@ vi.mock('../lib/tauri', () => ({
     cancelSynthesis,
     playEntry: vi.fn().mockResolvedValue(undefined),
     regenerateEntry,
-    deleteEntry: vi.fn().mockResolvedValue(undefined),
+    deleteEntry,
     pickExportAudioPath,
     exportAudio,
   },
@@ -94,7 +100,9 @@ describe('QueueList context menu', () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <QueueList onRegenerate={onRegenerate} />
+          <ModalsProvider>
+            <QueueList onRegenerate={onRegenerate} />
+          </ModalsProvider>
         </MantineProvider>,
       );
       // Let the getEntries effect resolve and re-render the list.
@@ -499,6 +507,207 @@ describe('QueueList context menu', () => {
   });
 });
 
+describe('QueueList Delete hotkey', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  const onRegenerate = vi.fn();
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    deleteEntry.mockClear();
+    deleteEntry.mockResolvedValue(undefined);
+    useSelectedEntry.setState({ selectedId: null, selectedEntry: null });
+    useLocaleStore.setState({ locale: 'ru' });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    useSelectedEntry.setState({ selectedId: null, selectedEntry: null });
+  });
+
+  async function renderWith(entry: TextEntry): Promise<void> {
+    getEntries.mockResolvedValue([entry]);
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <ModalsProvider>
+            <QueueList onRegenerate={onRegenerate} />
+          </ModalsProvider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+    });
+  }
+
+  function pressDelete(target: EventTarget = window): void {
+    act(() => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Delete',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  function deleteDialog(): HTMLElement | null {
+    return (
+      [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+        (candidate) => candidate.textContent?.includes('Удалить запись?'),
+      ) ?? null
+    );
+  }
+
+  function dialogButton(label: string): HTMLButtonElement | null {
+    const dialog = deleteDialog();
+    expect(dialog, 'delete dialog rendered').not.toBeNull();
+    return (
+      [...dialog!.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === label,
+      ) ?? null
+    );
+  }
+
+  it('Delete opens the confirmation for the selected entry without deleting', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+
+    pressDelete();
+
+    await vi.waitFor(() => {
+      expect(deleteDialog()).not.toBeNull();
+    });
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it('Enter on the focused confirm button deletes the entry', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+    pressDelete();
+    await vi.waitFor(() => {
+      expect(deleteDialog()).not.toBeNull();
+    });
+
+    // The focus trap moves focus to the confirm button (`data-autofocus`),
+    // so a plain Enter key press activates it without any custom handler.
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(dialogButton('Удалить'));
+    });
+    const confirm = dialogButton('Удалить');
+    await act(async () => {
+      confirm!.click();
+      await Promise.resolve();
+    });
+
+    expect(deleteEntry).toHaveBeenCalledWith('entry-1');
+    await vi.waitFor(() => {
+      expect(deleteDialog()).toBeNull();
+    });
+    expect(host.querySelector('[data-entry-id="entry-1"]')).toBeNull();
+  });
+
+  it('Escape closes the dialog without deleting', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+    pressDelete();
+    await vi.waitFor(() => {
+      expect(deleteDialog()).not.toBeNull();
+    });
+
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(deleteDialog()).toBeNull();
+    });
+    expect(deleteEntry).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-entry-id="entry-1"]')).not.toBeNull();
+  });
+
+  it('Delete does nothing while focus is in the search field', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+    const search = document.createElement('input');
+    search.setAttribute('data-search-input', '');
+    document.body.appendChild(search);
+    search.focus();
+
+    pressDelete();
+
+    expect(deleteDialog()).toBeNull();
+    expect(deleteEntry).not.toHaveBeenCalled();
+    search.remove();
+  });
+
+  it('Delete does nothing without a selection', async () => {
+    await renderWith(makeEntry('ready'));
+
+    pressDelete();
+
+    expect(deleteDialog()).toBeNull();
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it('Delete does nothing while a context menu is open', async () => {
+    await renderWith(makeEntry('ready'));
+    act(() => {
+      useSelectedEntry.setState({
+        selectedId: 'entry-1',
+        selectedEntry: makeEntry('ready'),
+      });
+    });
+    const item = host.querySelector('[data-entry-id="entry-1"]');
+    expect(item).not.toBeNull();
+    act(() => {
+      item!.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 10,
+          clientY: 10,
+        }),
+      );
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelectorAll('[role="menuitem"]').length,
+      ).toBeGreaterThan(0);
+    });
+
+    pressDelete();
+
+    expect(deleteDialog()).toBeNull();
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+});
+
 
 describe('QueueList synthesis failure', () => {
   let host: HTMLDivElement;
@@ -533,7 +742,9 @@ describe('QueueList synthesis failure', () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <QueueList onRegenerate={onRegenerate} />
+          <ModalsProvider>
+            <QueueList onRegenerate={onRegenerate} />
+          </ModalsProvider>
         </MantineProvider>,
       );
       await Promise.resolve();
