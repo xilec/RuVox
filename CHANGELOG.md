@@ -14,9 +14,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 - **Paste validation on the `Ctrl+V` hotkey.** A paste now runs the active
   engine's readability probe before the entry is created: a character the
-  engine cannot read blocks the ingestion with a red notification instead of
-  being synthesized. `Ctrl+Shift+V` (`Cmd+Shift+V`) runs the Add flow with the
-  preview-dialog gate, like the Add button.
+  engine cannot read blocks the ingestion and opens a modal with the same
+  unreadable-character card and report actions as the normalization preview.
+  `Ctrl+Shift+V` (`Cmd+Shift+V`) runs the Add flow with the preview-dialog
+  gate, like the Add button.
 
 ### Fixed
 

@@ -59,15 +59,17 @@ the dialog.
 
 The two paste hotkeys SHALL be the two ways in:
 
-- `Ctrl+V` (`Cmd+V`) — the fast path. It SHALL NOT open the dialog and SHALL
-  NOT create an entry before validating: the text that would be synthesized
-  (the extracted text for an HTML flavor, the plain flavor otherwise) SHALL
-  first be run through the same readability probe the dialog uses
-  (`commands.previewNormalize`). A reported unreadable character SHALL block
-  the ingestion and surface one red notification naming the character, its
-  code point and its 1-based line and column; a probe failure SHALL surface
-  its own error notification. In both cases no entry is created and no
-  synthesis starts.
+- `Ctrl+V` (`Cmd+V`) — the fast path. It SHALL NOT open the preview dialog
+  and SHALL NOT create an entry before validating: the text that would be
+  synthesized (the extracted text for an HTML flavor, the plain flavor
+  otherwise) SHALL first be run through the same readability probe the dialog
+  uses (`commands.previewNormalize`). A reported unreadable character SHALL
+  block the ingestion and open a modal carrying the dialog's own
+  unreadable-character card — the character, its code point, its 1-based line
+  and column, the source snippet, and the «Скопировать промпт ошибки» /
+  «Сообщить об ошибке» actions — dismissable by Escape or its close button;
+  a probe failure SHALL surface its own error notification. In both cases no
+  entry is created and no synthesis starts.
 - `Ctrl+Shift+V` (`Cmd+Shift+V`) — the gated path. It SHALL run the Add flow
   with the `preview_dialog_enabled` gate exactly like the Add button: the
   dialog opens when the gate is on, direct ingestion when it is off.
@@ -130,15 +132,20 @@ belongs to the explicit Add click.
 
 - GIVEN the clipboard holds plain text the active engine cannot read
 - WHEN the user presses `Ctrl+V` in the main window
-- THEN no entry is created, no synthesis starts, and one red notification
-  names the unreadable character with its code point and position
-
+- THEN no entry is created, no synthesis starts, and a modal shows the
+  unreadable-character card with the character, its code point, its position
+  and the two report actions
 #### Scenario: Fast paste ingests readable text without a dialog
 
 - GIVEN the clipboard holds text the active engine reads
 - WHEN the user presses `Ctrl+V` in the main window
 - THEN the entry is created directly and the preview dialog never opens
 
+#### Scenario: The paste-error modal closes on Escape
+
+- GIVEN the paste-error modal is open for a refused paste
+- WHEN the user presses Escape
+- THEN the modal closes and no entry is created
 #### Scenario: Shift-paste opens the dialog when the gate is on
 
 - GIVEN `preview_dialog_enabled` is `true`

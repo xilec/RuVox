@@ -9,25 +9,18 @@ import {
   Popover,
   Portal,
   Select,
-  Stack,
   Switch,
   Text,
   Textarea,
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { Rnd } from 'react-rnd';
 import classes from './PreviewDialog.module.css';
 import { commands } from '../lib/tauri';
 import type { EngineKind, EntryFormat, UnreadableCharacter } from '../lib/tauri';
-import {
-  fileIssueUrl,
-  formatBugPrompt,
-  formatCodepoint,
-  inlineIssueUrl,
-} from '../lib/previewReport';
+import { UnreadableReportCard } from './UnreadableReportCard';
 import { formatError } from '../lib/errors';
 import { useT } from '../lib/i18n';
 import { isSingleSourceToken } from '../lib/userDictionary';
@@ -96,8 +89,6 @@ const MIN_W = 560;
 const MIN_H = 380;
 const DEBOUNCE_MS = 1000;
 
-/** One notification id, so a repeated attempt updates the hint in place. */
-const REPORT_ATTACH_NOTIFICATION_ID = 'preview-report-attach';
 
 /** Deep link targets for the help affordance — the README normalization
  *  section in the language matching the UI (see the README language policy:
@@ -163,9 +154,6 @@ export function PreviewDialog({
   suppressed = false,
 }: PreviewDialogProps) {
   const tt = useT();
-  // Guards the two report buttons: a double click must not write a second
-  // dump or fire two toasts.
-  const [reportBusy, setReportBusy] = useState(false);
   const isRegen = mode === 'regenerate';
   const [editedText, setEditedText] = useState<string>(text);
   // 'auto' is the selector state, not an entry format: the effective format
@@ -199,8 +187,9 @@ export function PreviewDialog({
   const leftPaneRef = useRef<HTMLPreElement>(null);
   const rightPaneRef = useRef<HTMLPreElement>(null);
   // The last extracted source string — the text `previewNormalize` saw and
-  // the one every position in the report refers to.
-  const sourceRef = useRef('');
+  // the one every position in the report refers to. State, not a ref: the
+  // card renders it, and a ref read during render would miss the update.
+  const [sourceText, setSourceText] = useState('');
   // Ping-pong protection by value, not by timing: a scroll event echoed from
   // the pane we just wrote arrives on a different frame in WKWebView than in
   // Chromium, so an rAF-cleared flag can miss it and drift both panes back.
@@ -263,7 +252,7 @@ export function PreviewDialog({
     const source = previewTextFor(editedText, effectiveFormat);
     // The report needs the exact string the positions refer to, which is the
     // extracted text, not the raw clipboard/edited text.
-    sourceRef.current = source;
+    setSourceText(source);
     if (!source.trim()) {
       setNormalized('');
       setUnreadable(null);
@@ -339,127 +328,6 @@ export function PreviewDialog({
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
   }
 
-  /** Dump the preview source to `bug-reports/`, reporting a failure itself. */
-  async function dumpSource(text: string): Promise<string | null> {
-    try {
-      return await commands.savePreviewSource(text);
-    } catch (err) {
-      notifications.show({
-        title: tt('errors.title'),
-        message: tt('preview.report.failed', [formatError(err)]),
-        color: 'red',
-      });
-      return null;
-    }
-  }
-
-  /** «Скопировать промпт ошибки»: dump the source, copy the prompt. */
-  async function handleCopyReport() {
-    if (!unreadable || reportBusy) return;
-    setReportBusy(true);
-    try {
-      const path = await dumpSource(sourceRef.current);
-      if (!path) return;
-      const prompt = formatBugPrompt(unreadable, path);
-      try {
-        await writeText(prompt);
-        notifications.show({
-          title: tt('preview.report.title'),
-          message: tt('preview.report.copied', [path]),
-          color: 'green',
-        });
-      } catch (err) {
-        // The dump exists even when the clipboard does not accept it, so say
-        // where it is instead of claiming the report failed.
-        notifications.show({
-          title: tt('errors.title'),
-          message: tt('preview.report.copy_failed', [path, formatError(err)]),
-          color: 'red',
-        });
-      }
-    } finally {
-      setReportBusy(false);
-    }
-  }
-
-  /** Reveal the dumped file in the platform file manager, file selected. */
-  async function revealReportFile(path: string) {
-    try {
-      await revealItemInDir(path);
-      notifications.hide(REPORT_ATTACH_NOTIFICATION_ID);
-    } catch (err) {
-      notifications.show({
-        title: tt('errors.title'),
-        message: tt('preview.report.reveal_failed', [formatError(err)]),
-        color: 'red',
-      });
-    }
-  }
-
-  /**
-   * Long-source branch of «Сообщить об ошибке»: the form URL cannot carry the
-   * file, so keep the path and the reveal action on screen while the reporter
-   * is in the browser.
-   */
-  function showAttachHint(path: string) {
-    notifications.show({
-      id: REPORT_ATTACH_NOTIFICATION_ID,
-      title: tt('preview.report.title'),
-      color: 'blue',
-      autoClose: false,
-      message: (
-        <Stack gap="xs">
-          <Text size="sm">{tt('preview.report.attach_hint', [path])}</Text>
-          <Button
-            size="xs"
-            variant="light"
-            onClick={() => void revealReportFile(path)}
-          >
-            {tt('preview.report.show_file')}
-          </Button>
-        </Stack>
-      ),
-    });
-  }
-
-  /**
-   * «Сообщить об ошибке»: inline the source when the form URL fits, otherwise
-   * save it and hand the reporter a drag-and-drop attachment.
-   */
-  async function handleReportIssue() {
-    if (!unreadable || reportBusy) return;
-    setReportBusy(true);
-    // A previous attempt's hint points at a file saved for older text.
-    notifications.hide(REPORT_ATTACH_NOTIFICATION_ID);
-    try {
-      const source = sourceRef.current;
-      const inline = inlineIssueUrl(unreadable, source);
-      if (inline) {
-        try {
-          await openUrl(inline);
-          return;
-        } catch {
-          // The form URL did not open (no browser handler, or an OS-side URL
-          // limit). Fall through to the saved file so the reporter still
-          // gets the source and the attach hint.
-        }
-      }
-      const path = await dumpSource(source);
-      if (!path) return;
-      // Show the hint before opening the form: when the opener fails, the
-      // path and the reveal action are already on screen.
-      showAttachHint(path);
-      await openUrl(fileIssueUrl(unreadable, path));
-    } catch (err) {
-      notifications.show({
-        title: tt('errors.title'),
-        message: tt('preview.report.open_failed', [formatError(err)]),
-        color: 'red',
-      });
-    } finally {
-      setReportBusy(false);
-    }
-  }
 
   function handleEdit() {
     setEditMode(true);
@@ -625,50 +493,11 @@ export function PreviewDialog({
                     <Loader size="sm" />
                   </div>
                 ) : unreadable ? (
-                  <div
-                    id="preview-unreadable"
-                    role="alert"
-                    className={classes.unreadablePane}
-                    data-testid="preview-unreadable"
-                  >
-                    <Text fw={600} c="red" size="sm">
-                      {tt('preview.unreadable.title')}
-                    </Text>
-                    <Text size="sm">
-                      {tt('preview.unreadable.character', [
-                        unreadable.character,
-                        formatCodepoint(unreadable.codepoint),
-                        unreadable.source_line,
-                        unreadable.source_column,
-                      ])}
-                    </Text>
-                    <Text
-                      size="xs"
-                      ff="monospace"
-                      className={classes.unreadableSnippet}
-                    >
-                      {unreadable.source_snippet}
-                    </Text>
-                    <Group gap="xs" mt="xs">
-                      <Button
-                        size="xs"
-                        variant="light"
-                        color="red"
-                        onClick={handleCopyReport}
-                        disabled={reportBusy}
-                      >
-                        {tt('preview.report.copy')}
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="default"
-                        onClick={handleReportIssue}
-                        disabled={reportBusy}
-                      >
-                        {tt('preview.report.issue')}
-                      </Button>
-                    </Group>
-                  </div>
+                  <UnreadableReportCard
+                    unreadable={unreadable}
+                    source={sourceText}
+                    variant="pane"
+                  />
                 ) : (
                   <pre
                     ref={rightPaneRef}

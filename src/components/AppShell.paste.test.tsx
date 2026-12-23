@@ -232,7 +232,7 @@ describe('paste validation', () => {
     expect(previewDialogOpen()).toBe(false);
   });
 
-  it('blocks the entry and notifies when the engine cannot read the pasted text', async () => {
+  it('blocks the entry and opens the error modal when the engine cannot read the pasted text', async () => {
     await mountShell();
     commands.previewNormalize = vi
       .fn()
@@ -246,15 +246,45 @@ describe('paste validation', () => {
       await Promise.resolve();
     });
 
-    expect(showNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Символ вне алфавита движка',
-        message: 'Символ «|» (U+007C) движок не прочитает. Строка 3, колонка 5.',
-        color: 'red',
-      }),
-    );
+    // The refusal is a modal with the dialog's own card, not a toast.
+    const card = document.body.querySelector('[data-testid="preview-unreadable"]');
+    expect(card, 'paste-error card rendered').toBeTruthy();
+    expect(card?.textContent).toContain('Символ «|» (U+007C) движок не прочитает. Строка 3, колонка 5.');
+    expect(card?.textContent).toContain('фит|квалити');
+    expect(showNotification).not.toHaveBeenCalled();
     expect(commands.addTextEntry).not.toHaveBeenCalled();
     expect(previewDialogOpen()).toBe(false);
+  });
+
+  it('closes the error modal on Escape', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'фит квалити', unreadable: UNREADABLE });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+
+    await act(async () => {
+      dispatchPaste('', 'фит|квалити');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      document.body.querySelector('[data-testid="preview-unreadable"]'),
+      'modal opened',
+    ).toBeTruthy();
+
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(
+      document.body.querySelector('[data-testid="preview-unreadable"]'),
+      'modal closed by Escape',
+    ).toBeNull();
+    expect(commands.addTextEntry).not.toHaveBeenCalled();
   });
 
   it('ingests an HTML flavor through extraction and records the html format', async () => {

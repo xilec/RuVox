@@ -53,8 +53,9 @@ tags it never sees.
 `direct-html` arms:
 
 - probe answers `null` → ingest exactly as today;
-- probe answers an `UnreadableCharacter` → one red notification
-  (`preview.paste.unreadable`), `pending` released, nothing added;
+- probe answers an `UnreadableCharacter` → open `PasteErrorDialog` carrying
+  the dialog's own `UnreadableReportCard` (the same component, extracted out
+  of `PreviewDialog`), `pending` released, nothing added;
 - the probe rejects → the existing red error notification
   (`formatError(err)`), nothing added.
 
@@ -75,9 +76,9 @@ hotkey keeps one decision source instead of a copy.
 
 Superseded by tasks 2.2: the implementation reuses the existing
 `preview.unreadable.title` / `preview.unreadable.character` catalog keys
-(RU/EN) instead of new `preview.paste.*` ones. The notification carries the
-same facts as the dialog card — character, code point, line and column —
-through `formatCodepoint`, so the notification and the card never disagree.
+(RU/EN) instead of new `preview.paste.*` ones. The paste-error modal shows
+the dialog's own card, so the facts — character, code point, line, column and
+snippet — come from one component and cannot disagree with it.
 ### Chosen alternatives
 
 - *A dedicated backend `validate_text` command* — rejected: `preview_normalize`
@@ -97,7 +98,7 @@ through `formatCodepoint`, so the notification and the card never disagree.
 
 - New `src/components/AppShell.paste.test.tsx` (jsdom, real timers):
   - `Ctrl+V` with a readable probe result ingests and adds no dialog;
-  - `Ctrl+V` with an unreadable probe result shows the red notification and
+  - `Ctrl+V` with an unreadable probe result opens the paste-error modal and
     calls neither `addTextEntry` nor synthesis;
   - `Ctrl+V` whose probe rejects surfaces the error and adds nothing;
   - `Ctrl+Shift+V` with the gate on opens the preview dialog and creates no

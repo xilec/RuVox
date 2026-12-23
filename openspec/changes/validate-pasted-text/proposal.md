@@ -14,8 +14,10 @@ click and stays silent when added by hotkey.
 - `Ctrl+V` (`Cmd+V`) keeps ingesting directly, but first runs the same
   readability probe the preview dialog uses (`commands.previewNormalize` on the
   text that would be synthesized). A reported unreadable character blocks the
-  ingestion and surfaces one red notification naming the character, its code
-  point and its position; a normalization failure surfaces its own error.
+  ingestion and opens a modal carrying the dialog's own unreadable-character
+  card — the character, its code point, its position, the source snippet and
+  the «Скопировать промпт ошибки» / «Сообщить об ошибке» actions; a
+  normalization failure surfaces its own error notification.
   Nothing is added to the queue and no synthesis starts.
 - `Ctrl+Shift+V` (`Cmd+Shift+V`) becomes the "validated paste with the dialog":
   it runs the Add flow with the `preview_dialog_enabled` gate — dialog open
@@ -44,9 +46,14 @@ click and stays silent when added by hotkey.
 
 - `src/components/AppShell.tsx` — paste handler split into the validating
   direct path and the gated `Ctrl+Shift+V` path; a shared probe helper.
+- `src/dialogs/UnreadableReportCard.tsx` (+ `.module.css`) — new: the
+  unreadable-character card and its two report actions, extracted from
+  `PreviewDialog` so the paste modal and the dialog share one implementation.
+- `src/dialogs/PasteErrorDialog.tsx` — new: the modal that shows the card for
+  a refused paste.
 - `src/components/AppShell.paste.test.tsx` — new: paste validation, blocking
   and the gated variant.
-- `src/i18n/ru.ts`, `src/i18n/en.ts` — the notification strings.
+- `src/i18n/ru.ts`, `src/i18n/en.ts` — reused as-is: the card's strings.
 - `docs/user-guide.md` — the hotkey table and the "Добавление текста" section.
 - `CHANGELOG.md` — an `[Unreleased]` entry.
 - No backend, IPC, storage, TTS or normalization changes: the probe reuses the
