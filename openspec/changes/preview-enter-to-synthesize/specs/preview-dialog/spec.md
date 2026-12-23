@@ -1,0 +1,78 @@
+# Delta: preview-dialog — Enter confirms synthesis
+
+## MODIFIED Requirements
+
+### Requirement: Floating non-modal window
+
+The system SHALL implement the dialog as a floating, non-modal window via `react-rnd` inside a Mantine `Portal`, so it sits above the app (z-index `--ruvox-preview-z`, below Mantine notifications) without blocking the UI underneath.
+
+The `Rnd` element SHALL be anchored inside a viewport-sized fixed container (`.viewportContainer`, `position: fixed; inset: 0; pointer-events: none`) so that its `(x, y)` coordinates are viewport coordinates regardless of document scroll. The window SHALL be draggable by its header ("Предпросмотр нормализации") and resizable from any edge or corner, with a minimum size of 560×380, an initial size of 900×620, centered on every open.
+
+Pressing ESC SHALL close the dialog, equivalent to Cancel. The header close button SHALL behave the same way.
+
+While the dialog is open, pressing Enter SHALL confirm synthesis — the same action as clicking «Синтезировать» (add mode) or «Перегенерировать» (regeneration mode) — provided the confirm button is enabled (normalization is not loading, and no unreadable-character card blocks the add mode). Enter SHALL NOT confirm when:
+
+- the help popover is open (it is dismissed by ESC first, like the close flow);
+- the focused element is an interactive control that owns Enter itself: a `TEXTAREA`, `INPUT`, `SELECT`, `BUTTON`, or an element with `role="switch"` or `role="checkbox"`. Enter then keeps its native behavior in that control (edit-mode newlines, activating the focused button, toggling the focused switch/checkbox), and the dialog ignores it.
+
+The dialog SHALL NOT move focus to the confirm button on open; Enter is handled at the dialog level, so no visible focus ring appears.
+
+#### Scenario: Geometry resets on each open
+
+- GIVEN the user previously moved and resized the dialog, then closed it
+- WHEN the dialog is opened again
+- THEN it reappears centered at 900×620, with edit mode off, "Read Now" on, and both checkboxes unchecked
+
+#### Scenario: ESC cancels
+
+- GIVEN the dialog is open
+- WHEN the user presses ESC
+- THEN the dialog closes and no entry is added to the queue
+
+#### Scenario: Enter confirms synthesis
+
+- GIVEN the dialog is open and the confirm button is enabled
+- WHEN the user presses Enter with focus outside any interactive control
+- THEN the dialog confirms exactly like clicking «Синтезировать» / «Перегенерировать», and the confirmation handler runs once
+
+#### Scenario: Enter from the edit textarea does not confirm
+
+- GIVEN the dialog is open in edit mode with the textarea focused
+- WHEN the user presses Enter
+- THEN no confirmation happens and the textarea keeps its native Enter behavior
+
+#### Scenario: Enter does nothing while normalization is loading
+
+- GIVEN the dialog is open and the debounced normalization is in flight (confirm disabled)
+- WHEN the user presses Enter
+- THEN no confirmation happens
+
+### Requirement: Synthesis confirmation
+
+When "Синтезировать" is pressed in the Add/import mode, the system SHALL:
+
+1. Use `editedText.trim()` when in edit mode, otherwise the original clipboard text; an empty edited result MUST fall back to the original text.
+2. If "Больше не показывать этот диалог" is checked, call `commands.updateConfig({ preview_dialog_enabled: false })` and update the cached config in `AppShell`.
+3. Close the dialog and call `commands.addTextEntry(finalText, playWhenReady)`, selecting the new entry and showing a confirmation notification.
+
+Pressing Enter is equivalent to pressing the confirm button: it runs the same confirmation path (see "Floating non-modal window" for when Enter confirms).
+
+The preview dialog SHALL be the only place in the UI where the user can edit source text before synthesis; after confirmation the text is stored as the entry's immutable `original_text`. The regeneration confirm is governed by "Regeneration preview" — it re-runs synthesis for the stored `original_text` instead of creating an entry.
+
+#### Scenario: Edited text is synthesized
+
+- GIVEN the user edited the text and left "Read Now" ON
+- WHEN the user clicks "Синтезировать"
+- THEN the dialog closes, `addTextEntry` receives the trimmed edited text with `playWhenReady = true`, and the new entry becomes selected
+
+#### Scenario: Opt-out persists
+
+- GIVEN "Больше не показывать этот диалог" is checked
+- WHEN the user clicks "Синтезировать"
+- THEN `commands.updateConfig({ preview_dialog_enabled: false })` is issued, and the next Add click skips the dialog
+
+#### Scenario: Enter confirms with the same payload as the button
+
+- GIVEN the dialog is open in add mode with the confirm button enabled
+- WHEN the user presses Enter
+- THEN the confirmation runs with the same final text, skip flag, play-when-ready state, and source format as a click on "Синтезировать"

@@ -93,6 +93,10 @@ describe('PreviewDialog normalization explainer', () => {
     );
     return el instanceof HTMLButtonElement ? el : null;
   }
+  /** The preview request is debounced by 1 s of real window.setTimeout —
+   *  fake timers don't reach it in jsdom, so the suite polls with waitFor. */
+  const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
+
 
   it('shows the explainer line on open', () => {
     render();
@@ -193,7 +197,34 @@ describe('PreviewDialog normalization explainer', () => {
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+  it('Enter confirms synthesis when focus is outside interactive controls', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    // Wait out the 1 s debounce: while normalization is in flight the confirm
+    // button is disabled and Enter must not fire.
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
 
+    // No interactive control focused (activeElement is <body> after mount).
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).toHaveBeenCalledTimes(1);
+    expect(onSynthesize).toHaveBeenCalledWith(TEXT, false, true, 'plain');
+  });
   it('ESC does nothing while suppressed and works again once unsuppressed', () => {
     const onCancel = vi.fn();
     const renderDialog = (suppressed: boolean) =>
@@ -225,6 +256,93 @@ describe('PreviewDialog normalization explainer', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+
+  it('Enter while normalization is loading does not confirm', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    // Immediately after render the debounced request is still in flight.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter from a focused textarea does not confirm', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Enter edit mode and focus the textarea: Enter belongs to it.
+    const edit = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Редактировать',
+    );
+    expect(edit, 'edit button rendered').toBeTruthy();
+    act(() => {
+      edit!.click();
+    });
+    const textarea = document.body.querySelector('textarea');
+    expect(textarea, 'edit textarea rendered').toBeTruthy();
+    act(() => {
+      textarea!.focus();
+      textarea!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter does not confirm while the help popover is open', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    const button = helpButton();
+    expect(button).toBeTruthy();
+    act(() => {
+      button!.click();
+    });
+    expect(document.body.textContent).toContain('Переписывается всё');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
   });
 });
 
@@ -347,6 +465,23 @@ describe('PreviewDialog regeneration mode', () => {
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
+  it('Enter confirms regeneration like the confirm button', async () => {
+    const onSynthesize = vi.fn();
+    renderRegen({ onSynthesize });
+
+    // Wait out the debounce: while normalization is in flight the confirm is
+    // disabled and Enter must not fire.
+    await vi.waitFor(
+      () => expect(confirmButton().disabled).toBe(false),
+      DEBOUNCE_WAIT,
+    );
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).toHaveBeenCalledTimes(1);
+    expect(onSynthesize).toHaveBeenCalledWith(TEXT, false, true, 'plain');
   });
 
   it('keeps the confirm enabled when the stored text has an unreadable character', async () => {

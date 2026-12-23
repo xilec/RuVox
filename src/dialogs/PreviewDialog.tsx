@@ -298,20 +298,41 @@ export function PreviewDialog({
   // ESC closes the floating window (mantine Modal used to handle this; non-modal
   // react-rnd has no built-in handler, so we bind one manually while opened).
   // With the help popover open, ESC closes it first and only a second ESC
-  // cancels the dialog.
+  // cancels the dialog. Enter confirms synthesis — the same path as clicking the
+  // confirm button — but only when it reaches the dialog itself: a focused
+  // interactive control (edit textarea, footer buttons, checkbox, switch, select)
+  // owns Enter natively, and the help popover takes precedence like with ESC.
   useEffect(() => {
     if (!opened || suppressed) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (helpOpened) {
-        setHelpOpened(false);
+      if (e.key === 'Escape') {
+        if (helpOpened) {
+          setHelpOpened(false);
+          return;
+        }
+        onCancel();
         return;
       }
-      onCancel();
+      if (e.key !== 'Enter') return;
+      if (helpOpened) return;
+      if (loading || (unreadable !== null && !isRegen)) return;
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === 'TEXTAREA' ||
+          active.tagName === 'INPUT' ||
+          active.tagName === 'SELECT' ||
+          active.tagName === 'BUTTON' ||
+          active.getAttribute('role') === 'switch' ||
+          active.getAttribute('role') === 'checkbox')
+      ) {
+        return;
+      }
+      handleSynthesize();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [opened, suppressed, onCancel, helpOpened]);
+  }, [opened, suppressed, onCancel, helpOpened, loading, unreadable, isRegen]);
 
   function handleSynthesize() {
     onSynthesize(synthesisText, skipShortTexts, playWhenReady, effectiveFormat);
