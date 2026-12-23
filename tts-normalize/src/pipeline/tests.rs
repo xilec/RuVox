@@ -3533,11 +3533,19 @@ fn a_lone_at_sign_is_spoken() {
     let input = "Improved composer statistics by @tianyicui";
     let cases = [
         (
-            &profiles::GIGAEDGE_PROFILE,
+            &profiles::SILERO_PROFILE,
             "импровед композер статистикс би собака тианиикуи",
         ),
         (
             &profiles::SILERO_NATIVE_PROFILE,
+            "импровед композер статистикс би собака тианиикуи",
+        ),
+        (
+            &profiles::PIPER_PROFILE,
+            "импровед композер статистикс би собака тианиикуи",
+        ),
+        (
+            &profiles::GIGAEDGE_PROFILE,
             "импровед композер статистикс би собака тианиикуи",
         ),
         (

@@ -2,8 +2,8 @@
 
 - [x] 1.1 Run the normalization audit on the reported source text and confirm
   the `@` candidate.
-- [x] 1.2 Add the unit test `a_lone_at_sign_is_spoken` for the GigaEdge,
-  Silero Native and TeraTTS profiles and confirm it fails before the fix.
+- [x] 1.2 Add the unit test `a_lone_at_sign_is_spoken` for every profile and
+  confirm it fails before the fix.
 
 ## 2. Implement the leftover-symbol reading
 
@@ -23,7 +23,7 @@
   warnings` clean.
 - [x] 3.4 Full-source re-audit with `norm-audit.sh`: no candidate left for
   GigaEdge, Silero Native, Piper or TeraTTS.
-- [ ] 3.5 Reviewer pass over the branch diff.
+- [x] 3.5 Reviewer pass over the branch diff.
 
 ## 4. Wrap up
 

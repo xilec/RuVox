@@ -5,7 +5,7 @@ A GigaEdge normalization report points at `@` (U+0040) in the sentence
 Session step finishes, and turn and step counts come from Session stats. by
 @tianyicui» — the GitHub author credit RuVox release notes and changelogs
 commonly contain. The collected source text is saved to
-`/home/evgen/.local/share/ruvox/bug-reports/2026-12-23T16-20-01.txt`.
+`<app data>/bug-reports/2026-12-23T16-20-01.txt`.
 
 `SymbolNormalizer` already maps `@` to «собака», and email addresses already
 read their `@` through that table, but the leftover-symbol phase never reads a
