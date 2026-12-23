@@ -30,7 +30,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   consumes, while a bare `+` is still reported.
 - **Decimal slash ratios, digits after prose slashes and dotted abbreviation versions are now read.**
   `60,1/65,6` reads «шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых», `1/65,6` keeps its denominator, `A/1` no longer leaves a raw digit, and `HTTP/1.1` reads its dotted version whole.
+- **The normalization preview no longer waits a second before showing its first result.**
+  Opening the dialog fires the initial `previewNormalize` request immediately (it used
+  to wait out the 1 s edit debounce), so the right pane appears as fast as the
+  backend normalization itself; editing stays debounced as before.
+- **Re-opening the normalization preview with new text shows it immediately.**
+  Closing the dialog, copying different text and opening it again used to send the
+  previous clipboard text first and the new one a second later behind the debounce;
+  the first request now always reads the current text. The edit debounce is also
+  shorter — 300 ms instead of 1 s — so live re-normalization keeps up with typing.
 - **A lone `@` in prose is now read aloud as «собака».** Mentions and author credits such as `by @tianyicui` no longer leave a literal `@` that GigaEdge rejects as an unreadable symbol or that Russian-only engines silently drop.
+
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 

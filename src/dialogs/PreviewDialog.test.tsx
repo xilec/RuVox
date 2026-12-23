@@ -43,6 +43,11 @@ const writeTextMock = vi.mocked(writeText);
 const TEXT = 'Вызови getUserData() через API';
 /** A source whose encoded issue URL cannot fit GitHub's request line. */
 const LONG_TEXT = 'я'.repeat(1000);
+/** File-wide polling budget for the edit debounce. The preview request is
+ *  debounced by real window.setTimeout — fake timers don't reach it in
+ *  jsdom, so the suite polls with waitFor (repo test convention) and waits
+ *  out the debounce. */
+const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
 
 interface HarnessProps {
   onSynthesize?: () => void;
@@ -654,6 +659,131 @@ describe('PreviewDialog normalization explainer', () => {
   });
 });
 
+describe('PreviewDialog initial preview latency', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    previewNormalize
+      .mockReset()
+      .mockResolvedValue({ normalized: 'нормализованный текст', unreadable: null });
+    useLocaleStore.setState({ locale: 'ru' });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  function renderPreview(opened: boolean, text: string = TEXT) {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={text}
+            opened={opened}
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+  }
+
+  it('fires the first normalization request immediately on open', () => {
+    renderPreview(true);
+    // The mount effect issues the request synchronously, without waiting out
+    // DEBOUNCE_MS — the whole point of the initial-preview-latency fix.
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-fires immediately on a fresh open of the same instance', () => {
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // Closing and reopening resets the per-open flag, so the next preview
+    // request again skips the debounce.
+    renderPreview(false);
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-fires immediately on a fresh open carrying different text', () => {
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // The reported bug: closing, copying a NEW text to the clipboard and
+    // reopening must still normalize immediately. An effect-based reset of
+    // the per-open flag ran after the normalization effect of the same
+    // commit, so the fresh open waited out the debounce and normalized the
+    // previous text.
+    renderPreview(false);
+    renderPreview(true, 'Совсем другой текст из буфера');
+    expect(previewNormalize).toHaveBeenCalledTimes(2);
+    expect(previewNormalize).toHaveBeenLastCalledWith('Совсем другой текст из буфера');
+  });
+
+  it('settles the loading state after a re-open with different text', async () => {
+    renderPreview(true);
+    renderPreview(false);
+    renderPreview(true, 'Другой текст из буфера');
+    expect(previewNormalize).toHaveBeenCalledTimes(2);
+
+    // The open effect mirrors `text` into `editedText` one commit later, which
+    // re-enters the normalization effect. The dedup guard skips that repeat,
+    // so it must not leave `loading` on — the pane would spin forever.
+    await vi.waitFor(
+      () => {
+        const loader = document.body.querySelector('[role="progressbar"], .mantine-Loader-root');
+        expect(loader, 'no loader left spinning').toBeNull();
+      },
+      DEBOUNCE_WAIT,
+    );
+    expect(document.body.textContent).toContain('Другой текст из буфера');
+  });
+
+  it('keeps the debounce for edits after the initial request', async () => {
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // Switch to edit mode and change the text under consideration.
+    act(() => {
+      const edit = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Редактировать',
+      );
+      expect(edit, 'edit button rendered').toBeTruthy();
+      (edit as HTMLButtonElement).click();
+    });
+    const textarea = document.body.querySelector('textarea');
+    expect(textarea, 'preview textarea rendered').toBeTruthy();
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!;
+    act(() => {
+      setter.call(textarea, 'Изменил текст после открытия');
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // The debounce is still pending, so no second request has been issued.
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // Once the debounce elapses, the edit re-normalizes.
+    await vi.waitFor(
+      () => {
+        expect(previewNormalize).toHaveBeenCalledTimes(2);
+        expect(previewNormalize).toHaveBeenLastCalledWith(
+          'Изменил текст после открытия',
+        );
+      },
+      DEBOUNCE_WAIT,
+    );
+  });
+});
+
 describe('PreviewDialog regeneration mode', () => {
   const MARKUP = '<p>Первый</p><p>Второй</p>';
   let host: HTMLDivElement;
@@ -709,7 +839,7 @@ describe('PreviewDialog regeneration mode', () => {
     return el!;
   }
 
-  /** The preview request is debounced by 1 s of real window.setTimeout —
+  /** The preview request is debounced by a real window.setTimeout —
    *  fake timers don't reach it in jsdom, so the suite polls with waitFor
    *  (repo test convention) and waits out the debounce. */
   const DEBOUNCE_WAIT = { timeout: 3000, interval: 50 };
@@ -877,7 +1007,7 @@ describe('PreviewDialog unreadable character', () => {
       );
     });
     // Same debounce convention as the regeneration block: poll instead of
-    // sleeping a fixed 1.1 s, so raising DEBOUNCE_MS cannot silently make
+    // sleeping a fixed duration, so changing DEBOUNCE_MS cannot silently make
     // these tests assert on a not-yet-resolved state.
     await vi.waitFor(() => {
       expect(screenCard()).toBeTruthy();
