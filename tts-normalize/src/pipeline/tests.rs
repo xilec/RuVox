@@ -3525,6 +3525,41 @@ fn a_bare_percent_sign_is_spoken_when_units_are_expanded() {
     assert_eq!(native.text, "12.5%");
 }
 
+/// A lone `@` outside an email is punctuation, not an address: it reads
+/// «собака» on every profile so no alphabet-gated engine receives the sign.
+#[test]
+fn a_lone_at_sign_is_spoken() {
+    let mut pipeline = TTSPipeline::new();
+    let input = "Improved composer statistics by @tianyicui";
+    let cases = [
+        (
+            &profiles::SILERO_PROFILE,
+            "импровед композер статистикс би собака тианиикуи",
+        ),
+        (
+            &profiles::SILERO_NATIVE_PROFILE,
+            "импровед композер статистикс би собака тианиикуи",
+        ),
+        (
+            &profiles::PIPER_PROFILE,
+            "импровед композер статистикс би собака тианиикуи",
+        ),
+        (
+            &profiles::GIGAEDGE_PROFILE,
+            "импровед композер статистикс би собака тианиикуи",
+        ),
+        (
+            &profiles::TERATTS_PROFILE,
+            "Improved composer statistics by собака tianyicui",
+        ),
+    ];
+    for (profile, expected) in cases {
+        let out = pipeline.process_for_engine(input, profile);
+        assert_eq!(out.text, expected);
+        assert!(!out.text.contains('@'));
+    }
+}
+
 /// A Latin token whose digit sits inside the letters was claimed by no scan and
 /// reached the engine unchanged.
 #[test]

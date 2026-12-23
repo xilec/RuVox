@@ -8,6 +8,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
+- **Keyboard control in the preview dialog.** Once the preview is ready,
+  «Предпросмотр нормализации» moves focus to «Синтезировать» /
+  «Перегенерировать» (or «Редактировать» when normalization reports an
+  unreadable character): Enter and Space activate the focused control (the
+  primary action, «Отмена», «Редактировать», the checkboxes, the «Читать
+  сейчас» switch), and Arrow Left/Right walk the dialog's controls
+  (Tab/Shift+Tab keep the native focus order).
+- **Deleting a queue entry with the keyboard.** `Delete` on the selected
+  record opens the same confirmation dialog as the context menu's «Удалить»;
+  `Enter` confirms the deletion and `Esc` cancels it.
+
 - **Entry id in the recording parameters dialog.** The dialog shows the
   entry's UUID with a copy button, so a single history entry can be cited
   verbatim in bug reports and debugging references.
@@ -30,6 +41,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   Opening the dialog fires the initial `previewNormalize` request immediately (it used
   to wait out the 1 s edit debounce), so the right pane appears as fast as the
   backend normalization itself; editing stays debounced as before.
+- **A lone `@` in prose is now read aloud as «собака».** Mentions and author credits such as `by @tianyicui` no longer leave a literal `@` that GigaEdge rejects as an unreadable symbol or that Russian-only engines silently drop.
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
