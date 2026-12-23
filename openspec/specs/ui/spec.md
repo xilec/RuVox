@@ -61,6 +61,8 @@ The navbar search input SHALL filter entries case-insensitively by `original_tex
 
 Arrow keys SHALL navigate the (filtered) queue: `↑`/`↓` move the selection and, when focus is in the search field, move focus to the selected card; `↑` on the first record returns focus to the search field. `Tab`/`Shift+Tab` move focus between records and card buttons; `Enter` starts playback of the focused record when its audio is ready/playing; `Space` selects the record. `Enter` pressed in the search field starts playback of the selected ready/playing record.
 
+Pressing `Delete` while an entry is selected in the queue SHALL open the same delete confirmation dialog for the selected entry as the context menu's "Удалить". `Delete` SHALL be ignored while focus is in an editable control (input, textarea, contentEditable), while a menu or any other modal dialog is open, and when no entry is selected. The confirmation dialog SHALL receive focus on its confirm button, so `Enter` confirms the deletion and `Escape` cancels it without deleting.
+
 #### Scenario: New entry appears at the top
 
 - GIVEN the queue shows existing entries
@@ -72,6 +74,36 @@ Arrow keys SHALL navigate the (filtered) queue: `↑`/`↓` move the selection a
 - GIVEN a queue item's context menu is open
 - WHEN the user clicks "Удалить"
 - THEN a confirmation modal appears, and only after confirming does the system call `commands.deleteEntry` and remove the item
+
+#### Scenario: Delete key opens the confirmation for the selected entry
+
+- GIVEN a queue with a selected entry
+- WHEN the user presses `Delete`
+- THEN the delete confirmation dialog appears for that entry and `commands.deleteEntry` is not called yet
+
+#### Scenario: Enter confirms the delete dialog
+
+- GIVEN the delete confirmation dialog is open
+- WHEN the user presses `Enter`
+- THEN `commands.deleteEntry` is called for the entry and the entry is removed from the list
+
+#### Scenario: Escape cancels the delete dialog
+
+- GIVEN the delete confirmation dialog is open
+- WHEN the user presses `Escape`
+- THEN the dialog closes and `commands.deleteEntry` is not called
+
+#### Scenario: Delete key is ignored while typing
+
+- GIVEN focus is in the queue search field or another editable control
+- WHEN the user presses `Delete`
+- THEN the delete confirmation dialog does not open
+
+#### Scenario: Delete key does nothing without a selection
+
+- GIVEN no entry is selected in the queue
+- WHEN the user presses `Delete`
+- THEN the delete confirmation dialog does not open
 
 #### Scenario: Search filters the list
 
@@ -1124,3 +1156,4 @@ document the setting in the playback section.
 - GIVEN the media-keys checkbox is checked
 - WHEN the user unchecks it and saves
 - THEN `update_config` receives `media_keys_enabled: false`
+
