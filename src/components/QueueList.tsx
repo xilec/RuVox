@@ -614,6 +614,7 @@ export function QueueList({ onRegenerate }: QueueListProps) {
   const filteredEntriesRef = useRef(filteredEntries);
   const selectedIdRef = useRef(selectedId);
   const handlePlayRef = useRef<(id: string) => Promise<void>>(() => Promise.resolve());
+  const handleDeleteRef = useRef<(id: string) => void>(() => {});
 
   useEffect(() => {
     filteredEntriesRef.current = filteredEntries;
@@ -629,7 +630,42 @@ export function QueueList({ onRegenerate }: QueueListProps) {
       const searchInput = document.querySelector<HTMLInputElement>('[data-search-input]');
       const inContainer = !!container && !!active && container.contains(active);
       const inSearch = !!searchInput && active === searchInput;
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && !(e.key === 'Enter' && inSearch)) return;
+      if (
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowDown' &&
+        !(e.key === 'Enter' && inSearch)
+      ) {
+        // The Delete hotkey (queue-delete-hotkey): opens the same confirm
+        // dialog as the context menu's «Удалить» for the selected entry.
+        // Its own gates — the arrow branch needs focus inside the queue or
+        // the search field, while Delete only asks for a selection and no
+        // editable context. `Delete` also deletes the character after the
+        // caret inside inputs/contentEditable, so those keep the default.
+        if (e.key === 'Delete') {
+          if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+          if (e.isComposing) return;
+          if (
+            active &&
+            (active.tagName === 'INPUT' ||
+              active.tagName === 'TEXTAREA' ||
+              active.isContentEditable)
+          ) {
+            return;
+          }
+          // A context menu or any open dialog owns the keys right now.
+          // Mantine marks role="menu" on Menu.Dropdown and role="dialog" on
+          // Modal content — and also on a Popover dropdown (withRoles), which
+          // is why an open popover would also suppress the hotkey. Every
+          // popover in the app lives inside a modal that this gate already
+          // covers, so the broadened selector is deliberate.
+          if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+          const id = selectedIdRef.current;
+          if (id === null) return;
+          e.preventDefault();
+          handleDeleteRef.current(id);
+        }
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (e.isComposing) return;
       if (!inContainer && !inSearch) return;
@@ -787,7 +823,9 @@ export function QueueList({ onRegenerate }: QueueListProps) {
           </Text>
         ),
         labels: { confirm: tt('common.delete'), cancel: tt('common.cancel') },
-        confirmProps: { color: 'red' },
+        // Focus lands on the confirm button, so Enter confirms the deletion
+        // and Escape cancels without a custom key handler.
+        confirmProps: { color: 'red', 'data-autofocus': true },
         onConfirm: async () => {
           await commands.deleteEntry(id);
           setEntries((prev) => prev.filter((e) => e.id !== id));
@@ -799,6 +837,10 @@ export function QueueList({ onRegenerate }: QueueListProps) {
     },
     [selectedId, setSelectedEntry, tt],
   );
+
+  useEffect(() => {
+    handleDeleteRef.current = handleDelete;
+  }, [handleDelete]);
 
   return (
     <div className={classes.container} ref={containerRef}>

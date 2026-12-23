@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
+- **Deleting a queue entry with the keyboard.** `Delete` on the selected
+  record opens the same confirmation dialog as the context menu's «Удалить»;
+  `Enter` confirms the deletion and `Esc` cancels it.
+
 - **Entry id in the recording parameters dialog.** The dialog shows the
   entry's UUID with a copy button, so a single history entry can be cited
   verbatim in bug reports and debugging references.
