@@ -59,6 +59,27 @@ failures that happen before any text exists (undecodable file, fetch error,
 SPA shell) SHALL surface their own error notifications instead of opening
 the dialog.
 
+The two paste hotkeys SHALL be the two ways in:
+
+- `Ctrl+V` (`Cmd+V`) — the fast path. It SHALL NOT open the preview dialog
+  and SHALL NOT create an entry before validating: the text that would be
+  synthesized (the extracted text for an HTML flavor, the plain flavor
+  otherwise) SHALL first be run through the same readability probe the dialog
+  uses (`commands.previewNormalize`). A reported unreadable character SHALL
+  block the ingestion and open a modal carrying the dialog's own
+  unreadable-character card — the character, its code point, its 1-based line
+  and column, the source snippet, and the «Скопировать промпт ошибки» /
+  «Сообщить об ошибке» actions — dismissable by Escape or its close button;
+  a probe failure SHALL surface its own error notification. In both cases no
+  entry is created and no synthesis starts.
+- `Ctrl+Shift+V` (`Cmd+Shift+V`) — the gated path. It SHALL run the Add flow
+  with the `preview_dialog_enabled` gate exactly like the Add button: the
+  dialog opens when the gate is on, direct ingestion when it is off.
+
+An empty paste (`Ctrl+V` with neither flavor carrying text) SHALL stay
+silent: the passive path SHALL NOT show the «Буфер обмена пуст» hint that
+belongs to the explicit Add click.
+
 #### Scenario: Dialog opens for HTML clipboard content
 
 - GIVEN `preview_dialog_enabled` is `true` and the clipboard holds
@@ -108,6 +129,46 @@ the dialog.
 - WHEN the user clicks Add
 - THEN a neutral blue «Буфер обмена пуст» notification is shown and no
   entry is created
+
+#### Scenario: Fast paste validates before ingesting
+
+- GIVEN the clipboard holds plain text the active engine cannot read
+- WHEN the user presses `Ctrl+V` in the main window
+- THEN no entry is created, no synthesis starts, and a modal shows the
+  unreadable-character card with the character, its code point, its position
+  and the two report actions
+
+#### Scenario: Fast paste ingests readable text without a dialog
+
+- GIVEN the clipboard holds text the active engine reads
+- WHEN the user presses `Ctrl+V` in the main window
+- THEN the entry is created directly and the preview dialog never opens
+
+#### Scenario: The paste-error modal closes on Escape
+
+- GIVEN the paste-error modal is open for a refused paste
+- WHEN the user presses Escape
+- THEN the modal closes and no entry is created
+
+#### Scenario: Shift-paste opens the dialog when the gate is on
+
+- GIVEN `preview_dialog_enabled` is `true`
+- WHEN the user presses `Ctrl+Shift+V` in the main window
+- THEN the preview dialog opens with the clipboard text and no entry is
+  created yet
+
+#### Scenario: Shift-paste ingests directly when the gate is off
+
+- GIVEN `preview_dialog_enabled` is `false`
+- WHEN the user presses `Ctrl+Shift+V` in the main window
+- THEN no dialog opens and the text is ingested like the Add button's direct
+  path
+
+#### Scenario: An empty paste stays silent
+
+- GIVEN the clipboard holds no text in either flavor
+- WHEN the user presses `Ctrl+V` in the main window
+- THEN nothing is added and no notification is shown
 
 #### Scenario: Dropped file respects the gate
 
