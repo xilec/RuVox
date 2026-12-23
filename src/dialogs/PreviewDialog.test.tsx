@@ -225,6 +225,95 @@ describe('PreviewDialog normalization explainer', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PreviewDialog initial preview latency', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    previewNormalize
+      .mockReset()
+      .mockResolvedValue({ normalized: 'нормализованный текст', unreadable: null });
+    useLocaleStore.setState({ locale: 'ru' });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  function renderPreview(opened: boolean, text: string = TEXT) {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={text}
+            opened={opened}
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+  }
+
+  it('fires the first normalization request immediately on open', () => {
+    renderPreview(true);
+    // The mount effect issues the request synchronously, without waiting out
+    // DEBOUNCE_MS — the whole point of the initial-preview-latency fix.
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-fires immediately on a fresh open of the same instance', () => {
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // Closing and reopening resets the per-open flag, so the next preview
+    // request again skips the debounce.
+    renderPreview(false);
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the 1 s debounce for edits after the initial request', async () => {
+    renderPreview(true);
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // Switch to edit mode and change the text under consideration.
+    act(() => {
+      const edit = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Редактировать',
+      );
+      expect(edit, 'edit button rendered').toBeTruthy();
+      (edit as HTMLButtonElement).click();
+    });
+    const textarea = document.body.querySelector('textarea');
+    expect(textarea, 'preview textarea rendered').toBeTruthy();
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!;
+    act(() => {
+      setter.call(textarea, 'Изменил текст после открытия');
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // The debounce is still pending, so no second request has been issued.
+    expect(previewNormalize).toHaveBeenCalledTimes(1);
+
+    // Once the 1 s debounce elapses, the edit re-normalizes.
+    await vi.waitFor(
+      () => {
+        expect(previewNormalize).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 3000, interval: 50 },
+    );
   });
 });
 

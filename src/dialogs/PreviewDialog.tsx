@@ -202,12 +202,19 @@ export function PreviewDialog({
   // the one every position in the report refers to.
   const sourceRef = useRef('');
   // Ping-pong protection by value, not by timing: a scroll event echoed from
+  // Ping-pong protection by value, not by timing: a scroll event echoed from
   // the pane we just wrote arrives on a different frame in WKWebView than in
   // Chromium, so an rAF-cleared flag can miss it and drift both panes back.
   const syncedTopRef = useRef<{ left: number | null; right: number | null }>({
     left: null,
     right: null,
   });
+  // Tracks whether the first `previewNormalize` request of the current dialog
+  // open has been fired already. The initial request must not wait out the
+  // 1 s edit debounce (startup latency for every open); once it has fired,
+  // later changes — text edits, format/engine switches, dictionary
+  // revisions — keep the debounce so typing stays cheap.
+  const initialPreviewStartedRef = useRef(false);
 
   // Reset per-dialog-open state (including floating-window geometry: centre
   // each time the dialog is opened so it never appears off-screen after a
@@ -221,6 +228,9 @@ export function PreviewDialog({
     setSourceFormat(initialFormat ?? 'auto');
     setHelpOpened(false);
     syncedTopRef.current = { left: null, right: null };
+    // A fresh open may fire its first normalization request immediately
+    // (initial-preview-latency fix); remember that for this open only.
+    initialPreviewStartedRef.current = false;
     setSize({ width: INITIAL_W, height: INITIAL_H });
     setPosition(centeredPosition(INITIAL_W, INITIAL_H));
   }, [opened, text, initialFormat]);
@@ -265,7 +275,13 @@ export function PreviewDialog({
     // Guard against out-of-order responses: a slow preview_normalize for a
     // previous input/format must not overwrite a newer result.
     let stale = false;
-    const timer = window.setTimeout(() => {
+    // The first request of an open fires immediately: waiting out the 1 s
+    // edit debounce for the initial text would add a full second of startup
+    // latency to every dialog open. Later changes (edits, format/engine
+    // switches, dictionary revisions) keep the debounce.
+    const firstForOpen = !initialPreviewStartedRef.current;
+    initialPreviewStartedRef.current = true;
+    const run = () => {
       commands
         .previewNormalize(source)
         .then((result) => {
@@ -283,7 +299,14 @@ export function PreviewDialog({
         .finally(() => {
           if (!stale) setLoading(false);
         });
-    }, DEBOUNCE_MS);
+    };
+    if (firstForOpen) {
+      run();
+      return () => {
+        stale = true;
+      };
+    }
+    const timer = window.setTimeout(run, DEBOUNCE_MS);
     return () => {
       stale = true;
       window.clearTimeout(timer);
