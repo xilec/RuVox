@@ -18,6 +18,7 @@ export const en: Record<MessageKey, string> = {
   'common.yes': 'Yes',
   'common.no': 'No',
   'common.close': 'Close',
+  'common.copy': 'Copy',
 
   // ── App shell ───────────────────────────────────────────────────────────
   'app.queue.title': 'Queue',
@@ -122,6 +123,7 @@ export const en: Record<MessageKey, string> = {
   'generation.duration': 'Duration',
   'generation.generated_at': 'Generated',
   'generation.count': 'Generation number',
+  'generation.entry_id': 'Entry id',
   'generation.timing.synthesis': 'Speech synthesis',
   'generation.timing.saving': 'Recording save',
   'generation.timing.total': 'Total',

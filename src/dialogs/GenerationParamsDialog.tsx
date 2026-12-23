@@ -1,4 +1,6 @@
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { notifications } from '@mantine/notifications';
 import type {
   GenerationParams,
   ImportAssetMode,
@@ -8,6 +10,7 @@ import type {
 import { formatDuration, formatMb, formatSeconds } from '../lib/format';
 import { useT } from '../lib/i18n';
 import type { MessageKey } from '../i18n/ru';
+import { formatError } from '../lib/errors';
 import { useLocaleStore } from '../stores/locale';
 import {
   ABSENT,
@@ -184,6 +187,23 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
     [tt('generation.count'), String(entry.generation_count)],
   ];
 
+  /**
+   * Copy the entry UUID for bug reports and debugging: it names the audio
+   * and timestamps files and is the only stable reference to one history
+   * entry. Failures surface as the standard error notification.
+   */
+  const copyEntryId = async (): Promise<void> => {
+    try {
+      await writeText(entry.id);
+    } catch (err) {
+      notifications.show({
+        title: tt('errors.title'),
+        message: formatError(err),
+        color: 'red',
+      });
+    }
+  };
+
   return (
     <Modal opened={opened} onClose={onClose} title={tt('generation.title')} centered>
       <Stack gap="sm">
@@ -202,6 +222,19 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
             </Text>
           </Group>
         ))}
+        <Group justify="space-between" gap="md" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
+            {tt('generation.entry_id')}
+          </Text>
+          <Group gap="xs" wrap="nowrap">
+            <Text size="sm" ta="right" style={{ wordBreak: 'break-all' }}>
+              {entry.id}
+            </Text>
+            <Button size="compact-xs" variant="subtle" onClick={copyEntryId}>
+              {tt('common.copy')}
+            </Button>
+          </Group>
+        </Group>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             {tt('common.close')}

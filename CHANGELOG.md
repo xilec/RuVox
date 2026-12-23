@@ -5,6 +5,13 @@ Notable changes in RuVox, in chronological order.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+### Added
+
+- **Entry id in the recording parameters dialog.** The dialog shows the
+  entry's UUID with a copy button, so a single history entry can be cited
+  verbatim in bug reports and debugging references.
+
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
 ### Added

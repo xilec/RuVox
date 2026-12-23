@@ -2,12 +2,25 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TextEntry } from '../lib/tauri';
 import { makeGenerationParams, makeTextEntry } from '../test/factories';
 import { useLocaleStore } from '../stores/locale';
 
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: vi.fn(),
+}));
+
+vi.mock('@mantine/notifications', () => ({
+  notifications: { show: vi.fn(), hide: vi.fn() },
+}));
+
 import { GenerationParamsDialog } from './GenerationParamsDialog';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { notifications } from '@mantine/notifications';
+
+const writeTextMock = vi.mocked(writeText);
+const showMock = vi.mocked(notifications.show);
 
 const SNAPSHOT = makeGenerationParams({
   model: { name: 'silero_v5_ru', sha256: 'ab12'.repeat(8) },
@@ -36,6 +49,8 @@ describe('GenerationParamsDialog', () => {
   let root: Root;
 
   beforeEach(() => {
+    writeTextMock.mockReset().mockResolvedValue(undefined);
+    showMock.mockReset();
     useLocaleStore.setState({ locale: 'ru' });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -196,6 +211,62 @@ describe('GenerationParamsDialog', () => {
     const body = document.body.textContent ?? '';
     expect(body).not.toContain('Синтез речи');
     expect(body).not.toContain('Сохранение записи');
+  });
+
+  it('renders the entry id row with the full UUID', () => {
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
+
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('ID записи');
+    expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
+    expect(body).toContain('Копировать');
+  });
+
+  it('renders the entry id row for a legacy entry without a snapshot', () => {
+    render(
+      makeEntry({
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        generation: null,
+        generation_count: 0,
+      }),
+    );
+
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('ID записи');
+    expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
+  });
+
+  it('copies the full UUID to the clipboard without a success notification', async () => {
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
+
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Копировать',
+    );
+    expect(button).toBeDefined();
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+
+    expect(writeTextMock).toHaveBeenCalledWith('550e8400-e29b-41d4-a716-446655440000');
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a clipboard failure as an error notification', async () => {
+    writeTextMock.mockRejectedValue(new Error('clipboard down'));
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
+
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Копировать',
+    );
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+
+    expect(showMock).toHaveBeenCalledWith(
+      expect.objectContaining({ color: 'red' }),
+    );
   });
 
   it('renders nothing without an entry', () => {
