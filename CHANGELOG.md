@@ -9,9 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 ### Added
 
 - **Enter confirms in the preview dialog.** Opening «Предпросмотр
-  нормализации» moves focus to «Синтезировать» / «Перегенерировать»: pressing
-  Enter starts synthesis, and Arrow Left/Right walk the dialog's action buttons
-  (Tab/Shift+Tab keep the native focus order).
+  нормализации» moves focus to «Синтезировать» / «Перегенерировать»: Enter and
+  Space activate the focused control (the primary action, «Отмена»,
+  «Редактировать», the checkboxes, the «Read Now» switch), and Arrow Left/Right
+  walk the dialog's controls (Tab/Shift+Tab keep the native focus order).
 
 ### Fixed
 

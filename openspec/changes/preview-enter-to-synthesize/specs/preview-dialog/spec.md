@@ -10,14 +10,11 @@ The `Rnd` element SHALL be anchored inside a viewport-sized fixed container (`.v
 
 Pressing ESC SHALL close the dialog, equivalent to Cancel. The header close button SHALL behave the same way.
 
-While the dialog is open, pressing Enter SHALL confirm synthesis — the same action as clicking «Синтезировать» (add mode) or «Перегенерировать» (regeneration mode) — provided the confirm button is enabled (normalization is not loading, and no unreadable-character card blocks the add mode). Enter SHALL NOT confirm when:
+While the dialog is open, Enter and Space SHALL activate the focused footer control — the primary action («Синтезировать» / «Перегенерировать»), «Отмена», «Редактировать», «В словарь», the checkboxes, and the «Read Now» switch (all marked `data-preview-footer`) — and nothing else: Enter outside a footer control (for example in the edit textarea) keeps the control's native behavior and the dialog ignores it. With the confirm button focused on open, Enter therefore confirms synthesis, exactly like clicking it.
 
-- the help popover is open (it is dismissed by ESC first, like the close flow);
-- the focused element is an interactive control that owns Enter itself: a `TEXTAREA`, `INPUT`, `SELECT`, or an element with `role="switch"` or `role="checkbox"`. Enter then keeps its native behavior in that control (edit-mode newlines, field input, toggling the focused switch/checkbox), and the dialog ignores it.
+The dialog SHALL move focus to the confirm button («Синтезировать» / «Перегенерировать») when it opens and the button is enabled — while normalization is in flight the button is disabled and cannot take focus, so the focus lands as soon as the button becomes enabled. From there the user can walk the footer controls with Arrow Left/Arrow Right (wrapping around, disabled controls skipped), and Tab/Shift+Tab keep the native focus order over the whole dialog.
 
-The dialog SHALL move focus to the confirm button («Синтезировать» / «Перегенерировать») when it opens and the button is enabled — while normalization is in flight the button is disabled and cannot take focus, so the focus lands as soon as the button becomes enabled. From there the user can walk the footer action buttons with Arrow Left/Arrow Right (wrapping around, disabled buttons skipped), and Tab/Shift+Tab keep the native focus order over the whole dialog.
-
-Arrow Left/Arrow Right SHALL move focus between the footer action buttons (the primary action and the buttons to its left, marked `data-preview-footer`) only while a footer button holds focus; elsewhere the arrows keep their native behavior and the dialog ignores them.
+Arrow Left/Arrow Right SHALL move focus between the footer controls (buttons, checkboxes, the switch) only while a footer control holds focus; elsewhere the arrows keep their native behavior and the dialog ignores them.
 
 #### Scenario: Geometry resets on each open
 
@@ -31,11 +28,11 @@ Arrow Left/Arrow Right SHALL move focus between the footer action buttons (the p
 - WHEN the user presses ESC
 - THEN the dialog closes and no entry is added to the queue
 
-#### Scenario: Enter confirms synthesis
+#### Scenario: Enter confirms through the focused primary action
 
-- GIVEN the dialog is open and the confirm button is enabled
-- WHEN the user presses Enter with focus outside any interactive control
-- THEN the dialog confirms exactly like clicking «Синтезировать» / «Перегенерировать», and the confirmation handler runs once
+- GIVEN the dialog is open with focus on «Синтезировать» (the default on open) and the button enabled
+- WHEN the user presses Enter
+- THEN the dialog confirms exactly like clicking «Синтезировать» / «Перегенерировать", and the confirmation handler runs once
 
 #### Scenario: Enter from the edit textarea does not confirm
 
@@ -56,17 +53,30 @@ Arrow Left/Arrow Right SHALL move focus between the footer action buttons (the p
 - WHEN the user looks at the dialog
 - THEN the confirm button («Синтезировать» / «Перегенерировать») holds focus, and pressing Enter confirms without any click
 
-#### Scenario: Arrow keys walk the footer actions
+#### Scenario: Arrow keys walk the footer controls
 
 - GIVEN the dialog is open with focus on the confirm button
 - WHEN the user presses ArrowLeft
-- THEN focus moves to the footer action button to its left («Редактировать», «Отмена», …), wrapping around at the ends and skipping disabled buttons; ArrowRight moves it back
+- THEN focus moves to the footer control to its left («Редактировать», «Отмена», the checkboxes, the «Read Now» switch, …), wrapping around at the ends and skipping disabled controls; ArrowRight moves it back
 
 #### Scenario: Arrow keys are inert outside the footer
 
-- GIVEN the dialog is open with focus outside the footer action buttons (for example in the edit textarea)
+- GIVEN the dialog is open with focus outside the footer controls (for example in the edit textarea)
 - WHEN the user presses ArrowLeft or ArrowRight
 - THEN focus does not move and the arrows keep their native behavior
+
+#### Scenario: Enter on a focused non-primary button activates that button
+
+- GIVEN the dialog is open with focus moved to «Отмена»
+- WHEN the user presses Enter
+- THEN the dialog cancels and no synthesis is started
+
+#### Scenario: Space toggles a focused checkbox or switch
+
+- GIVEN the dialog is open with focus on the «Read Now» switch or a checkbox
+- WHEN the user presses Space
+- THEN the control toggles and no synthesis is started
+
 ### Requirement: Synthesis confirmation
 
 When "Синтезировать" is pressed in the Add/import mode, the system SHALL:
