@@ -11,16 +11,16 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 `src/dialogs/PreviewDialog.tsx`: extend the window-level key listener
+- [x] 2.1 `src/dialogs/PreviewDialog.tsx`: extend the window-level key listener
   with an Enter branch — confirm via `handleSynthesize()` when the confirm
   predicate (`loading || (unreadable !== null && !isRegen)`) is false, the help
   popover is closed, and `document.activeElement` is not an interactive control
   (`TEXTAREA`, `INPUT`, `SELECT`, `BUTTON`, `role="switch"`, `role="checkbox"`).
-- [ ] 2.2 Unit tests in `src/dialogs/PreviewDialog.test.tsx`: Enter confirms with
+- [x] 2.2 Unit tests in `src/dialogs/PreviewDialog.test.tsx`: Enter confirms with
   the button payload (add mode); Enter from a focused textarea does not confirm;
   Enter while normalization is loading does not confirm; Enter confirms in
   regeneration mode.
-- [ ] 2.3 Update `docs/user-guide.md` (Esc/Enter in the preview section) and add
+- [x] 2.3 Update `docs/user-guide.md` (Esc/Enter in the preview section) and add
   the `[Unreleased]` CHANGELOG entry.
 
 ## 3. Validation
