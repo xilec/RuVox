@@ -15,8 +15,8 @@ A `Ctrl+V` paste SHALL validate before it ingests, whichever flavor it uses:
 the text that would be synthesized (the extracted text for an HTML flavor,
 the plain flavor otherwise) SHALL be run through the active engine's
 readability probe (`commands.preview_normalize`) first, and a reported
-unreadable character SHALL block the ingestion with an error notification
-instead of creating an entry (preview-dialog spec, "Add flow gating").
+unreadable character SHALL block the ingestion behind the paste-error modal
+(preview-dialog spec, "Add flow gating") instead of creating an entry.
 `Ctrl+Shift+V` SHALL run the same flavors through the gated Add flow instead.
 
 The Add-button flow SHALL make a best-effort attempt to read `text/html`
@@ -45,7 +45,7 @@ from the system clipboard. What happens next depends on the preview gate
 #### Scenario: Paste of unreadable text is refused
 - GIVEN the clipboard holds text the active engine cannot read
 - WHEN the user presses `Ctrl+V` in the main window
-- THEN no entry is created and an error notification names the unreadable
+- THEN no entry is created and the paste-error modal names the unreadable
   character
 
 #### Scenario: Shift-paste with HTML flavor and preview enabled

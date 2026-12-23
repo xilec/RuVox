@@ -124,12 +124,14 @@ function dispatchPaste(html: string, plain: string): void {
   target.remove();
 }
 
-/** Ctrl+Shift+V (and the Russian-layout counterpart) on the document. */
-function pressShiftPaste(key = 'V'): void {
+/** Ctrl+Shift+V on the document. `usePhysicalKeys` matches `event.code`, so
+ *  the synthetic event carries the physical key code, not the layout key. */
+function pressShiftPaste(): void {
   act(() => {
     document.documentElement.dispatchEvent(
       new KeyboardEvent('keydown', {
-        key,
+        key: 'v',
+        code: 'KeyV',
         ctrlKey: true,
         shiftKey: true,
         bubbles: true,
@@ -230,7 +232,7 @@ describe('paste validation', () => {
     expect(previewDialogOpen()).toBe(false);
   });
 
-  it('blocks the entry and notifies when the engine cannot read the pasted text', async () => {
+  it('blocks the entry and opens the error modal when the engine cannot read the pasted text', async () => {
     await mountShell();
     commands.previewNormalize = vi
       .fn()
@@ -244,15 +246,96 @@ describe('paste validation', () => {
       await Promise.resolve();
     });
 
-    expect(showNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Символ вне алфавита движка',
-        message: 'Символ «|» (U+007C) движок не прочитает. Строка 3, колонка 5.',
-        color: 'red',
-      }),
-    );
+    // The refusal is a modal with the dialog's own card, not a toast.
+    const card = document.body.querySelector('[data-testid="preview-unreadable"]');
+    expect(card, 'paste-error card rendered').toBeTruthy();
+    expect(card?.textContent).toContain('Символ «|» (U+007C) движок не прочитает. Строка 3, колонка 5.');
+    expect(card?.textContent).toContain('фит|квалити');
+    expect(showNotification).not.toHaveBeenCalled();
     expect(commands.addTextEntry).not.toHaveBeenCalled();
     expect(previewDialogOpen()).toBe(false);
+  });
+
+  it('closes the error modal on Escape', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'фит квалити', unreadable: UNREADABLE });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+
+    await act(async () => {
+      dispatchPaste('', 'фит|квалити');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      document.body.querySelector('[data-testid="preview-unreadable"]'),
+      'modal opened',
+    ).toBeTruthy();
+
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(
+      document.body.querySelector('[data-testid="preview-unreadable"]'),
+      'modal closed by Escape',
+    ).toBeNull();
+    expect(commands.addTextEntry).not.toHaveBeenCalled();
+  });
+
+  it('ingests an HTML flavor through extraction and records the html format', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'Вызови API', unreadable: null });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+
+    await act(async () => {
+      dispatchPaste('<p>Вызови <b>API</b></p>', 'Вызови API');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // The probe runs on the extracted text, not the raw markup.
+    expect(commands.previewNormalize).toHaveBeenCalledWith('Вызови API');
+    expect(commands.addTextEntry).toHaveBeenCalledWith(
+      'Вызови API',
+      true,
+      'html',
+      '<p>Вызови <b>API</b></p>',
+      'clipboard',
+      undefined,
+    );
+  });
+
+  it('falls back to the plain flavor when the markup yields no readable text', async () => {
+    await mountShell();
+    commands.previewNormalize = vi
+      .fn()
+      .mockResolvedValue({ normalized: 'Вызови API', unreadable: null });
+    commands.addTextEntry = vi.fn().mockResolvedValue('entry-1');
+
+    await act(async () => {
+      dispatchPaste('<nav>меню</nav>', 'Вызови API');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(commands.previewNormalize).toHaveBeenCalledWith('Вызови API');
+    expect(commands.addTextEntry).toHaveBeenCalledWith(
+      'Вызови API',
+      true,
+      'plain',
+      undefined,
+      'clipboard',
+      undefined,
+    );
   });
 
   it('surfaces the error and adds nothing when the probe itself fails', async () => {
@@ -321,7 +404,7 @@ describe('paste validation', () => {
     await mountShell();
 
     await act(async () => {
-      pressShiftPaste('Ю');
+      pressShiftPaste();
       await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();

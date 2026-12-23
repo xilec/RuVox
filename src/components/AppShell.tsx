@@ -17,7 +17,6 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { commands } from '../lib/tauri';
 import type { EntryFormat, EntrySource, UIConfig, UnlistenFn, UnreadableCharacter } from '../lib/tauri';
 import type { ReadTextFileResult, TextEntry } from '../lib/tauri';
-import { formatCodepoint } from '../lib/previewReport';
 import { formatError } from '../lib/errors';
 import { canonicalReadingWidth, READING_SCALE_DEFAULT } from '../lib/reading';
 import { useT } from '../lib/i18n';
@@ -39,6 +38,7 @@ import { DictionaryModal } from '../dialogs/DictionaryModal';
 import { BundlePrompt } from '../dialogs/BundlePrompt';
 import { EncodingDialog } from '../dialogs/EncodingDialog';
 import { UrlImportDialog } from '../dialogs/UrlImportDialog';
+import { PasteErrorDialog } from '../dialogs/PasteErrorDialog';
 import { IconSearch, IconChevronDown } from './icons';
 import classes from './AppShell.module.css';
 
@@ -59,6 +59,13 @@ export function AppShell() {
   const { selectedEntry } = useSelectedEntry();
   const { setColorScheme } = useMantineColorScheme();
   const [pending, setPending] = useState(false);
+  // The paste the fast `Ctrl+V` path refused: the engine cannot read a
+  // character in it, so the paste-error modal shows the same card the preview
+  // dialog would (preview-dialog spec, "Add flow gating").
+  const [pasteError, setPasteError] = useState<{
+    unreadable: UnreadableCharacter;
+    source: string;
+  } | null>(null);
   const [settingsOpened, setSettingsOpened] = useState(false);
   // Set by the first-run prompt's decline: open Settings straight into the
   // «Модели и голоса» dialog without touching the saved engine.
@@ -549,8 +556,8 @@ export function AppShell() {
   /**
    * The fast `Ctrl+V` ingest: run the active engine's readability probe on
    * the text that would be synthesized, then add the entry only when the
-   * engine can read it. An unreadable character blocks the ingestion with
-   * one red notification (the same facts as the preview dialog's card);
+   * engine can read it. An unreadable character blocks the ingestion and
+   * opens the paste-error modal (the same card the preview dialog shows);
    * a failed probe surfaces its own error. `pending` stays set until the
    * probe settles so a second paste cannot slip in.
    */
@@ -565,7 +572,7 @@ export function AppShell() {
         if (ingest.kind === 'html') {
           const unreadable = await probeUnreadable(ingest.text);
           if (unreadable) {
-            notifyUnreadable(unreadable);
+            showPasteError(unreadable, ingest.text);
             setPending(false);
             return;
           }
@@ -578,7 +585,7 @@ export function AppShell() {
         if (plainFallback !== null && plainFallback.trim()) {
           const unreadable = await probeUnreadable(plainFallback);
           if (unreadable) {
-            notifyUnreadable(unreadable);
+            showPasteError(unreadable, plainFallback);
             setPending(false);
             return;
           }
@@ -590,7 +597,7 @@ export function AppShell() {
       }
       const unreadable = await probeUnreadable(plain);
       if (unreadable) {
-        notifyUnreadable(unreadable);
+        showPasteError(unreadable, plain);
         setPending(false);
         return;
       }
@@ -613,19 +620,10 @@ export function AppShell() {
     return result.unreadable ?? null;
   }
 
-  /** Red notification for a paste the engine refused: the same character,
-   *  code point and position the preview dialog's card would show. */
-  function notifyUnreadable(unreadable: UnreadableCharacter) {
-    notifications.show({
-      title: tt('preview.unreadable.title'),
-      message: tt('preview.unreadable.character', [
-        unreadable.character,
-        formatCodepoint(unreadable.codepoint),
-        unreadable.source_line,
-        unreadable.source_column,
-      ]),
-      color: 'red',
-    });
+  /** Open the paste-error modal for a paste the engine refused: the same
+   *  card and report actions the preview dialog would show. */
+  function showPasteError(unreadable: UnreadableCharacter, source: string) {
+    setPasteError({ unreadable, source });
   }
 
   /** The Add button: the same gated flow `Ctrl+Shift+V` runs. */
@@ -1043,6 +1041,17 @@ export function AppShell() {
         />
       )}
 
+      {/* The fast paste's refusal (preview-dialog spec, "Add flow gating"): the
+          same unreadable-character card and report actions as the preview
+          dialog, in a modal that ESC or the close button dismisses. */}
+      {pasteError && (
+        <PasteErrorDialog
+          opened
+          unreadable={pasteError.unreadable}
+          source={pasteError.source}
+          onClose={() => setPasteError(null)}
+        />
+      )}
       {/* Full-window drop overlay (ui spec): visible only while a drag is
           over the window, never intercepts pointer events. */}
       {dropDepth > 0 && (
