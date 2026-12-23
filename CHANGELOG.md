@@ -15,6 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   primary action, «Отмена», «Редактировать», the checkboxes, the «Читать
   сейчас» switch), and Arrow Left/Right walk the dialog's controls
   (Tab/Shift+Tab keep the native focus order).
+- **Deleting a queue entry with the keyboard.** `Delete` on the selected
+  record opens the same confirmation dialog as the context menu's «Удалить»;
+  `Enter` confirms the deletion and `Esc` cancels it.
+
 - **Entry id in the recording parameters dialog.** The dialog shows the
   entry's UUID with a copy button, so a single history entry can be cited
   verbatim in bug reports and debugging references.
@@ -26,6 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   consumes, while a bare `+` is still reported.
 - **Decimal slash ratios, digits after prose slashes and dotted abbreviation versions are now read.**
   `60,1/65,6` reads «шестьдесят целых одна десятая слэш шестьдесят пять целых шесть десятых», `1/65,6` keeps its denominator, `A/1` no longer leaves a raw digit, and `HTTP/1.1` reads its dotted version whole.
+- **A lone `@` in prose is now read aloud as «собака».** Mentions and author credits such as `by @tianyicui` no longer leave a literal `@` that GigaEdge rejects as an unreadable symbol or that Russian-only engines silently drop.
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation
 
