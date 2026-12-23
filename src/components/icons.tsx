@@ -1,5 +1,5 @@
 // Minimal inline SVG playback icons.  We use hand-rolled SVGs rather than a
-// third-party icon set to avoid another dependency for just four glyphs and
+// third-party icon set to avoid another dependency for a handful of glyphs and
 // to keep their geometry centred inside Mantine ActionIcons (Unicode play /
 // pause characters have uneven vertical metrics in most fonts, causing the
 // play triangle to appear shifted below the button centre).
@@ -154,7 +154,7 @@ export function IconPencil({ size = 14, className }: IconProps) {
   );
 }
 
-/** Two-page copy glyph for clipboard actions (entry id, error prompt). */
+/** Two-page copy glyph for clipboard actions (entry id copy). */
 export function IconCopy({ size = 14, className }: IconProps) {
   return (
     <svg {...svgProps(size, className)}>

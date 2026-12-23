@@ -10,11 +10,11 @@ entry's generation snapshot.
 
 ## What Changes
 
-- The recording parameters dialog shows a «ID записи» row with the entry's
-  UUID and a copy button («Копировать») that puts the full UUID on the
-  clipboard; copy failures surface as the standard error notification.
-- The row renders for every entry the dialog can open (snapshot or legacy),
-  placed after «Номер генерации».
+- The recording parameters dialog shows the entry's UUID as its
+  first row, labelled «ID», with a copy-icon action that puts the full UUID
+  on the clipboard; copy failures surface as the standard error notification.
+- The modal is narrower (`size="sm"`) so the UUID and its values fit without
+  a wide empty centre.
 - The user guide's parameters-dialog bullet mentions the entry id row.
 
 ## Capabilities

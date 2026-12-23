@@ -953,10 +953,10 @@ model identity (name and checksum when available), app version, the code-block
 narration mode used, the image narration mode used, normalized-text checksum, audio codec and size, the
 measured stage costs when the snapshot carries them, duration, generation
 timestamp, and the generation number (`generation_count`). The first row SHALL
-be the entry's UUID ("ID"), shown in full,
-with a copy button that writes the complete UUID to the clipboard;
-copy failures SHALL surface through the standard error notification. The id
-row SHALL render for legacy entries as well. The item SHALL be
+be the entry's UUID ("ID"), shown in full, with a copy-icon action that
+writes the complete UUID to the clipboard; copy failures SHALL surface
+through the standard error notification. The id row SHALL render for legacy
+entries as well. The item SHALL be
 disabled for entries that have neither a snapshot nor a generation timestamp
 (never synthesized).
 
@@ -1022,7 +1022,7 @@ renders as a clock (`1:00`), never as «60 с».
 #### Scenario: Entry id row copies the full UUID
 
 - **GIVEN** the parameters dialog is open for an entry
-- **WHEN** the user clicks the id row's copy button
+- **WHEN** the user clicks the id row's copy icon
 - **THEN** the clipboard receives the entry's complete UUID and no success notification is shown
 
 #### Scenario: Copy failure surfaces as an error notification
@@ -1124,4 +1124,3 @@ document the setting in the playback section.
 - GIVEN the media-keys checkbox is checked
 - WHEN the user unchecks it and saves
 - THEN `update_config` receives `media_keys_enabled: false`
-

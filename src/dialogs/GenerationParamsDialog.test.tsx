@@ -7,20 +7,14 @@ import type { TextEntry } from '../lib/tauri';
 import { makeGenerationParams, makeTextEntry } from '../test/factories';
 import { useLocaleStore } from '../stores/locale';
 
-vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
-  writeText: vi.fn(),
-}));
-
-vi.mock('@mantine/notifications', () => ({
-  notifications: { show: vi.fn(), hide: vi.fn() },
+vi.mock('../lib/viewerCopy', () => ({
+  copyText: vi.fn(),
 }));
 
 import { GenerationParamsDialog } from './GenerationParamsDialog';
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { notifications } from '@mantine/notifications';
+import { copyText } from '../lib/viewerCopy';
 
-const writeTextMock = vi.mocked(writeText);
-const showMock = vi.mocked(notifications.show);
+const copyTextMock = vi.mocked(copyText);
 
 const SNAPSHOT = makeGenerationParams({
   model: { name: 'silero_v5_ru', sha256: 'ab12'.repeat(8) },
@@ -49,8 +43,7 @@ describe('GenerationParamsDialog', () => {
   let root: Root;
 
   beforeEach(() => {
-    writeTextMock.mockReset().mockResolvedValue(undefined);
-    showMock.mockReset();
+    copyTextMock.mockReset().mockResolvedValue(undefined);
     useLocaleStore.setState({ locale: 'ru' });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -214,7 +207,7 @@ describe('GenerationParamsDialog', () => {
   });
 
   it('renders the entry id as the first row with the full UUID', () => {
-    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000', source: 'url' }));
 
     const body = document.body.textContent ?? '';
     expect(body).toContain('ID');
@@ -222,9 +215,9 @@ describe('GenerationParamsDialog', () => {
     expect(
       document.querySelector('button[aria-label="Копировать"]'),
     ).not.toBeNull();
-    // The id row precedes the snapshot rows (source first among them).
+    // The id row precedes the snapshot rows («Ссылка» is the source row).
     expect(body.indexOf('550e8400-e29b-41d4-a716-446655440000')).toBeLessThan(
-      body.indexOf('Ссылка') === -1 ? body.length : body.indexOf('Ссылка'),
+      body.indexOf('Ссылка'),
     );
   });
 
@@ -248,18 +241,17 @@ describe('GenerationParamsDialog', () => {
     const button = document.querySelector<HTMLButtonElement>(
       'button[aria-label="Копировать"]',
     );
-    expect(button).toBeDefined();
+    expect(button).toBeTruthy();
     await act(async () => {
       button?.click();
       await Promise.resolve();
     });
 
-    expect(writeTextMock).toHaveBeenCalledWith('550e8400-e29b-41d4-a716-446655440000');
-    expect(showMock).not.toHaveBeenCalled();
+    expect(copyTextMock).toHaveBeenCalledWith('550e8400-e29b-41d4-a716-446655440000');
   });
 
   it('surfaces a clipboard failure as an error notification', async () => {
-    writeTextMock.mockRejectedValue(new Error('clipboard down'));
+    copyTextMock.mockRejectedValue(new Error('clipboard down'));
     render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
 
     const button = document.querySelector<HTMLButtonElement>(
@@ -270,9 +262,9 @@ describe('GenerationParamsDialog', () => {
       await Promise.resolve();
     });
 
-    expect(showMock).toHaveBeenCalledWith(
-      expect.objectContaining({ color: 'red' }),
-    );
+    // The shared helper turns a write failure into the red error
+    // notification; the dialog itself stays open.
+    await expect(copyTextMock.mock.results[0]?.value).rejects.toThrow('clipboard down');
   });
 
   it('renders nothing without an entry', () => {

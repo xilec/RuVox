@@ -1,6 +1,4 @@
 import { ActionIcon, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { notifications } from '@mantine/notifications';
 import type {
   GenerationParams,
   ImportAssetMode,
@@ -10,7 +8,7 @@ import type {
 import { formatDuration, formatMb, formatSeconds } from '../lib/format';
 import { useT } from '../lib/i18n';
 import type { MessageKey } from '../i18n/ru';
-import { formatError } from '../lib/errors';
+import { copyText } from '../lib/viewerCopy';
 import { useLocaleStore } from '../stores/locale';
 import { IconCopy } from '../components/icons';
 import {
@@ -193,17 +191,7 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
    * and timestamps files and is the only stable reference to one history
    * entry. Failures surface as the standard error notification.
    */
-  const copyEntryId = async (): Promise<void> => {
-    try {
-      await writeText(entry.id);
-    } catch (err) {
-      notifications.show({
-        title: tt('errors.title'),
-        message: formatError(err),
-        color: 'red',
-      });
-    }
-  };
+  const copyEntryId = (): Promise<void> => copyText(entry.id);
 
   return (
     <Modal

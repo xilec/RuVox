@@ -9,18 +9,18 @@ row.
 
 ## Decisions
 
-- **Row placement:** after «Номер генерации» (`generation_count`), the last
-  informational row. The id is a technical key, not a generation parameter,
-  so it sits at the end rather than among the snapshot values.
+- **Row placement:** first row, above the ingestion source. The id
+  is the reference key users quote in bug reports, so it leads the dialog;
+  the narrower modal (`size="sm"`) keeps the UUID and its values together.
 - **Full UUID, no shortening:** unlike the model sha256 (truncated to 12
   chars), the id must be copy-pasteable verbatim — it is the reference key.
-- **Copy action:** a small «Копировать» button next to the value, using
-  `@tauri-apps/plugin-clipboard-manager` `writeText` (the same path as
-  `viewerCopy`). Failures surface through the standard red error
-  notification; success is silent (consistent with the viewer copy menu,
-  which gives no success toast).
+- **Copy action:** an icon action (`IconCopy` in an `ActionIcon` with a
+  tooltip) next to the value, reusing the shared `copyText` helper from
+  `viewerCopy` (`plugin-clipboard-manager` `writeText`). Failures surface
+  through the standard red error notification; success is silent (consistent
+  with the viewer copy menu, which gives no success toast).
 - **Localization:** two new keys — `generation.entry_id` (label) and
-  `common.copy` (button). Both RU and EN catalogs.
+  `common.copy` (tooltip and aria-label). Both RU and EN catalogs.
 - **Legacy entries:** the row renders regardless of snapshot presence,
   because the dialog can open for legacy entries and the id is always known.
 
