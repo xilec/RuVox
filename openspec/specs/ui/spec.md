@@ -952,7 +952,11 @@ first row, followed by the generation snapshot: engine, voice, sample rate,
 model identity (name and checksum when available), app version, the code-block
 narration mode used, the image narration mode used, normalized-text checksum, audio codec and size, the
 measured stage costs when the snapshot carries them, duration, generation
-timestamp, and the generation number (`generation_count`). The item SHALL be
+timestamp, and the generation number (`generation_count`). The first row SHALL
+be the entry's UUID ("ID"), shown in full, with a copy-icon action that
+writes the complete UUID to the clipboard; copy failures SHALL surface
+through the standard error notification. The id row SHALL render for legacy
+entries as well. The item SHALL be
 disabled for entries that have neither a snapshot nor a generation timestamp
 (never synthesized).
 
@@ -1002,7 +1006,7 @@ renders as a clock (`1:00`), never as «60 с».
 
 - GIVEN a ready entry synthesized by an older build (`generation` is null, `audio_generated_at` is set)
 - WHEN the user opens "Параметры записи…" for the entry
-- THEN the dialog opens, shows the generation timestamp and duration where known, an explanatory line that parameters were not recorded, and dashes for unknown values
+- THEN the dialog opens, shows the generation timestamp and duration where known, an explanatory line that parameters were not recorded, dashes for unknown values, and the entry id row
 
 #### Scenario: Item disabled for never-synthesized entries
 
@@ -1014,6 +1018,18 @@ renders as a clock (`1:00`), never as «60 с».
 - **GIVEN** a ready entry whose snapshot records `image_mode: "describe_link"`
 - **WHEN** the user opens "Параметры записи…" for the entry
 - **THEN** the dialog shows the localized image narration mode «Описание и ссылка»
+
+#### Scenario: Entry id row copies the full UUID
+
+- **GIVEN** the parameters dialog is open for an entry
+- **WHEN** the user clicks the id row's copy icon
+- **THEN** the clipboard receives the entry's complete UUID and no success notification is shown
+
+#### Scenario: Copy failure surfaces as an error notification
+
+- **GIVEN** the parameters dialog is open for an entry
+- **WHEN** the clipboard write fails
+- **THEN** the standard error notification is shown and the dialog stays open
 
 ### Requirement: First-run model bundle prompt (Piper retired)
 On startup, when the persisted `UIConfig.engine` is an engine that needs a

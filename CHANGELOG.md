@@ -15,6 +15,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   primary action, «Отмена», «Редактировать», the checkboxes, the «Читать
   сейчас» switch), and Arrow Left/Right walk the dialog's controls
   (Tab/Shift+Tab keep the native focus order).
+- **Entry id in the recording parameters dialog.** The dialog shows the
+  entry's UUID with a copy button, so a single history entry can be cited
+  verbatim in bug reports and debugging references.
 
 ### Fixed
 

@@ -22,7 +22,7 @@ function notifyError(err: unknown): void {
 }
 
 /** Write text to the clipboard; failures surface as a red notification. */
-async function copyText(text: string): Promise<void> {
+export async function copyText(text: string): Promise<void> {
   try {
     await writeText(text);
   } catch (err) {
