@@ -8,11 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Added
 
-- **Enter confirms in the preview dialog.** Opening «Предпросмотр
-  нормализации» moves focus to «Синтезировать» / «Перегенерировать»: Enter and
-  Space activate the focused control (the primary action, «Отмена»,
-  «Редактировать», the checkboxes, the «Read Now» switch), and Arrow Left/Right
-  walk the dialog's controls (Tab/Shift+Tab keep the native focus order).
+- **Keyboard control in the preview dialog.** Once the preview is ready,
+  «Предпросмотр нормализации» moves focus to «Синтезировать» /
+  «Перегенерировать» (or «Редактировать» when normalization reports an
+  unreadable character): Enter and Space activate the focused control (the
+  primary action, «Отмена», «Редактировать», the checkboxes, the «Читать
+  сейчас» switch), and Arrow Left/Right walk the dialog's controls
+  (Tab/Shift+Tab keep the native focus order).
 
 ### Fixed
 

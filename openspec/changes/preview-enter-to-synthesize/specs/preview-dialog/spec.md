@@ -28,11 +28,17 @@ Arrow Left/Arrow Right SHALL move focus between the footer controls (buttons, ch
 - WHEN the user presses ESC
 - THEN the dialog closes and no entry is added to the queue
 
+
+#### Scenario: Underlying UI stays interactive
+
+- GIVEN the dialog is open over the main window
+- WHEN the user clicks outside the dialog panel
+- THEN the click reaches the underlying application (the container is click-through; only the panel itself captures pointer events)
 #### Scenario: Enter confirms through the focused primary action
 
 - GIVEN the dialog is open with focus on «Синтезировать» (the default on open) and the button enabled
 - WHEN the user presses Enter
-- THEN the dialog confirms exactly like clicking «Синтезировать» / «Перегенерировать", and the confirmation handler runs once
+- THEN the dialog confirms exactly like clicking «Синтезировать» / «Перегенерировать», and the confirmation handler runs once
 
 #### Scenario: Enter from the edit textarea does not confirm
 

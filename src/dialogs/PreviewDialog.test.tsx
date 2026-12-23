@@ -322,6 +322,84 @@ describe('PreviewDialog normalization explainer', () => {
     expect(onSynthesize).not.toHaveBeenCalled();
   });
 
+  it('a later normalization settle does not steal focus from the edit textarea', async () => {
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // Enter edit mode and focus the textarea.
+    const edit = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Редактировать',
+    );
+    act(() => {
+      edit!.click();
+    });
+    const textarea = document.body.querySelector('textarea');
+    act(() => {
+      textarea!.focus();
+    });
+    // Type: the debounce re-normalizes; when it settles the focus claim must
+    // not move focus away from the textarea (the user is mid-edit).
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(textarea, TEXT + ' x');
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(2),
+      DEBOUNCE_WAIT,
+    );
+    // Give the focus claim effect a chance to run, then assert focus stayed.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it('a focused source-format Select keeps its native Enter', async () => {
+    const onSynthesize = vi.fn();
+    act(() => {
+      root.render(
+        <MantineProvider>
+          <PreviewDialog
+            text={TEXT}
+            opened
+            onSynthesize={onSynthesize}
+            onCancel={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(
+      () => expect(previewNormalize).toHaveBeenCalledTimes(1),
+      DEBOUNCE_WAIT,
+    );
+    // The Select lives in the footer but is not a footer *control*: Enter on it
+    // must not be intercepted into a click (which would synthesize or toggle).
+    const select = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Формат источника"]',
+    );
+    expect(select, 'format select rendered').toBeTruthy();
+    act(() => {
+      select!.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    });
+    expect(onSynthesize).not.toHaveBeenCalled();
+  });
+
   it('Enter does not confirm while the help popover is open', async () => {
     const onSynthesize = vi.fn();
     act(() => {
@@ -839,19 +917,17 @@ describe('PreviewDialog unreadable character', () => {
     expect(confirmButton().disabled).toBe(true);
   });
 
-  it('falls focus back to an enabled footer control while synthesis is blocked', async () => {
+  it('falls focus back to «Редактировать» while synthesis is blocked', async () => {
     await renderDialog();
     card();
     // The confirm button is disabled by the unreadable card, so focus cannot
-    // land on it: the dialog claims the nearest enabled footer control instead,
-    // keeping the arrow walk available for fixing the text.
+    // land on it: the dialog claims «Редактировать» instead, so the user can
+    // fix the text with the keyboard.
     await vi.waitFor(() => {
-      const active = document.activeElement;
-      expect(active, 'a footer control holds focus').toBeTruthy();
-      expect(
-        active instanceof HTMLElement &&
-          active.closest('[data-preview-footer]') !== null,
-      ).toBe(true);
+      const edit = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Редактировать',
+      );
+      expect(document.activeElement, 'edit button focused').toBe(edit);
       expect(confirmButton().disabled).toBe(true);
     });
   });

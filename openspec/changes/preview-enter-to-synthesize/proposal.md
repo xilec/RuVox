@@ -6,18 +6,22 @@ The normalization preview dialog visually presents «Синтезировать�
 action, but pressing Enter does nothing: the floating non-modal window never
 receives focus, so the key goes nowhere. When the text is fine the user's fastest
 path is to copy the text, open the dialog, and press Enter — today that last step
-requires a mouse click on the button instead.
+requires a mouse click on the button instead. The dialog also has no keyboard way
+to reach its other actions (cancel, edit, the checkboxes, the «Read Now» switch).
 
 ## What Changes
 
-- `preview-dialog` "Floating non-modal window": while the dialog is open, pressing
-  Enter SHALL confirm synthesis (equivalent to clicking «Синтезировать» /
-  «Перегенерировать»), respecting the button's disabled state (normalization in
-  flight, or an unreadable character in add mode).
-- Enter from the edit-mode textarea (and from footer controls) SHALL NOT confirm;
-  only Enter reaching the dialog itself (focus outside an interactive control)
-  confirms.
-- While a popover (the help affordance) is open, Enter SHALL NOT confirm.
+- `preview-dialog` "Floating non-modal window": opening the dialog moves focus to
+  the confirm button («Синтезировать» / «Перегенерировать») once its first
+  normalization settles; while the button is blocked (unreadable-character card)
+  focus falls back to «Редактировать» so the text can be fixed.
+- Enter and Space activate the focused footer control — the primary action,
+  «Отмена», «Редактировать», «В словарь», the checkboxes, the «Read Now» switch —
+  and nothing else. Enter outside a footer control (the edit textarea, the
+  source-format Select) keeps the control's native behavior.
+- Arrow Left/Arrow Right walk the footer controls (wrapping, disabled skipped);
+  Tab/Shift+Tab keep the native focus order.
+- While a popover (the help affordance) is open, the keys are inert.
 - New scenarios pin the behavior for both dialog modes.
 
 ## Capabilities
@@ -28,21 +32,21 @@ requires a mouse click on the button instead.
 
 ### Modified Capabilities
 
-- `preview-dialog`: the floating window requirement gains the Enter-confirms rule;
-  the "Synthesis confirmation" requirement states that Enter is equivalent to
-  pressing the confirm button.
+- `preview-dialog`: the floating window requirement gains the focus-claim,
+  Enter/Space activation, and arrow-walk rules; the "Synthesis confirmation"
+  requirement states that Enter on the focused confirm button is equivalent to
+  pressing it.
 
 ## Impact
 
 - Affected specs: `preview-dialog`.
 - Affected code: `src/dialogs/PreviewDialog.tsx`, `src/dialogs/PreviewDialog.test.tsx`.
-- User-visible: pressing Enter in the open dialog starts synthesis; documented in
-  `docs/user-guide.md` and `CHANGELOG.md`.
+- User-visible: the dialog is fully keyboard-driven from open to confirm;
+  documented in `docs/user-guide.md` and `CHANGELOG.md`.
 
 ## Non-goals
 
 - Changing the confirm-button's disabled conditions or the synthesis payload.
-- Focusing the confirm button itself (a visible focus ring would imply keyboard
-  focus landed on it; Enter is handled at the dialog level instead).
 - Submitting forms with Enter anywhere else in the app; other dialogs keep their
   current behavior.
+- Making the source-format Select a keyboard-walk target (it keeps native keys).

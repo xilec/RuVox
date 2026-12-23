@@ -3,23 +3,28 @@
 ## 1. Specs
 
 - [x] 1.1 `preview-dialog` MODIFIED delta: "Floating non-modal window" gains the
-  Enter-confirms rule (confirm-button parity, disabled-state respect, textarea/
-  control/popover exclusions, no autofocus); keep every existing scenario name.
-- [x] 1.2 "Synthesis confirmation" MODIFIED: Enter is equivalent to the confirm
-  button; new scenarios pin Enter confirmation, the textarea exclusion, and the
-  loading exclusion.
+  focus-claim rule (focus on the confirm button once normalization settles,
+  «Редактировать» fallback when blocked), the Enter/Space focused-control
+  activation, and the Arrow Left/Right walk; keep every existing scenario name
+  (including "Underlying UI stays interactive").
+- [x] 1.2 "Synthesis confirmation" MODIFIED: Enter on the focused confirm button
+  is equivalent to pressing it; new scenarios pin the focus claim, the arrow
+  walk, the non-primary-button activation, and the Space toggle.
 
 ## 2. Implementation
 
-- [x] 2.1 `src/dialogs/PreviewDialog.tsx`: extend the window-level key listener
-  with an Enter branch — confirm via `handleSynthesize()` when the confirm
-  predicate (`loading || (unreadable !== null && !isRegen)`) is false, the help
-  popover is closed, and `document.activeElement` is not an interactive control
-  (`TEXTAREA`, `INPUT`, `SELECT`, `BUTTON`, `role="switch"`, `role="checkbox"`).
-- [x] 2.2 Unit tests in `src/dialogs/PreviewDialog.test.tsx`: Enter confirms with
-  the button payload (add mode); Enter from a focused textarea does not confirm;
-  Enter while normalization is loading does not confirm; Enter confirms in
-  regeneration mode.
+- [x] 2.1 `src/dialogs/PreviewDialog.tsx`: focus claim on first normalization
+  settle (`focusClaim` counter, cleared on open-reset, inert while focus sits
+  inside the panel); Enter/Space activate the focused footer control via
+  `click()`; Arrow Left/Right walk `FOOTER_CONTROL_SELECTOR` (wrapping, disabled
+  skipped); «Редактировать» fallback when the confirm button is blocked.
+- [x] 2.2 Unit tests in `src/dialogs/PreviewDialog.test.tsx`: focus lands on the
+  confirm button on open; Enter confirms with the button payload (add and
+  regenerate modes); a later settle does not steal focus from the edit textarea;
+  Enter on a focused checkbox/switch/non-primary button activates that control;
+  Space toggles a focused switch; the focused Select keeps its native Enter;
+  arrow walk covers buttons, checkboxes and the switch; focus falls back to
+  «Редактировать» while synthesis is blocked.
 - [x] 2.3 Update `docs/user-guide.md` (Esc/Enter in the preview section) and add
   the `[Unreleased]` CHANGELOG entry.
 
