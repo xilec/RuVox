@@ -19,6 +19,7 @@ export const ru = {
   'common.yes': 'Да',
   'common.no': 'Нет',
   'common.close': 'Закрыть',
+  'common.copy': 'Копировать',
 
   // ── App shell ───────────────────────────────────────────────────────────
   'app.queue.title': 'Очередь',
@@ -123,6 +124,7 @@ export const ru = {
   'generation.duration': 'Длительность',
   'generation.generated_at': 'Сгенерировано',
   'generation.count': 'Номер генерации',
+  'generation.entry_id': 'ID',
   'generation.timing.synthesis': 'Синтез речи',
   'generation.timing.saving': 'Сохранение записи',
   'generation.timing.total': 'Всего',

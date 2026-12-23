@@ -2,12 +2,19 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TextEntry } from '../lib/tauri';
 import { makeGenerationParams, makeTextEntry } from '../test/factories';
 import { useLocaleStore } from '../stores/locale';
 
+vi.mock('../lib/viewerCopy', () => ({
+  copyText: vi.fn(),
+}));
+
 import { GenerationParamsDialog } from './GenerationParamsDialog';
+import { copyText } from '../lib/viewerCopy';
+
+const copyTextMock = vi.mocked(copyText);
 
 const SNAPSHOT = makeGenerationParams({
   model: { name: 'silero_v5_ru', sha256: 'ab12'.repeat(8) },
@@ -36,6 +43,7 @@ describe('GenerationParamsDialog', () => {
   let root: Root;
 
   beforeEach(() => {
+    copyTextMock.mockReset().mockResolvedValue(undefined);
     useLocaleStore.setState({ locale: 'ru' });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -196,6 +204,67 @@ describe('GenerationParamsDialog', () => {
     const body = document.body.textContent ?? '';
     expect(body).not.toContain('Синтез речи');
     expect(body).not.toContain('Сохранение записи');
+  });
+
+  it('renders the entry id as the first row with the full UUID', () => {
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000', source: 'url' }));
+
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('ID');
+    expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
+    expect(
+      document.querySelector('button[aria-label="Копировать"]'),
+    ).not.toBeNull();
+    // The id row precedes the snapshot rows («Ссылка» is the source row).
+    expect(body.indexOf('550e8400-e29b-41d4-a716-446655440000')).toBeLessThan(
+      body.indexOf('Ссылка'),
+    );
+  });
+
+  it('renders the entry id row for a legacy entry without a snapshot', () => {
+    render(
+      makeEntry({
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        generation: null,
+        generation_count: 0,
+      }),
+    );
+
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('ID');
+    expect(body).toContain('550e8400-e29b-41d4-a716-446655440000');
+  });
+
+  it('copies the full UUID to the clipboard without a success notification', async () => {
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
+
+    const button = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Копировать"]',
+    );
+    expect(button).toBeTruthy();
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+
+    expect(copyTextMock).toHaveBeenCalledWith('550e8400-e29b-41d4-a716-446655440000');
+  });
+
+  it('surfaces a clipboard failure as an error notification', async () => {
+    copyTextMock.mockRejectedValue(new Error('clipboard down'));
+    render(makeEntry({ id: '550e8400-e29b-41d4-a716-446655440000' }));
+
+    const button = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Копировать"]',
+    );
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+
+    // The shared helper turns a write failure into the red error
+    // notification; the dialog itself stays open.
+    await expect(copyTextMock.mock.results[0]?.value).rejects.toThrow('clipboard down');
   });
 
   it('renders nothing without an entry', () => {

@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+### Added
+
+- **Entry id in the recording parameters dialog.** The dialog shows the
+  entry's UUID with a copy button, so a single history entry can be cited
+  verbatim in bug reports and debugging references.
+
 ### Fixed
 
 - **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`

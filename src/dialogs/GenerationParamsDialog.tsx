@@ -1,4 +1,4 @@
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import type {
   GenerationParams,
   ImportAssetMode,
@@ -8,7 +8,9 @@ import type {
 import { formatDuration, formatMb, formatSeconds } from '../lib/format';
 import { useT } from '../lib/i18n';
 import type { MessageKey } from '../i18n/ru';
+import { copyText } from '../lib/viewerCopy';
 import { useLocaleStore } from '../stores/locale';
+import { IconCopy } from '../components/icons';
 import {
   ABSENT,
   displayEngine,
@@ -184,16 +186,51 @@ export function GenerationParamsDialog({ entry, opened, onClose }: GenerationPar
     [tt('generation.count'), String(entry.generation_count)],
   ];
 
+  /**
+   * Copy the entry UUID for bug reports and debugging: it names the audio
+   * and timestamps files and is the only stable reference to one history
+   * entry. Failures surface as the standard error notification.
+   */
+  const copyEntryId = (): Promise<void> => copyText(entry.id);
+
   return (
-    <Modal opened={opened} onClose={onClose} title={tt('generation.title')} centered>
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={tt('generation.title')}
+      centered
+      size="sm"
+    >
       <Stack gap="sm">
         {legacy && (
           <Text size="sm" c="dimmed">
             {tt('generation.legacy')}
           </Text>
         )}
+        {/* The entry UUID first: the reference key for bug reports and logs,
+            rendered on one line with a copy-icon action. */}
+        <Group justify="space-between" gap="sm" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
+            {tt('generation.entry_id')}
+          </Text>
+          <Group gap="xs" wrap="nowrap">
+            <Text size="sm" ta="right" style={{ whiteSpace: 'nowrap' }}>
+              {entry.id}
+            </Text>
+            <Tooltip label={tt('common.copy')} withArrow position="left">
+              <ActionIcon
+                variant="subtle"
+                size="sm"
+                aria-label={tt('common.copy')}
+                onClick={copyEntryId}
+              >
+                <IconCopy size={14} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+        </Group>
         {rows.map(([label, value]) => (
-          <Group key={label} justify="space-between" gap="md" wrap="nowrap">
+          <Group key={label} justify="space-between" gap="sm" wrap="nowrap">
             <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
               {label}
             </Text>
