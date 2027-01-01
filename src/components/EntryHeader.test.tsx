@@ -199,6 +199,17 @@ describe('EntryHeader', () => {
     expect(metadataChip().textContent).toContain('Silero (нативный)');
     // «Готово» is the queue card's ready badge and is not repeated here.
     expect(host.textContent).not.toContain('Готово');
+    expect(metadataChip().getAttribute('aria-label')).toBe(
+      'Метаданные записи: Silero (нативный)',
+    );
+  });
+
+  it('carries the non-ready status in the metadata chip accessible name', () => {
+    render(makeEntry({ status: 'processing' }));
+
+    expect(metadataChip().getAttribute('aria-label')).toBe(
+      'Метаданные записи: Обработка · Silero (нативный)',
+    );
   });
 
   it('opens the metadata popover with the date and voice', () => {

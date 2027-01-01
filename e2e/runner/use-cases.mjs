@@ -957,7 +957,7 @@ async function realSynthesisGroup(state) {
   await step(
     state,
     'gigaedge-synthesize',
-    'Добавляем короткий русский текст через предпросмотр и запускаем настоящий синтез GigaEdge; ждём терминальную запись, проверяем аудиофайл, длительность, временные метки и снимок генерации, затем показываем готовую карточку и шапку с движком и голосом.',
+    'Добавляем короткий русский текст через предпросмотр и запускаем настоящий синтез GigaEdge; ждём терминальную запись, проверяем аудиофайл, длительность, временные метки и снимок генерации, затем показываем готовую карточку, шапку с движком и чип метаданных с голосом.',
     async (cdp) => {
       await key(cdp, 'Escape', 'Escape', 27);
       await waitFor(
@@ -1073,7 +1073,7 @@ async function realSynthesisGroup(state) {
         model: entry.generation.model,
         timings: entry.generation.timings,
         timestamps: timestamps.length,
-        header: 'GigaEdge · Мужской',
+        metadata: 'GigaEdge / Мужской',
       };
     },
   );
