@@ -1051,9 +1051,16 @@ async function realSynthesisGroup(state) {
         `document.querySelector('[data-entry-header]')?.textContent.includes('GigaEdge') ? true : null`,
         'entry header with GigaEdge',
       );
+      await cdp.evaluate(`document.querySelector('[data-header-metadata]')?.click()`);
+      await waitFor(
+        cdp,
+        `document.querySelector('[data-header-metadata-popover]')?.textContent.includes('Мужской') ? true : null`,
+        'metadata popover with the voice',
+      );
       const header = await cdp.evaluate(`document.querySelector('[data-entry-header]')?.textContent ?? ''`);
       assert.match(header, /GigaEdge/);
-      assert.match(header, /Мужской/);
+      const metadata = await cdp.evaluate(`document.querySelector('[data-header-metadata-popover]')?.textContent ?? ''`);
+      assert.match(metadata, /Мужской/);
       entryId = entry.id;
       return {
         id: entry.id,

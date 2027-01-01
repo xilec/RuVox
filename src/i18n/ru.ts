@@ -181,6 +181,9 @@ export const ru = {
   'header.note.expand': 'Показать полностью',
   'header.note.collapse': 'Свернуть',
   'header.not_narrated': 'не озвучено',
+  'header.metadata.aria': 'Метаданные записи',
+  'header.metadata.added': 'Добавлено',
+  'header.metadata.voice': 'Голос',
   // ── Preview dialog ──────────────────────────────────────────────────────
   'preview.title': 'Предпросмотр нормализации',
   'preview.close': 'Закрыть',

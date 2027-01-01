@@ -3,10 +3,12 @@ import {
   Button,
   Group,
   Loader,
+  Popover,
   Stack,
   Text,
   Textarea,
   TextInput,
+  UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
@@ -32,7 +34,7 @@ import { ABSENT, displayEngine, displayVoice } from '../lib/generationDisplay';
 import { formatNaiveUtcDateTime } from '../lib/datetime';
 import { STATUS_KEY } from '../lib/entryStatus';
 import { useLocaleStore } from '../stores/locale';
-import { IconPencil } from './icons';
+import { IconChevronDown, IconPencil } from './icons';
 import classes from './EntryHeader.module.css';
 
 /** Maximum note length; mirrors the backend command limit. */
@@ -55,10 +57,90 @@ function normalizeNoteDraft(draft: string): string | null {
   return capCodePoints(trimWhiteSpace(draft), NOTE_MAX_CHARS) || null;
 }
 
+/**
+ * Compact metadata chip in the title line: the engine and a non-ready status
+ * stay visible, while the date and voice open in the popover. Ready is the
+ * resting state and is not repeated from the queue card.
+ */
+function MetadataChip({ entry }: { entry: TextEntry }) {
+  const tt = useT();
+  const locale = useLocaleStore((s) => s.locale);
+  const generation = entry.generation;
+  const processing = entry.status === 'processing';
+  const showStatus = entry.status !== 'ready';
+  const statusLabel = showStatus ? tt(STATUS_KEY[entry.status]) : null;
+  const engineLabel = generation
+    ? displayEngine(generation.engine, tt)
+    : tt('header.not_narrated');
+  const summary = statusLabel ? `${statusLabel} · ${engineLabel}` : engineLabel;
+
+  return (
+    <Popover
+      position="bottom-end"
+      withArrow
+      shadow="md"
+      withinPortal
+      width={240}
+      transitionProps={{ duration: 0 }}
+    >
+      <Popover.Target>
+        <UnstyledButton
+          className={classes.metaChip}
+          data-header-metadata
+          aria-label={`${tt('header.metadata.aria')}: ${summary}`}
+          title={tt('header.metadata.aria')}
+        >
+          {processing && <Loader size={10} color="blue" />}
+          {showStatus && (
+            <>
+              <Text
+                span
+                size="xs"
+                c={entry.status === 'error' ? 'red' : 'dimmed'}
+              >
+                {statusLabel}
+              </Text>
+              <Text span size="xs" c="dimmed" aria-hidden>
+                ·
+              </Text>
+            </>
+          )}
+          <Text span size="xs" c="dimmed" className={classes.metaChipEngine}>
+            {engineLabel}
+          </Text>
+          <IconChevronDown size={12} className={classes.metaChipChevron} />
+        </UnstyledButton>
+      </Popover.Target>
+      <Popover.Dropdown>
+        <Stack gap={6} data-header-metadata-popover>
+          <Group gap="xs" wrap="nowrap" align="baseline">
+            <Text size="xs" c="dimmed">
+              {tt('header.metadata.added')}
+            </Text>
+            <Text size="xs">
+              {formatNaiveUtcDateTime(entry.created_at, locale)}
+            </Text>
+          </Group>
+          <Group gap="xs" wrap="nowrap" align="baseline">
+            <Text size="xs" c="dimmed">
+              {tt('header.metadata.voice')}
+            </Text>
+            <Text size="xs">
+              {generation
+                ? displayVoice(generation.engine, generation.voice, tt)
+                : ABSENT}
+            </Text>
+          </Group>
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
+
 interface EntryHeaderProps {
   entry: TextEntry;
   /** Viewer-level controls (format switch, reading width/scale) rendered at
-   *  the right end of the metadata row: #353 moved the format switch here and
+   *  the right end of the controls row: #353 moved the format switch here and
    *  #354/#357 keep their controls next to it. */
   controls?: ReactNode;
 }
@@ -78,7 +160,6 @@ interface EntryHeaderProps {
  */
 export function EntryHeader({ entry, controls }: EntryHeaderProps) {
   const tt = useT();
-  const locale = useLocaleStore((s) => s.locale);
 
   // Optimistic overrides: `undefined` means "render the persisted value".
   // They are released once the matching `entry_updated` lands — see the
@@ -314,13 +395,10 @@ export function EntryHeader({ entry, controls }: EntryHeaderProps) {
     commitNote();
   }
 
-  const generation = entry.generation;
-  const processing = entry.status === 'processing';
-
   return (
     <div className={classes.header} data-entry-header>
       <Stack gap={4}>
-        <div className={classes.titleRow} ref={titleRowRef}>
+        <div className={classes.titleRow} ref={titleRowRef} data-header-title-row>
           {titleEditing ? (
             <>
               <TextInput
@@ -391,141 +469,112 @@ export function EntryHeader({ entry, controls }: EntryHeaderProps) {
               </ActionIcon>
             </>
           )}
+          <MetadataChip entry={entry} />
         </div>
 
-        {noteEditing ? (
-          <Stack gap={4} className={classes.noteEdit} ref={noteEditRef}>
-            <Textarea
-              value={noteDraft}
-              onChange={(e) => setNoteDraft(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  restoreNoteFocus.current = true;
-                  finishNoteEdit();
-                } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  restoreNoteFocus.current = true;
-                  commitNote();
-                }
-              }}
-              onBlur={handleNoteBlur}
-              placeholder={tt('header.note.placeholder')}
-              aria-label={tt('header.note.edit_aria')}
-              autosize
-              minRows={2}
-              maxRows={6}
-              maxLength={NOTE_MAX_CHARS}
-              size="sm"
-              autoFocus
-            />
-            <Group gap={4} justify="flex-end" wrap="nowrap">
-              <Text size="xs" c="dimmed" className={classes.noteHint}>
-                {tt('header.note.kbd_hint')}
+        <div className={classes.controlsRow} data-header-controls-row>
+          {noteEditing ? (
+            <Stack gap={4} className={classes.noteEdit} ref={noteEditRef}>
+              <Textarea
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    restoreNoteFocus.current = true;
+                    finishNoteEdit();
+                  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    restoreNoteFocus.current = true;
+                    commitNote();
+                  }
+                }}
+                onBlur={handleNoteBlur}
+                placeholder={tt('header.note.placeholder')}
+                aria-label={tt('header.note.edit_aria')}
+                autosize
+                minRows={2}
+                maxRows={6}
+                maxLength={NOTE_MAX_CHARS}
+                size="sm"
+                autoFocus
+              />
+              <Group gap={4} justify="flex-end" wrap="nowrap">
+                <Text size="xs" c="dimmed" className={classes.noteHint}>
+                  {tt('header.note.kbd_hint')}
+                </Text>
+                <Button
+                  size="compact-xs"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={commitNote}
+                >
+                  {tt('common.save')}
+                </Button>
+                <Button
+                  size="compact-xs"
+                  variant="default"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={finishNoteEdit}
+                >
+                  {tt('common.cancel')}
+                </Button>
+              </Group>
+            </Stack>
+          ) : storedNote ? (
+            <div className={classes.noteRow}>
+              <Text
+                ref={noteRef}
+                size="sm"
+                c="dimmed"
+                className={noteExpanded ? classes.noteExpanded : classes.note}
+                title={noteExpanded ? undefined : storedNote}
+              >
+                {storedNote}
               </Text>
-              <Button
-                size="compact-xs"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={commitNote}
-              >
-                {tt('common.save')}
-              </Button>
-              <Button
-                size="compact-xs"
-                variant="default"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={finishNoteEdit}
-              >
-                {tt('common.cancel')}
-              </Button>
-            </Group>
-          </Stack>
-        ) : storedNote ? (
-          <div className={classes.noteRow}>
-            <Text
-              ref={noteRef}
-              size="sm"
-              c="dimmed"
-              className={noteExpanded ? classes.noteExpanded : classes.note}
-              title={noteExpanded ? undefined : storedNote}
-            >
-              {storedNote}
-            </Text>
-            {noteOverflowing && (
-              <Button
+              {noteOverflowing && (
+                <Button
+                  variant="subtle"
+                  size="compact-xs"
+                  className={classes.noteToggle}
+                  onClick={() => setNoteExpanded((v) => !v)}
+                  aria-label={tt(
+                    noteExpanded ? 'header.note.collapse' : 'header.note.expand',
+                  )}
+                  title={tt(
+                    noteExpanded ? 'header.note.collapse' : 'header.note.expand',
+                  )}
+                >
+                  {tt(
+                    noteExpanded ? 'header.note.collapse' : 'header.note.expand',
+                  )}
+                </Button>
+              )}
+              <ActionIcon
+                ref={noteEditButtonRef}
+                className={classes.pencil}
                 variant="subtle"
-                size="compact-xs"
-                className={classes.noteToggle}
-                onClick={() => setNoteExpanded((v) => !v)}
-                aria-label={tt(
-                  noteExpanded ? 'header.note.collapse' : 'header.note.expand',
-                )}
-                title={tt(
-                  noteExpanded ? 'header.note.collapse' : 'header.note.expand',
-                )}
+                color="gray"
+                size="sm"
+                onClick={startNoteEdit}
+                aria-label={tt('header.note.edit')}
+                title={tt('header.note.edit')}
               >
-                {tt(
-                  noteExpanded ? 'header.note.collapse' : 'header.note.expand',
-                )}
-              </Button>
-            )}
-            <ActionIcon
+                <IconPencil />
+              </ActionIcon>
+            </div>
+          ) : (
+            <Button
               ref={noteEditButtonRef}
-              className={classes.pencil}
               variant="subtle"
+              size="compact-xs"
               color="gray"
-              size="sm"
+              className={classes.addNote}
               onClick={startNoteEdit}
-              aria-label={tt('header.note.edit')}
-              title={tt('header.note.edit')}
             >
-              <IconPencil />
-            </ActionIcon>
-          </div>
-        ) : (
-          <Button
-            ref={noteEditButtonRef}
-            variant="subtle"
-            size="compact-xs"
-            color="gray"
-            className={classes.addNote}
-            onClick={startNoteEdit}
-          >
-            {tt('header.note.add')}
-          </Button>
-        )}
+              {tt('header.note.add')}
+            </Button>
+          )}
 
-        <div className={classes.metaRow}>
-          <Group className={classes.meta} gap={6} wrap="wrap" align="center">
-            <Text size="xs" c="dimmed">
-              {formatNaiveUtcDateTime(entry.created_at, locale)}
-            </Text>
-            <Text size="xs" c="dimmed" aria-hidden>
-              ·
-            </Text>
-            <Group gap={4} wrap="nowrap" align="center">
-              {processing && <Loader size={10} color="blue" />}
-              <Text size="xs" c={entry.status === 'error' ? 'red' : 'dimmed'}>
-                {tt(STATUS_KEY[entry.status])}
-              </Text>
-            </Group>
-            <Text size="xs" c="dimmed" aria-hidden>
-              ·
-            </Text>
-            <Text size="xs" c="dimmed">
-              {generation
-                ? displayEngine(generation.engine, tt)
-                : tt('header.not_narrated')}
-            </Text>
-            <Text size="xs" c="dimmed" aria-hidden>
-              ·
-            </Text>
-            <Text size="xs" c="dimmed">
-              {generation
-                ? displayVoice(generation.engine, generation.voice, tt)
-                : ABSENT}
-            </Text>
-          </Group>
           {controls && <div className={classes.controls}>{controls}</div>}
         </div>
       </Stack>

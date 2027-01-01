@@ -562,7 +562,7 @@ export function TextViewer({
       {/* Entry identity and metadata above the scroll area (#353), so the
           title, note and status stay visible while reading. The format
           switch moved here from the old toolbar; the reading controls
-          (#354/#357) stay next to it, in the same meta row, and remain
+          (#354/#357) stay next to it, in the same controls row, and remain
           available in every display mode. */}
       <EntryHeader
         key={entry.id}

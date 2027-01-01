@@ -159,25 +159,51 @@ describe('EntryHeader', () => {
     return el!;
   }
 
-  it('reads the status as part of the metadata line, not as a pill', () => {
+  function metadataChip(): HTMLButtonElement {
+    const el = host.querySelector<HTMLButtonElement>('[data-header-metadata]');
+    if (!el) throw new Error('metadata chip not found');
+    return el;
+  }
+
+  function metadataPopover(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-header-metadata-popover]');
+  }
+
+  it('shows a non-ready status in the metadata chip, not as a pill', () => {
     render(makeEntry({ status: 'processing' }));
 
-    // The header is a quiet metadata line: a solid uppercase badge next to the
-    // dimmed date, engine and voice fought the row it sat in.
+    // The header stays quiet: the status lives in the metadata chip, not in a
+    // solid uppercase badge next to the title.
     expect(host.querySelector('.mantine-Badge')).toBeNull();
-    expect(host.textContent).toContain('Обработка');
+    expect(metadataChip().textContent).toContain('Обработка');
   });
 
-  it('renders the stored title, note and metadata row', () => {
+  it('renders the stored title, note and engine in the metadata chip', () => {
     render(makeEntry());
 
     expect(host.textContent).toContain('Тёмная сторона инлайнинга');
     expect(host.textContent).toContain('вернуться к бенчмаркам Wasm');
-    expect(host.textContent).toContain('Готово');
-    expect(host.textContent).toContain('Silero (нативный)');
-    expect(host.textContent).toContain('Xenia');
+    expect(metadataChip().textContent).toContain('Silero (нативный)');
+    // «Готово» is the queue card's ready badge and is not repeated here.
+    expect(host.textContent).not.toContain('Готово');
+  });
+
+  it('opens the metadata popover with the date and voice', () => {
+    render(makeEntry());
+
+    expect(metadataPopover()).toBeNull();
+    expect(host.textContent).not.toContain('Xenia');
+    act(() => metadataChip().click());
+
+    const popover = metadataPopover();
+    expect(popover).not.toBeNull();
+    expect(popover?.textContent).toContain('Добавлено');
+    expect(popover?.textContent).toContain('Xenia');
+    expect(popover?.textContent).toContain('Голос');
     // The date is the local rendering of the stored UTC timestamp.
-    expect(host.textContent).toContain('2026');
+    expect(popover?.textContent).toContain('2026');
+    act(() => metadataChip().click());
+    expect(metadataPopover()).toBeNull();
   });
 
   it('derives the title for legacy entries without one', () => {
@@ -191,8 +217,10 @@ describe('EntryHeader', () => {
   it('shows explicit placeholders when no recording snapshot exists', () => {
     render(makeEntry({ generation: null, audio_generated_at: null }));
 
-    expect(host.textContent).toContain('не озвучено');
-    expect(host.textContent).toContain('—');
+    expect(metadataChip().textContent).toContain('не озвучено');
+    act(() => metadataChip().click());
+    expect(metadataPopover()?.textContent).toContain('—');
+    act(() => metadataChip().click());
   });
 
   it('edits the title with Enter and shows the new value immediately', () => {

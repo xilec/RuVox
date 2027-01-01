@@ -608,7 +608,7 @@ the persisted failure note and retry action from #351.
 ### Requirement: Text viewer reading controls
 
 The text viewer SHALL show reading-typography controls in the viewer header's
-metadata row (the entry header added by #353), in the same right-end group,
+controls row (the entry header added by #353), in the same right-end group,
 after the display-mode switch when one is rendered, in every display mode —
 including a plain source, which has no display-mode switch:
 
@@ -646,7 +646,7 @@ changes, and the wide layout still fills the pane.
 - **GIVEN** an entry is selected, with any source format and display mode
 - **WHEN** the viewer renders
 - **THEN** the reading-width segments and the reading-scale stepper are in the
-  header metadata row, and either control changes the content immediately
+  header controls row, and either control changes the content immediately
 
 #### Scenario: Scale ladder and bounds
 
