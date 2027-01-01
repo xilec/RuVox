@@ -15,11 +15,11 @@ log dir: `%LOCALAPPDATA%\com.ruvox.app\logs` on Windows,
 from the storage root (see the storage spec). Debug builds SHALL also
 log to stdout.
 
-When `RUVOX_VARIANT` is set to a non-empty variant name, the rotated log
-files SHALL be named `RuVox-<variant>` (the name sanitised to
-`[A-Za-z0-9._-]`, at most 40 characters) so several concurrent dev
-instances remain distinguishable; the startup record SHALL name the
-variant.
+When `RUVOX_VARIANT` is set to a non-empty variant name, the active log
+file SHALL be named `RuVox-<variant>.log` (the name sanitised to
+`[A-Za-z0-9_-]`, at most 40 characters; archives are
+`RuVox-<variant>_<date>.log`) so several concurrent dev instances remain
+distinguishable; the startup record SHALL name the variant.
 
 #### Scenario: Release build writes a log file
 

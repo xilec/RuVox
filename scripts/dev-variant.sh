@@ -100,6 +100,11 @@ port_in_use() {
   (exec 3<>"/dev/tcp/127.0.0.1/$port") >/dev/null 2>&1
 }
 
+valid_port() {
+  local port="$1"
+  [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ]
+}
+
 # Try to claim a port for this variant's lifetime. The lock file lives in the
 # shared registry so a concurrent variant in another worktree sees it.
 claim_port() {
@@ -118,14 +123,15 @@ exec 9>"$REGISTRY_DIR/.ports.lock"
 flock 9
 if [ -n "$PORT" ]; then
   [[ "$PORT" =~ ^[0-9]+$ ]] || die "--port must be numeric"
-  [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "--port must be 1024..65535"
+  valid_port "$PORT" || die "--port must be 1024..65535"
   port_in_use "$PORT" && die "port $PORT is already in use"
   claim_port "$PORT" || die "port $PORT is already assigned to another live variant"
 else
   PORT=""
   if [ -f "$PORT_FILE" ]; then
     candidate="$(cat "$PORT_FILE" 2>/dev/null || true)"
-    if [[ "$candidate" =~ ^[0-9]+$ ]] && ! port_in_use "$candidate" && claim_port "$candidate"; then
+    if [[ "$candidate" =~ ^[0-9]+$ ]] && valid_port "$candidate" \
+      && ! port_in_use "$candidate" && claim_port "$candidate"; then
       PORT="$candidate"
     fi
   fi

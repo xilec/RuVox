@@ -1324,7 +1324,13 @@ pub async fn stop_playback(state: State<'_, AppState>) -> CmdResult<()> {
 /// tauri-plugin-updater needs to replace the running image — .deb/nix installs
 /// get no update UI instead of a check that would always error. The env lookup
 /// is injectable for tests.
-fn updater_supported_with(appimage_env: Option<OsString>) -> bool {
+/// Platform verdict composed with the dev-variant opt-out, so the command
+/// stays a one-liner and the composition is testable without touching the
+/// process environment.
+fn updater_supported_with_flags(appimage_env: Option<OsString>, updater_disabled: bool) -> bool {
+    if updater_disabled {
+        return false;
+    }
     #[cfg(target_os = "windows")]
     {
         let _ = appimage_env;
@@ -1347,7 +1353,10 @@ fn updater_supported_with(appimage_env: Option<OsString>) -> bool {
 /// could otherwise serve.
 #[tauri::command]
 pub fn updater_supported() -> bool {
-    !crate::variant::updater_disabled() && updater_supported_with(std::env::var_os("APPIMAGE"))
+    updater_supported_with_flags(
+        std::env::var_os("APPIMAGE"),
+        crate::variant::updater_disabled(),
+    )
 }
 
 /// Destroy the mpv subprocess before the updater launches the installer

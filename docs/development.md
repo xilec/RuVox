@@ -106,10 +106,10 @@ Each variant gets:
   a variant never updates itself to a release;
 - a window title `RuVox — <name> · <branch>` (the branch or worktree name is
   taken from the current checkout, override with `RUVOX_VARIANT_CONTEXT`) and
-  the same marker in the tray tooltip, so parallel sessions can tell their
+  ` [<name>]` in the tray tooltip, so parallel sessions can tell their
   instance apart;
-- rotated log files named `RuVox-<name>.log` inside its own log directory
-  (`RUVOX_VARIANT=<name>`).
+- an active log file `RuVox-<name>.log` (archives `RuVox-<name>_<date>.log`)
+  inside its own log directory (`RUVOX_VARIANT=<name>`).
 
 A new profile copies the host `config.json` and `user_dictionary.toml` so it
 starts with the usual engine/theme/language instead of the first-run prompt

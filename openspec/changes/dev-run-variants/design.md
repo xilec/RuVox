@@ -36,7 +36,8 @@ so isolation behaves exactly like the E2E harness does today.
 ### Mark the backend run through `RUVOX_VARIANT`
 
 The launcher exports `RUVOX_VARIANT=<name>` and `RUVOX_VARIANT_CONTEXT=<branch>`.
-The backend sanitises the variant (`[A-Za-z0-9._-]`, at most 40 chars) and the
+The backend sanitises the variant (`[A-Za-z0-9_-]`, at most 40 chars; a dot is
+excluded because `tauri-plugin-log` appends the extension itself) and the
 context (`[A-Za-z0-9._/-]`, at most 60 chars), and uses them for the main
 window title (`RuVox — <name> · <branch>`), the tray tooltip, the rotated log
 file name (`RuVox-<name>`) and a startup info line. The version in Settings

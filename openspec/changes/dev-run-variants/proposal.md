@@ -41,6 +41,7 @@ and identity while the normal `pnpm tauri dev` run is unchanged.
   the install format.
 - `ui`: the main window title carries the dev-variant marker when
   `RUVOX_VARIANT` is set.
+- `tray`: the tray tooltip appends ` [<variant>]` for a dev variant.
 
 ## Impact
 

@@ -10,7 +10,7 @@ Blue MUST be reserved for interactive affordances (buttons, sliders, links); the
 
 The application title and window icon SHALL be set by `tauri.conf.json` (`windows[0].title = "RuVox"`) and `window.set_icon(...)` in `src-tauri/src/lib.rs::run`.
 
-When `RUVOX_VARIANT` is set to a non-empty variant name, the main window title SHALL be `RuVox — <variant>` (or `RuVox — <variant> · <context>` when `RUVOX_VARIANT_CONTEXT` is set), with the variant sanitised to `[A-Za-z0-9._-]` (at most 40 characters) and the context to `[A-Za-z0-9._/-]` (at most 60 characters). The tray tooltip SHALL append ` [<variant>]`. A normal run (the variables are unset) SHALL keep the configured `RuVox` title.
+When `RUVOX_VARIANT` is set to a non-empty variant name, the main window title SHALL be `RuVox — <variant>` (or `RuVox — <variant> · <context>` when `RUVOX_VARIANT_CONTEXT` is set), with the variant sanitised to `[A-Za-z0-9_-]` (at most 40 characters) and the context to `[A-Za-z0-9._/-]` (at most 60 characters). The tray tooltip SHALL append ` [<variant>]`. A normal run (the variables are unset) SHALL keep the configured `RuVox` title.
 
 #### Scenario: Logo renders as brand, not action
 

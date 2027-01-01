@@ -14,8 +14,9 @@
   `RuVox-<name>` log file name, parse `RUVOX_DISABLE_UPDATER`.
 - [x] 2.2 Use the variant log file name in `logging_plugin` and log the
   variant on startup.
-- [x] 2.3 Make `updater_supported` honour the opt-out; unit tests in
-  `variant.rs` and `updater_tests.rs`.
+- [x] 2.3 Make `updater_supported` honour the opt-out through the testable
+  `updater_supported_with_flags`; unit tests in `variant.rs` and
+  `updater_tests.rs`.
 - [x] 2.4 Mark the main window title (`RuVox — <name> · <branch>`) and the tray
   tooltip with the variant; the launcher passes `RUVOX_VARIANT_CONTEXT`.
 

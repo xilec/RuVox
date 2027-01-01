@@ -22,19 +22,20 @@ pub const DISABLE_UPDATER_ENV: &str = "RUVOX_DISABLE_UPDATER";
 const MAX_VARIANT_CHARS: usize = 40;
 const MAX_CONTEXT_CHARS: usize = 60;
 
-fn sanitize_label(raw: Option<&str>, max_chars: usize, allow_slash: bool) -> Option<String> {
+fn sanitize_label(raw: Option<&str>, max_chars: usize, extra: &[char]) -> Option<String> {
     let raw = raw?;
     let cleaned: String = raw
         .chars()
         .map(|c| {
-            let allowed = c.is_ascii_alphanumeric()
-                || matches!(c, '-' | '_' | '.')
-                || (allow_slash && c == '/');
-            if allowed { c } else { '-' }
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || extra.contains(&c) {
+                c
+            } else {
+                '-'
+            }
         })
         .take(max_chars)
         .collect();
-    let trimmed = cleaned.trim_matches(|c| c == '-' || (allow_slash && c == '/'));
+    let trimmed = cleaned.trim_matches(|c| c == '-' || extra.contains(&c));
     if trimmed.is_empty() {
         None
     } else {
@@ -43,17 +44,19 @@ fn sanitize_label(raw: Option<&str>, max_chars: usize, allow_slash: bool) -> Opt
 }
 
 /// Sanitize a raw variant name for use in a log file name: keep ASCII
-/// alphanumerics and `-_.`, replace everything else with a hyphen, trim
-/// hyphens from both ends and cap the length. Returns `None` when nothing
-/// usable remains so an empty/whitespace value stays a normal run.
+/// alphanumerics, `-` and `_`, replace everything else with a hyphen, trim
+/// hyphens from both ends and cap the length. A dot is deliberately excluded:
+/// `tauri-plugin-log` builds the file path with `with_extension("log")`, so a
+/// dot would truncate the name. Returns `None` when nothing usable remains so
+/// an empty/whitespace value stays a normal run.
 pub(crate) fn sanitize_variant(raw: Option<&str>) -> Option<String> {
-    sanitize_label(raw, MAX_VARIANT_CHARS, false)
+    sanitize_label(raw, MAX_VARIANT_CHARS, &[])
 }
 
 /// Sanitize a branch or worktree label for the window title: like the variant
-/// name but also keeps `/` so `feat/foo` stays readable.
+/// name but also keeps `/` and `.` so `feat/foo` and `v1.2` stay readable.
 pub(crate) fn sanitize_context(raw: Option<&str>) -> Option<String> {
-    sanitize_label(raw, MAX_CONTEXT_CHARS, true)
+    sanitize_label(raw, MAX_CONTEXT_CHARS, &['/', '.'])
 }
 
 /// Main-window title for a dev variant: `RuVox — <variant> · <context>`, or
@@ -125,12 +128,24 @@ mod tests {
     fn sanitize_variant_neutralises_paths_and_whitespace() {
         assert_eq!(
             sanitize_variant(Some(" agent foo/../bar ")),
-            Some("agent-foo-..-bar".to_string())
+            Some("agent-foo----bar".to_string())
         );
         assert_eq!(sanitize_variant(Some("---")), None);
         assert_eq!(
             sanitize_variant(Some(&"x".repeat(80))).unwrap().len(),
             MAX_VARIANT_CHARS
+        );
+    }
+
+    #[test]
+    fn variant_names_never_carry_a_dot_into_the_log_path() {
+        assert_eq!(
+            log_file_name_from(Some("agent.foo")),
+            Some("RuVox-agent-foo".to_string())
+        );
+        assert_eq!(
+            sanitize_context(Some("feat/dev-run-variants")),
+            Some("feat/dev-run-variants".to_string())
         );
     }
 
