@@ -55,6 +55,7 @@ vi.mock('../lib/tauri', () => ({
     updateConfig,
     getCacheDir: vi.fn().mockResolvedValue(''),
     getLogDir: vi.fn().mockResolvedValue(''),
+    openFolder: vi.fn().mockResolvedValue(undefined),
     downloadSileroNativeBundle: vi.fn().mockResolvedValue(undefined),
     downloadTerattsBundle: vi.fn().mockResolvedValue(undefined),
     downloadGigaEdgeBundle,
@@ -103,10 +104,6 @@ vi.mock('../lib/tauri', () => ({
 vi.mock('../lib/updater', () => ({
   updaterSupported: vi.fn().mockResolvedValue(false),
   checkForUpdatesManual: vi.fn(),
-}));
-
-vi.mock('@tauri-apps/plugin-opener', () => ({
-  revealItemInDir: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/app', () => ({

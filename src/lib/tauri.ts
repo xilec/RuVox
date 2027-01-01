@@ -589,6 +589,14 @@ export const commands = {
   getLogDir: (): Promise<string> =>
     tauriInvoke('get_log_dir'),
 
+  /** Open a folder in the OS file manager (FileManager1 on Linux). */
+  openFolder: (path: string): Promise<void> =>
+    tauriInvoke('open_folder', { path }),
+
+  /** Reveal a file in the OS file manager with the item selected. */
+  revealPath: (path: string): Promise<void> =>
+    tauriInvoke('reveal_path', { path }),
+
   previewNormalize: (text: string): Promise<PreviewNormalizeResult> =>
     tauriInvoke('preview_normalize', { text }),
 

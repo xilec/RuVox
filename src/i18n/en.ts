@@ -575,6 +575,8 @@ export const en: Record<MessageKey, string> = {
   'errors.preview.text_too_long': 'The text is too long: {0} characters, at most {1}.',
   'errors.logs.dir_resolve_failed': 'Could not resolve the log directory',
   'errors.logs.dir_create_failed': 'Could not create the log directory',
+  'errors.open.folder_failed': 'The file manager could not open the folder',
+  'errors.open.reveal_failed': 'The file manager could not show the file',
   'errors.image.url_invalid': 'Invalid image URL: {0}',
   'errors.image.url_scheme_unsupported': 'URL scheme {0} is not supported for images',
   'errors.image.fetch_failed': 'Failed to download the image',

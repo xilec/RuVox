@@ -81,6 +81,42 @@ nix develop -c pnpm tauri dev               # dev mode with hot reload
 nix build .#ruvox && ./result/bin/ruvox     # production binary
 ```
 
+### Concurrent dev variants
+
+Several test builds can run side by side without touching the main profile.
+`scripts/dev-variant.sh <name>` (or `just dev-variant <name>`) starts one:
+
+```bash
+nix develop -c just dev-variant feature-a          # auto port from 1440
+nix develop -c just dev-variant feature-b 1445     # explicit Vite port
+```
+
+Each variant gets:
+
+- its own profile under `tmp/dev-variants/<name>/` — `RUVOX_DATA_DIR`
+  (config, history, audio, logs, preview), XDG data/config/state/cache roots
+  (WebKit cache included), and a symlink `data/voices` to the main profile's
+  model bundles (override with `RUVOX_DEV_VOICES_ROOT`); delete the profile
+  directory to reset it;
+- its own Vite port (auto-picked from 1440, reused on the next launch, never
+  shared with a live variant even from another worktree) and the `devUrl`
+  that points Tauri at it;
+- a distinct Tauri identifier `com.ruvox.app.dev.<name>` and version
+  `<base>-dev.<name>` (shown in Settings), and `RUVOX_DISABLE_UPDATER=1` so
+  a variant never updates itself to a release;
+- a window title `RuVox — <name> · <branch>` (the branch or worktree name is
+  taken from the current checkout, override with `RUVOX_VARIANT_CONTEXT`) and
+  ` [<name>]` in the tray tooltip, so parallel sessions can tell their
+  instance apart;
+- an active log file `RuVox-<name>.log` (archives `RuVox-<name>_<date>.log`)
+  inside its own log directory (`RUVOX_VARIANT=<name>`).
+
+A new profile copies the host `config.json` and `user_dictionary.toml` so it
+starts with the usual engine/theme/language instead of the first-run prompt
+(`RUVOX_DEV_SEED=0` disables the seed). The cargo target directory defaults to
+the current worktree's `target`, shared between its variants; set
+`CARGO_TARGET_DIR` to give a variant its own build tree.
+
 ### Tests
 
 ```bash

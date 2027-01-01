@@ -578,6 +578,8 @@ export const ru = {
   'errors.preview.text_too_long': 'Слишком длинный текст: {0} символов, максимум {1}.',
   'errors.logs.dir_resolve_failed': 'Не удалось определить папку логов',
   'errors.logs.dir_create_failed': 'Не удалось создать папку логов',
+  'errors.open.folder_failed': 'Файловый менеджер не открыл папку',
+  'errors.open.reveal_failed': 'Файловый менеджер не показал файл',
   'errors.image.url_invalid': 'Некорректный URL изображения: {0}',
   'errors.image.url_scheme_unsupported': 'Схема {0} не поддерживается для изображений',
   // Network variant has no params; the HTTP-status variant appends " (HTTP …)"

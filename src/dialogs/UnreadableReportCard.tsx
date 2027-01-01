@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Button, Group, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import classes from './UnreadableReportCard.module.css';
 import { commands } from '../lib/tauri';
@@ -89,7 +89,7 @@ export function UnreadableReportCard({
   /** Reveal the dumped file in the platform file manager, file selected. */
   async function revealReportFile(path: string) {
     try {
-      await revealItemInDir(path);
+      await commands.revealPath(path);
       notifications.hide(REPORT_ATTACH_NOTIFICATION_ID);
     } catch (err) {
       notifications.show({

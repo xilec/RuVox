@@ -44,9 +44,12 @@
 ```bash
 nix develop -c pnpm install                                                # frontend deps
 nix develop -c pnpm tauri dev                                              # run the app
+nix develop -c just dev-variant <name> [port]                              # run an isolated dev variant
 nix develop -c just test                                                   # all tests (Rust + TS + Python)
 nix develop -c just lint                                                   # all static checks
 ```
+
+**Concurrent dev variants.** Several test builds can run at once: `just dev-variant <name>` (`scripts/dev-variant.sh`) gives each its own profile under `tmp/dev-variants/<name>/` (`RUVOX_DATA_DIR` + XDG roots), its own Vite port, Tauri identifier `com.ruvox.app.dev.<name>`, version `<base>-dev.<name>`, window title `RuVox — <name> · <branch>`, ` [<name>]` in the tray tooltip and `RUVOX_VARIANT` log prefix (`RuVox-<name>.log`); the updater is disabled for variants. Delete `tmp/dev-variants/<name>/` to reset.
 
 `justfile` is the single entry point for routine commands (`just --list`); inside
 the shell call `just <recipe>` directly. Git hooks (lefthook) run fmt and ruff

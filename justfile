@@ -13,6 +13,11 @@ install:
 dev:
     pnpm tauri dev
 
+# Start a dev variant with its own profile, port and app identity
+# (name: [a-z][a-z0-9-]{0,30}; optional port: e.g. `just dev-variant foo 1445`)
+dev-variant name *args:
+    ./scripts/dev-variant.sh "{{name}}" {{args}}
+
 # Run all tests (Rust + TS + Python)
 test: test-rust test-silero-native test-contract test-engine test-normalize test-audit test-teratts test-gigaedge test-ts test-python
 

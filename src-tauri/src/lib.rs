@@ -12,6 +12,7 @@ pub mod state;
 pub mod storage;
 pub mod tray;
 pub mod tts;
+pub mod variant;
 
 /// Whether the test-only bridge is compiled into this binary (gate probe for
 /// the cfg-based tests below). Deliberately not a `const fn`.
@@ -526,6 +527,8 @@ pub(crate) fn invoke_handler<R: Runtime>()
         get_cache_stats,
         get_cache_dir,
         get_log_dir,
+        open_folder,
+        reveal_path,
         fetch_image_bytes,
         read_local_image,
         pick_import_file,
@@ -785,12 +788,18 @@ fn logging_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .unwrap_or(log::LevelFilter::Info);
     // E2E runs point RUVOX_DATA_DIR at a fresh profile; their log files must
     // follow it instead of landing in the developer's real log dir.
+    // A dev variant prefixes its rotated log files with the variant name so
+    // several concurrent instances stay distinguishable even when they share
+    // a log directory.
+    let log_file_name = crate::variant::log_file_name();
     let mut targets = match crate::paths::log_root() {
         Some(path) => vec![Target::new(TargetKind::Folder {
             path,
-            file_name: None,
+            file_name: log_file_name,
         })],
-        None => vec![Target::new(TargetKind::LogDir { file_name: None })],
+        None => vec![Target::new(TargetKind::LogDir {
+            file_name: log_file_name,
+        })],
     };
     if cfg!(debug_assertions) {
         targets.push(Target::new(TargetKind::Stdout));
@@ -916,6 +925,18 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             install_window_icon(app.handle())?;
+            if let Some(variant) = crate::variant::current_variant() {
+                tracing::info!(%variant, "starting development variant");
+            }
+            // Mark the main window with the variant and the branch/worktree it
+            // was started from so concurrent dev instances stay distinguishable
+            // in the task switcher and the niri bar. A normal run keeps the
+            // configured "RuVox" title.
+            if let Some(title) = crate::variant::window_title()
+                && let Some(window) = app.get_webview_window(player::WINDOW_LABEL)
+            {
+                window.set_title(&title)?;
+            }
             #[cfg(target_os = "windows")]
             if let Some(error) = aumid_error {
                 tracing::warn!("failed to set AppUserModelID: {error}");

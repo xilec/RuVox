@@ -17,7 +17,6 @@ import type { MantineColorScheme } from '@mantine/core';
 import { useForm, type FormErrors } from '@mantine/form';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getVersion } from '@tauri-apps/api/app';
 import { commands } from '../lib/tauri';
 import { formatMb as formatMbValue } from '../lib/format';
@@ -556,10 +555,10 @@ export function SettingsModal({
   const handleOpenCacheDir = async () => {
     if (!cacheDir) return;
     try {
-      // revealItemInDir accepts a file or a directory. For the cache we pass
-      // history.json as a stable marker; the log handler below passes the
-      // directory path directly (the freshly created log dir may be empty).
-      await revealItemInDir(`${cacheDir}/history.json`);
+      // Open the data directory itself: history.json does not exist yet in a
+      // fresh profile, and pointing the file manager at a file reveals it
+      // instead of opening the folder.
+      await commands.openFolder(cacheDir);
     } catch (err) {
       notifications.show({
         title: tt('settings.open_folder_failed.title'),
@@ -572,7 +571,7 @@ export function SettingsModal({
   const handleOpenLogDir = async () => {
     if (!logDir) return;
     try {
-      await revealItemInDir(logDir);
+      await commands.openFolder(logDir);
     } catch (err) {
       notifications.show({
         title: tt('settings.open_folder_failed.title'),

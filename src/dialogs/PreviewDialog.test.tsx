@@ -8,12 +8,12 @@ vi.mock('../lib/tauri', () => ({
   commands: {
     previewNormalize: vi.fn(),
     savePreviewSource: vi.fn(),
+    revealPath: vi.fn(),
   },
 }));
 
 vi.mock('@tauri-apps/plugin-opener', () => ({
   openUrl: vi.fn(),
-  revealItemInDir: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
@@ -27,7 +27,7 @@ vi.mock('@mantine/notifications', () => ({
 import { PreviewDialog } from './PreviewDialog';
 import type { UnreadableCharacter } from '../lib/tauri';
 import { commands } from '../lib/tauri';
-import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { notifications } from '@mantine/notifications';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { useLocaleStore } from '../stores/locale';
@@ -36,7 +36,7 @@ const previewNormalize = vi.mocked(commands.previewNormalize);
 const openUrlMock = vi.mocked(openUrl);
 const showMock = vi.mocked(notifications.show);
 const hideMock = vi.mocked(notifications.hide);
-const revealItemInDirMock = vi.mocked(revealItemInDir);
+const revealPathMock = vi.mocked(commands.revealPath);
 const savePreviewSourceMock = vi.mocked(commands.savePreviewSource);
 const writeTextMock = vi.mocked(writeText);
 
@@ -976,7 +976,7 @@ describe('PreviewDialog unreadable character', () => {
     openUrlMock.mockReset().mockResolvedValue(undefined);
     showMock.mockReset();
     hideMock.mockReset();
-    revealItemInDirMock.mockReset().mockResolvedValue(undefined);
+    revealPathMock.mockReset().mockResolvedValue(undefined);
     useLocaleStore.setState({ locale: 'ru' });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -1140,7 +1140,7 @@ describe('PreviewDialog unreadable character', () => {
       reveal!.click();
     });
     await vi.waitFor(() => {
-      expect(revealItemInDirMock).toHaveBeenCalledWith(sourcePath);
+      expect(revealPathMock).toHaveBeenCalledWith(sourcePath);
       expect(hideMock).toHaveBeenCalledWith(shown.id);
     });
     act(() => hintRoot.unmount());

@@ -62,6 +62,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   the first request now always reads the current text. The edit debounce is also
   shorter — 300 ms instead of 1 s — so live re-normalization keeps up with typing.
 - **A lone `@` in prose is now read aloud as «собака».** Mentions and author credits such as `by @tianyicui` no longer leave a literal `@` that GigaEdge rejects as an unreadable symbol or that Russian-only engines silently drop.
+- **«Открыть папку» in Settings and «Показать файл» in the bug report now reach the file manager.**
+  The buttons called a blocking D-Bus helper inside the app's async runtime, which panicked and left the click silent; the data folder button also pointed at the not-yet-written `history.json`. Both buttons now open the folder itself, and a missing path reports a localized error.
 
 
 ## [0.8.0] — 2026-12-21 — Media controls, KaTeX math and keyboard navigation

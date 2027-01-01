@@ -1324,7 +1324,13 @@ pub async fn stop_playback(state: State<'_, AppState>) -> CmdResult<()> {
 /// tauri-plugin-updater needs to replace the running image — .deb/nix installs
 /// get no update UI instead of a check that would always error. The env lookup
 /// is injectable for tests.
-fn updater_supported_with(appimage_env: Option<OsString>) -> bool {
+/// Platform verdict composed with the dev-variant opt-out, so the command
+/// stays a one-liner and the composition is testable without touching the
+/// process environment.
+fn updater_supported_with_flags(appimage_env: Option<OsString>, updater_disabled: bool) -> bool {
+    if updater_disabled {
+        return false;
+    }
     #[cfg(target_os = "windows")]
     {
         let _ = appimage_env;
@@ -1342,9 +1348,15 @@ fn updater_supported_with(appimage_env: Option<OsString>) -> bool {
 }
 
 /// Report to the frontend whether the update check/UI should be offered.
+/// A dev variant opts out explicitly (`RUVOX_DISABLE_UPDATER`): it must never
+/// replace itself with a release build, even on an install format the updater
+/// could otherwise serve.
 #[tauri::command]
 pub fn updater_supported() -> bool {
-    updater_supported_with(std::env::var_os("APPIMAGE"))
+    updater_supported_with_flags(
+        std::env::var_os("APPIMAGE"),
+        crate::variant::updater_disabled(),
+    )
 }
 
 /// Destroy the mpv subprocess before the updater launches the installer
@@ -2140,15 +2152,15 @@ pub struct CacheSizeInfo {
 /// Absolute path to the on-disk data directory (`~/.local/share/ruvox/` on
 /// Linux, `%LOCALAPPDATA%\com.ruvox.app` on Windows — see `crate::paths`).
 /// The frontend uses this to display the path in Settings and to pass it to
-/// `revealItemInDir` for opening the folder in the OS file manager.
+/// `open_folder` for opening the folder in the OS file manager.
 #[tauri::command]
 pub async fn get_cache_dir(state: State<'_, AppState>) -> CmdResult<String> {
     Ok(state.storage.data_dir().to_string_lossy().into_owned())
 }
 
 /// Absolute path of the per-user log directory (the same one `tauri-plugin-log`
-/// writes its rotated files into). The frontend reveals it in the OS file
-/// manager so the user can grab logs for a support request.
+/// writes its rotated files into). The frontend opens it with `open_folder`
+/// in the OS file manager so the user can grab logs for a support request.
 #[tauri::command]
 pub async fn get_log_dir<R: Runtime>(app: AppHandle<R>) -> CmdResult<String> {
     let dir = match crate::paths::log_root() {
@@ -2246,6 +2258,10 @@ pub use dictionary::{
     export_dictionary, get_dictionaries, import_dictionary, pick_dictionary_export_path,
     pick_dictionary_import_path, save_dictionary,
 };
+
+// File-manager commands live in commands/open_path.rs (same seam split).
+mod open_path;
+pub use open_path::{open_folder, reveal_path};
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
