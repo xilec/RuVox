@@ -1283,6 +1283,47 @@ async fn set_entry_important_persists_and_emits() {
     assert!(!t.state().storage.get_entry(&uuid).unwrap().important);
 }
 
+/// The flag can be set on an entry that is still synthesizing, and a later
+/// regeneration keeps it: important is user metadata, not part of the
+/// synthesis run.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_entry_important_works_for_processing_and_survives_regeneration() {
+    let t = build_test_app();
+    let id = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "текст для перегенерации".to_string(),
+        false,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let uuid = entry_uuid(&id);
+
+    set_entry_important(t.app.handle().clone(), t.state(), id.clone(), true)
+        .await
+        .unwrap();
+    assert!(t.state().storage.get_entry(&uuid).unwrap().important);
+
+    wait_entry_status(&t, &uuid, EntryStatus::Ready).await;
+    assert!(
+        t.state().storage.get_entry(&uuid).unwrap().important,
+        "the flag survives the synthesis that was in flight"
+    );
+
+    regenerate_entry(t.app.handle().clone(), t.state(), id.clone(), false)
+        .await
+        .unwrap();
+    wait_entry_status(&t, &uuid, EntryStatus::Ready).await;
+    assert!(
+        t.state().storage.get_entry(&uuid).unwrap().important,
+        "the flag survives regeneration"
+    );
+}
+
 /// Unknown ids are typed `not_found` errors and emit no event.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_entry_important_unknown_entry_is_rejected() {

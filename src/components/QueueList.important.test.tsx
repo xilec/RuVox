@@ -10,10 +10,12 @@ import { makeTextEntry } from '../test/factories';
 const {
   getEntries,
   setEntryImportant,
+  playEntry,
   showNotification,
 } = vi.hoisted(() => ({
   getEntries: vi.fn(),
   setEntryImportant: vi.fn().mockResolvedValue(undefined),
+  playEntry: vi.fn().mockResolvedValue(undefined),
   showNotification: vi.fn(),
 }));
 
@@ -26,7 +28,7 @@ vi.mock('../lib/tauri', () => ({
     getEntries,
     setEntryImportant,
     cancelSynthesis: vi.fn().mockResolvedValue(undefined),
-    playEntry: vi.fn().mockResolvedValue(undefined),
+    playEntry,
     regenerateEntry: vi.fn().mockResolvedValue(undefined),
     deleteEntry: vi.fn().mockResolvedValue(undefined),
     pickExportAudioPath: vi.fn().mockResolvedValue(null),
@@ -44,6 +46,7 @@ vi.mock('../lib/tauri', () => ({
 
 import { QueueList } from './QueueList';
 import { useLocaleStore } from '../stores/locale';
+import { useSearchQuery } from '../stores/searchQuery';
 
 function entry(overrides: Partial<TextEntry>): TextEntry {
   return makeTextEntry({
@@ -64,6 +67,7 @@ describe('QueueList important entries', () => {
     root = createRoot(host);
     getEntries.mockReset();
     setEntryImportant.mockClear();
+    playEntry.mockClear();
     setEntryImportant.mockResolvedValue(undefined);
     showNotification.mockClear();
   });
@@ -71,6 +75,7 @@ describe('QueueList important entries', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    useSearchQuery.setState({ query: '' });
   });
 
   async function renderList(
@@ -114,9 +119,6 @@ describe('QueueList important entries', () => {
   });
 
   it('clicking the star calls setEntryImportant without selecting or playing', async () => {
-    const playEntry = vi.fn().mockResolvedValue(undefined);
-    const { commands } = await import('../lib/tauri');
-    (commands as unknown as { playEntry: typeof playEntry }).playEntry = playEntry;
     await renderList([entry({ id: 'a', title: 'Обычная' })]);
 
     await act(async () => {
@@ -226,5 +228,64 @@ describe('QueueList important entries', () => {
     expect(showNotification).toHaveBeenCalledWith(
       expect.objectContaining({ color: 'red' }),
     );
+  });
+
+  it('renders the star for pending and processing entries', async () => {
+    await renderList([
+      entry({ id: 'p', title: 'В очереди', status: 'pending' }),
+      entry({ id: 'r', title: 'Обработка', status: 'processing' }),
+    ]);
+
+    expect(star('p')).toBeTruthy();
+    expect(star('r')).toBeTruthy();
+    await act(async () => {
+      star('p').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(setEntryImportant).toHaveBeenCalledWith('p', true);
+  });
+
+  it('filters the important block with the search query', async () => {
+    useSearchQuery.setState({ query: 'важная' });
+    await renderList([
+      entry({ id: 'a', title: 'Обычная', important: false }),
+      entry({ id: 'b', title: 'Важная', important: true }),
+    ]);
+
+    const block = host.querySelector('[data-important-block]');
+    expect(block).not.toBeNull();
+    expect(block?.querySelectorAll('[data-entry-id="b"]').length).toBe(1);
+    expect(host.textContent).not.toContain('Обычная');
+  });
+
+  it('keeps the arrow-key focus on the main list copy of an important entry', async () => {
+    if (typeof CSS.escape !== 'function') {
+      (CSS as unknown as { escape: (value: string) => string }).escape = (
+        value: string,
+      ) => value.replace(/["\\]/g, '\\$&');
+    }
+    await renderList([
+      entry({ id: 'a', title: 'Первая', created_at: '2026-07-27T00:00:03' }),
+      entry({
+        id: 'b',
+        title: 'Важная',
+        important: true,
+        created_at: '2026-07-27T00:00:02',
+      }),
+      entry({ id: 'c', title: 'Третья', created_at: '2026-07-27T00:00:01' }),
+    ]);
+    const first = host.querySelector<HTMLElement>('[data-entry-id="a"]')!;
+    act(() => {
+      first.click();
+    });
+    first.focus();
+    expect(document.activeElement).toBe(first);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    });
+
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.getAttribute('data-entry-id')).toBe('b');
+    expect(focused.getAttribute('data-entry-copy')).toBeNull();
   });
 });

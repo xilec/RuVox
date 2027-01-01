@@ -493,6 +493,27 @@ describe('SettingsModal code block narration', () => {
     expect(updateConfig.mock.calls[0][0].media_keys_enabled).toBe(false);
   });
 
+  it('submits important_entries_on_top when the important block toggle is unchecked', async () => {
+    await renderDialog();
+    await openSection('interface');
+
+    const importantSwitch = [
+      ...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ].find((input) =>
+      input.closest('label')?.textContent?.includes('Показывать важные записи'),
+    );
+    expect(importantSwitch, 'important-on-top switch rendered').toBeTruthy();
+    expect(importantSwitch!.checked).toBe(true);
+
+    await act(async () => {
+      importantSwitch!.click();
+      await Promise.resolve();
+    });
+    await clickSave();
+
+    expect(updateConfig.mock.calls[0][0].important_entries_on_top).toBe(false);
+  });
+
   it('does not show the Silero voice selector for TeraTTS', async () => {
     getConfig.mockResolvedValue(makeConfig({ engine: 'teratts' }));
     getAvailableEngines.mockResolvedValue(terattsAvailable());

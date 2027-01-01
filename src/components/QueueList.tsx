@@ -312,7 +312,8 @@ function QueueItem({
   onContextMenu,
   onOpenParams,
   onRetry,
-}: QueueItemProps) {
+  isImportantCopy = false,
+}: QueueItemProps & { isImportantCopy?: boolean }) {
   const tt = useT();
   // The title is the entry identity in the queue (#353): the stored title or
   // the shared derived fallback, one line with an ellipsis, full text in the
@@ -339,6 +340,7 @@ function QueueItem({
     <div
       className={itemClass}
       data-entry-id={entry.id}
+      data-entry-copy={isImportantCopy ? 'important' : undefined}
       onClick={() => onSelect(entry)}
       onDoubleClick={() => onOpenParams(entry)}
       onContextMenu={(e) => {
@@ -501,10 +503,6 @@ export function QueueList({
     () => filteredEntries.filter((e) => e.important),
     [filteredEntries],
   );
-  const otherEntries = useMemo(
-    () => filteredEntries.filter((e) => !e.important),
-    [filteredEntries],
-  );
   // Single Menu instance shared by all queue items — cheaper than one per item
   // and avoids stacking many hidden Menu portals that can interfere with other
   // popovers (e.g. the theme dropdown in the header).
@@ -638,7 +636,7 @@ export function QueueList({
       return;
     }
     const target = viewportRef.current.querySelector<HTMLElement>(
-      `[data-entry-id="${CSS.escape(playingId)}"]`,
+      `[data-entry-id="${CSS.escape(playingId)}"]:not([data-entry-copy="important"])`,
     );
     if (!target) {
       setPlayingVisible(true);
@@ -743,7 +741,7 @@ export function QueueList({
       e.preventDefault();
       setSelectedEntry(next);
       const card = container?.querySelector<HTMLElement>(
-        `[data-entry-id="${CSS.escape(next.id)}"]`,
+        `[data-entry-id="${CSS.escape(next.id)}"]:not([data-entry-copy="important"])`,
       );
       if (card) card.focus();
       card?.scrollIntoView({ block: 'nearest' });
@@ -759,7 +757,7 @@ export function QueueList({
       if (playingEntry) setSelectedEntry(playingEntry);
     }
     const target = viewportRef.current.querySelector<HTMLElement>(
-      `[data-entry-id="${CSS.escape(playingId)}"]`,
+      `[data-entry-id="${CSS.escape(playingId)}"]:not([data-entry-copy="important"])`,
     );
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [playingId, selectedId, entries, setSelectedEntry]);
@@ -899,9 +897,10 @@ export function QueueList({
     [tt],
   );
 
-  const renderItem = (entry: TextEntry, keyPrefix = '') => (
+  const renderItem = (entry: TextEntry, isImportantCopy = false) => (
     <QueueItem
-      key={keyPrefix + entry.id}
+      key={(isImportantCopy ? 'important-' : '') + entry.id}
+      isImportantCopy={isImportantCopy}
       entry={entry}
       isSelected={selectedId === entry.id}
       isPlaying={playingId === entry.id}
@@ -937,15 +936,13 @@ export function QueueList({
                     {tt('queue.important.block_title')}
                   </Text>
                   <Stack gap={4}>
-                    {importantEntries.map((entry) => renderItem(entry, 'important-'))}
+                    {importantEntries.map((entry) => renderItem(entry, true))}
                   </Stack>
                 </div>
-                {otherEntries.length > 0 && (
-                  <div
-                    className={classes.importantDivider}
-                    data-important-divider
-                  />
-                )}
+                <div
+                  className={classes.importantDivider}
+                  data-important-divider
+                />
                 {filteredEntries.map((entry) => renderItem(entry))}
               </>
             ) : (
