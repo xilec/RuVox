@@ -36,7 +36,8 @@ trait FileManager1 {
     async fn show_items(&self, uris: Vec<&str>, startup_id: &str) -> zbus::Result<()>;
 }
 
-/// Convert a path to a `file://` URI for D-Bus.
+/// Convert an absolute path to a `file://` URI for D-Bus.
+#[cfg(any(target_os = "linux", test))]
 fn file_uri(path: &Path) -> CmdResult<String> {
     tauri::Url::from_file_path(path)
         .map(|url| url.to_string())
@@ -48,19 +49,44 @@ fn file_uri(path: &Path) -> CmdResult<String> {
         })
 }
 
-/// Resolve `path` and verify it exists, classifying failures as `not_found`.
-/// Both commands reject empty, relative-unknown or vanished paths before any
-/// desktop call, so the frontend gets a typed error for a stale path rather
-/// than a silent file-manager no-op.
+/// Verify `path` is absolute and exists, classifying failures as `not_found`.
+/// Both commands reject empty, relative or vanished paths before any desktop
+/// call, so the frontend gets a typed error for a stale path rather than a
+/// silent file-manager no-op.
 fn existing_path(path: &str, code: &str) -> CmdResult<PathBuf> {
-    if path.is_empty() {
+    let path = PathBuf::from(path);
+    if path.as_os_str().is_empty() {
         return Err(CommandError::not_found(code, vec![]).with_message("empty path"));
     }
-    let path = PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err(CommandError::not_found(code, vec![])
+            .with_message(format!("path must be absolute: {}", path.display())));
+    }
     std::fs::metadata(&path).map_err(|e| {
         CommandError::not_found(code, vec![]).with_message(format!("{}: {e}", path.display()))
     })?;
     Ok(path)
+}
+
+/// Run the path check on a blocking thread.
+async fn checked_path(path: String, code: &'static str) -> CmdResult<PathBuf> {
+    tokio::task::spawn_blocking(move || existing_path(&path, code))
+        .await
+        .map_err(|e| {
+            CommandError::internal(code, vec![])
+                .with_message(format!("path check task failed: {e}"))
+        })?
+}
+
+/// Open `path` with the opener plugin on a blocking thread. The opener
+/// spawns a launcher, so it must stay off the async runtime's workers.
+async fn open_via_opener(path: PathBuf, code: &'static str) -> CmdResult<()> {
+    tokio::task::spawn_blocking(move || tauri_plugin_opener::open_path(&path, None::<&str>))
+        .await
+        .map_err(|e| {
+            CommandError::internal(code, vec![]).with_message(format!("opener task failed: {e}"))
+        })?
+        .map_err(|e| CommandError::internal(code, vec![]).with_message(e.to_string()))
 }
 
 /// Open a folder in the OS file manager.
@@ -72,13 +98,13 @@ fn existing_path(path: &str, code: &str) -> CmdResult<PathBuf> {
 /// `not_found`/`open.folder_failed` instead of a file-manager error.
 #[tauri::command]
 pub async fn open_folder(path: String) -> CmdResult<()> {
-    let path = tokio::task::spawn_blocking(move || existing_path(&path, OPEN_FOLDER_FAILED))
-        .await
-        .map_err(|e| {
-            CommandError::internal(OPEN_FOLDER_FAILED, vec![])
-                .with_message(format!("path check task failed: {e}"))
-        })??;
-    open_folder_path(&path).await
+    let path = checked_path(path, OPEN_FOLDER_FAILED).await?;
+    #[cfg(target_os = "linux")]
+    match show_via_filemanager1(&path, false).await {
+        Ok(()) => return Ok(()),
+        Err(e) => debug!(%e, "FileManager1.ShowFolders failed; falling back to opener"),
+    }
+    open_via_opener(path, OPEN_FOLDER_FAILED).await
 }
 
 /// Reveal a file (or folder) in the OS file manager with the item selected.
@@ -88,61 +114,26 @@ pub async fn open_folder(path: String) -> CmdResult<()> {
 /// folder with the opener plugin. The path must exist.
 #[tauri::command]
 pub async fn reveal_path(path: String) -> CmdResult<()> {
-    let path = tokio::task::spawn_blocking(move || existing_path(&path, REVEAL_FAILED))
-        .await
-        .map_err(|e| {
-            CommandError::internal(REVEAL_FAILED, vec![])
-                .with_message(format!("path check task failed: {e}"))
-        })??;
-    reveal_path_inner(&path).await
-}
-
-async fn open_folder_path(path: &Path) -> CmdResult<()> {
+    let path = checked_path(path, REVEAL_FAILED).await?;
     #[cfg(target_os = "linux")]
-    {
-        if let Err(e) = show_via_filemanager1(path, false).await {
-            debug!(%e, "FileManager1.ShowFolders failed; falling back to opener");
-        } else {
-            return Ok(());
-        }
+    match show_via_filemanager1(&path, true).await {
+        Ok(()) => return Ok(()),
+        Err(e) => debug!(%e, "FileManager1.ShowItems failed; falling back to opener"),
     }
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || tauri_plugin_opener::open_path(&path, None::<&str>))
-        .await
-        .map_err(|e| {
-            CommandError::internal(OPEN_FOLDER_FAILED, vec![])
-                .with_message(format!("open folder task failed: {e}"))
-        })?
-        .map_err(|e| CommandError::internal(OPEN_FOLDER_FAILED, vec![]).with_message(e.to_string()))
-}
-
-async fn reveal_path_inner(path: &Path) -> CmdResult<()> {
     #[cfg(target_os = "linux")]
     {
-        match show_via_filemanager1(path, true).await {
-            Ok(()) => return Ok(()),
-            Err(e) => debug!(%e, "FileManager1.ShowItems failed; falling back to opener"),
-        }
         // `reveal_item_in_dir` uses a blocking D-Bus connection that panics
         // inside our tokio runtime, so the fallback opens the containing
         // folder instead (the same behavior the plugin's portal fallback had).
         let open_target = path
             .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
             .map(Path::to_path_buf)
-            .unwrap_or_else(|| path.to_path_buf());
-        tokio::task::spawn_blocking(move || {
-            tauri_plugin_opener::open_path(&open_target, None::<&str>)
-        })
-        .await
-        .map_err(|e| {
-            CommandError::internal(REVEAL_FAILED, vec![])
-                .with_message(format!("reveal task failed: {e}"))
-        })?
-        .map_err(|e| CommandError::internal(REVEAL_FAILED, vec![]).with_message(e.to_string()))
+            .unwrap_or(path);
+        open_via_opener(open_target, REVEAL_FAILED).await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let path = path.to_path_buf();
         tokio::task::spawn_blocking(move || tauri_plugin_opener::reveal_item_in_dir(&path))
             .await
             .map_err(|e| {
@@ -182,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn existing_path_rejects_empty_and_missing_paths() {
+    fn existing_path_rejects_empty_relative_and_missing_paths() {
         let empty = existing_path("", OPEN_FOLDER_FAILED).unwrap_err();
         assert_eq!(
             serde_json::to_value(&empty).unwrap(),
@@ -191,6 +182,16 @@ mod tests {
                 "code": "open.folder_failed",
                 "message": "empty path"
             })
+        );
+        let relative = existing_path("report.txt", REVEAL_FAILED).unwrap_err();
+        let wire = serde_json::to_value(&relative).unwrap();
+        assert_eq!(wire["type"], "not_found");
+        assert_eq!(wire["code"], "open.reveal_failed");
+        assert!(
+            wire["message"]
+                .as_str()
+                .unwrap()
+                .contains("path must be absolute")
         );
         let missing = existing_path("/definitely/not/here/ruvox", REVEAL_FAILED).unwrap_err();
         let wire = serde_json::to_value(&missing).unwrap();
@@ -213,36 +214,43 @@ mod tests {
         assert!(existing_path(file.to_str().unwrap(), REVEAL_FAILED).is_ok());
     }
 
-    /// The commands travel the real IPC path and reject a missing path with a
+    /// Both commands travel the real IPC path and reject a missing path with a
     /// typed error before any desktop/D-Bus call, pinning their registration
     /// in `invoke_handler!` too.
     #[tokio::test(flavor = "multi_thread")]
-    async fn open_folder_over_ipc_rejects_a_missing_path() {
+    async fn folder_and_reveal_commands_over_ipc_reject_a_missing_path() {
         let t = crate::test_support::build_test_app();
         let webview = tauri::WebviewWindowBuilder::new(&t.app, "main", Default::default())
             .build()
             .expect("mock webview window");
 
-        let res = tauri::test::get_ipc_response(
-            &webview,
-            tauri::webview::InvokeRequest {
-                cmd: "open_folder".into(),
-                callback: tauri::ipc::CallbackFn(0),
-                error: tauri::ipc::CallbackFn(1),
-                url: if cfg!(any(windows, target_os = "android")) {
-                    "http://tauri.localhost"
-                } else {
-                    "tauri://localhost"
-                }
-                .parse()
-                .unwrap(),
-                body: tauri::ipc::InvokeBody::Json(json!({ "path": "/definitely/not/here/ruvox" })),
-                headers: Default::default(),
-                invoke_key: tauri::test::INVOKE_KEY.to_string(),
-            },
-        );
-        let err = res.expect_err("missing path must fail");
-        assert_eq!(err["type"], "not_found");
-        assert_eq!(err["code"], "open.folder_failed");
+        for (cmd, expected_code) in [
+            ("open_folder", "open.folder_failed"),
+            ("reveal_path", "open.reveal_failed"),
+        ] {
+            let res = tauri::test::get_ipc_response(
+                &webview,
+                tauri::webview::InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: if cfg!(any(windows, target_os = "android")) {
+                        "http://tauri.localhost"
+                    } else {
+                        "tauri://localhost"
+                    }
+                    .parse()
+                    .unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(
+                        json!({ "path": "/definitely/not/here/ruvox" }),
+                    ),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
+                },
+            );
+            let err = res.expect_err("missing path must fail");
+            assert_eq!(err["type"], "not_found", "{cmd}");
+            assert_eq!(err["code"], expected_code, "{cmd}");
+        }
     }
 }

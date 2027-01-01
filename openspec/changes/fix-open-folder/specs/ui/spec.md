@@ -198,3 +198,17 @@ A "Очистить кэш…" button SHALL open a nested `CleanupCacheModal` wi
 - **GIVEN** the Settings dialog is open with the saved config `image_mode: "describe"` and the user picks «Пропускать»
 - **WHEN** the user clicks "Сохранить"
 - **THEN** the submitted `UIConfigPatch` contains `image_mode: "skip"`
+
+#### Scenario: Settings folder buttons open the directory itself
+
+- GIVEN the Settings dialog has loaded the data and logs directory paths
+- WHEN the user presses «Открыть папку» in «Хранилище» or «О программе»
+- THEN `commands.openFolder` is called with that directory path itself, never
+  a file inside it
+
+#### Scenario: A failed folder open shows the localized error
+
+- GIVEN `commands.openFolder` rejects with `{ type: "internal", code:
+  "open.folder_failed" }`
+- WHEN the user presses «Открыть папку»
+- THEN a red notification shows the localized folder failure message

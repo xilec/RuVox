@@ -716,7 +716,7 @@ describe('SettingsModal sections', () => {
     await vi.waitFor(() => expect(showNotification).toHaveBeenCalledTimes(1));
     expect(showNotification).toHaveBeenCalledWith({
       title: 'Не удалось открыть папку',
-      message: 'Не удалось открыть папку',
+      message: 'Файловый менеджер не открыл папку',
       color: 'red',
     });
   });
