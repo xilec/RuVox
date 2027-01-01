@@ -31,4 +31,4 @@
 - [x] 4.2 Smoke-run one variant: separate profile, Vite port, WebKit cache,
   `RuVox-smoke.log` with the variant marker, `com.ruvox.app.dev.smoke`
   identifier; two variants side by side verified with stubs.
-- [ ] 4.3 Archive the change after the manual pass.
+- [x] 4.3 Archive the change after the manual pass.

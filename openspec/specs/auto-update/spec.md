@@ -5,9 +5,7 @@
 Defines in-app auto-updates: the app discovers new versions from GitHub
 releases and installs them with signature verification, so Windows users
 stay current without manual downloads.
-
 ## Requirements
-
 ### Requirement: Update availability check
 
 The application SHALL check for updates against GitHub releases using
@@ -19,6 +17,10 @@ silent — no error dialogs for transient network problems. On installs the
 updater cannot serve (Linux .deb/nix packages), the update check SHALL be
 disabled entirely: no startup check, no update section in Settings, and no
 error surfaced to the user.
+
+A development variant (`RUVOX_DISABLE_UPDATER` set to any non-empty value
+except `0`) SHALL disable the updater regardless of the install format,
+so a test build never replaces itself with a release.
 
 #### Scenario: Update available
 
@@ -39,6 +41,13 @@ error surfaced to the user.
 - WHEN the app starts or the user opens Settings
 - THEN no update check runs, no update section is shown, and no error is
   reported
+
+#### Scenario: Development variant opt-out
+
+- GIVEN the app started with `RUVOX_DISABLE_UPDATER=1`
+- WHEN the frontend asks `updater_supported`
+- THEN it returns `false`, no startup check runs, and Settings shows no
+  update section
 
 ### Requirement: Signed update installation
 
@@ -98,3 +107,4 @@ the install dir (#211).
 - WHEN the user confirms an update
 - THEN the destroy attempt fails silently in the log and the update
   proceeds normally
+
