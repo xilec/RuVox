@@ -1342,9 +1342,12 @@ fn updater_supported_with(appimage_env: Option<OsString>) -> bool {
 }
 
 /// Report to the frontend whether the update check/UI should be offered.
+/// A dev variant opts out explicitly (`RUVOX_DISABLE_UPDATER`): it must never
+/// replace itself with a release build, even on an install format the updater
+/// could otherwise serve.
 #[tauri::command]
 pub fn updater_supported() -> bool {
-    updater_supported_with(std::env::var_os("APPIMAGE"))
+    !crate::variant::updater_disabled() && updater_supported_with(std::env::var_os("APPIMAGE"))
 }
 
 /// Destroy the mpv subprocess before the updater launches the installer
