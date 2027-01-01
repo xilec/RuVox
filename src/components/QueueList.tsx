@@ -415,7 +415,7 @@ function QueueItem({
             )}
             <ActionIcon
               size="xs"
-              variant="subtle"
+              variant="transparent"
               color={entry.important ? 'yellow' : 'gray'}
               className={classes.star}
               data-entry-important={entry.important ? 'true' : 'false'}
@@ -431,7 +431,14 @@ function QueueItem({
                 onToggleImportant(entry);
               }}
             >
-              <IconStar size={12} filled={entry.important} />
+              {entry.important ? (
+                <IconStar size={12} filled />
+              ) : (
+                <>
+                  <IconStar size={12} className={classes.starOutline} />
+                  <IconStar size={12} filled className={classes.starFilled} />
+                </>
+              )}
             </ActionIcon>
           </Group>
         </Stack>

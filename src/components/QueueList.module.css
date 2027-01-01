@@ -131,6 +131,8 @@
 .star {
   margin-left: auto;
   opacity: 0;
+  background: transparent;
+  color: var(--mantine-color-gray-5);
   transition: opacity 80ms ease, color 80ms ease;
 }
 
@@ -139,6 +141,30 @@
 .star[data-entry-important='true'],
 .star:focus-visible {
   opacity: 1;
+}
+
+/* The star has no square hover background: hovering the star itself previews
+   the mark by swapping the outline for a semi-transparent filled star, and
+   the click applies the full colour. */
+.starFilled {
+  display: none;
+}
+
+.star:hover .starOutline {
+  display: none;
+}
+
+.star:hover .starFilled {
+  display: block;
+}
+
+.star:not([data-entry-important='true']):hover {
+  opacity: 0.55;
+  color: var(--mantine-color-yellow-4);
+}
+
+.star[data-entry-important='true'] {
+  color: var(--mantine-color-yellow-4);
 }
 
 /* Important entries block at the top of the queue: a caption above the
