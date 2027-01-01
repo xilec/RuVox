@@ -176,6 +176,19 @@ describe('EntryHeader', () => {
     // solid uppercase badge next to the title.
     expect(host.querySelector('.mantine-Badge')).toBeNull();
     expect(metadataChip().textContent).toContain('Обработка');
+    expect(
+      metadataChip().querySelector('.mantine-Loader-root'),
+    ).not.toBeNull();
+  });
+
+  it('marks an error status in red in the metadata chip', () => {
+    render(makeEntry({ status: 'error' }));
+
+    const label = [...metadataChip().querySelectorAll('span')].find(
+      (el) => el.textContent === 'Ошибка',
+    );
+    expect(label).toBeDefined();
+    expect(label?.style.color).toContain('red');
   });
 
   it('renders the stored title, note and engine in the metadata chip', () => {
