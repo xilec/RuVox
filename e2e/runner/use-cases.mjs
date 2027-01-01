@@ -1061,6 +1061,7 @@ async function realSynthesisGroup(state) {
       assert.match(header, /GigaEdge/);
       const metadata = await cdp.evaluate(`document.querySelector('[data-header-metadata-popover]')?.textContent ?? ''`);
       assert.match(metadata, /Мужской/);
+      await cdp.evaluate(`document.querySelector('[data-header-metadata]')?.click()`);
       entryId = entry.id;
       return {
         id: entry.id,

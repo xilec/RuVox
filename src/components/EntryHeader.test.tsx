@@ -251,6 +251,17 @@ describe('EntryHeader', () => {
     expect(setEntryTitle).toHaveBeenCalledWith('entry-1', 'Сохранено по blur');
   });
 
+  it('commits the title when focus moves to the metadata chip', () => {
+    render(makeEntry());
+
+    act(() => buttonByLabel('Тёмная сторона инлайнинга').click());
+    const input = titleInput();
+    typeInto(input, 'Сохранено у чипа');
+    blurTo(input, metadataChip());
+
+    expect(setEntryTitle).toHaveBeenCalledWith('entry-1', 'Сохранено у чипа');
+  });
+
   it('cancels title editing with Escape without calling IPC', () => {
     render(makeEntry());
 

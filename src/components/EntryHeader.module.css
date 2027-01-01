@@ -8,7 +8,15 @@
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
 .titleRow {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: var(--mantine-spacing-xs);
@@ -133,7 +141,6 @@
   gap: calc(var(--mantine-spacing-xs) / 2);
   flex-shrink: 0;
   max-width: 60%;
-  margin-left: auto;
   padding: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-xs);
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-xl);

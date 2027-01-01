@@ -398,77 +398,80 @@ export function EntryHeader({ entry, controls }: EntryHeaderProps) {
   return (
     <div className={classes.header} data-entry-header>
       <Stack gap={4}>
-        <div className={classes.titleRow} ref={titleRowRef} data-header-title-row>
-          {titleEditing ? (
-            <>
-              <TextInput
-                className={classes.titleInput}
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    restoreTitleFocus.current = true;
-                    commitTitle();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    restoreTitleFocus.current = true;
-                    finishTitleEdit();
-                  }
-                }}
-                onBlur={handleTitleBlur}
-                placeholder={tt('header.title.placeholder')}
-                aria-label={tt('header.title.edit_aria')}
-                maxLength={TITLE_MAX_CHARS}
-                size="sm"
-                autoFocus
-              />
-              <Group gap={4} wrap="nowrap">
-                <Text size="xs" c="dimmed" className={classes.editHint}>
-                  {tt('header.title.kbd_hint')}
-                </Text>
-                <Button
-                  size="compact-xs"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={commitTitle}
+        <div className={classes.titleLine} data-header-title-row>
+          <div className={classes.titleRow} ref={titleRowRef}>
+            {titleEditing ? (
+              <>
+                <TextInput
+                  className={classes.titleInput}
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      restoreTitleFocus.current = true;
+                      commitTitle();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      restoreTitleFocus.current = true;
+                      finishTitleEdit();
+                    }
+                  }}
+                  onBlur={handleTitleBlur}
+                  placeholder={tt('header.title.placeholder')}
+                  aria-label={tt('header.title.edit_aria')}
+                  maxLength={TITLE_MAX_CHARS}
+                  size="sm"
+                  autoFocus
+                />
+                <Group gap={4} wrap="nowrap">
+                  <Text size="xs" c="dimmed" className={classes.editHint}>
+                    {tt('header.title.kbd_hint')}
+                  </Text>
+                  <Button
+                    size="compact-xs"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={commitTitle}
+                  >
+                    {tt('common.save')}
+                  </Button>
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={finishTitleEdit}
+                  >
+                    {tt('common.cancel')}
+                  </Button>
+                </Group>
+              </>
+            ) : (
+              <>
+                <button
+                  ref={titleButtonRef}
+                  type="button"
+                  className={classes.titleButton}
+                  onClick={startTitleEdit}
+                  title={displayTitle}
+                  aria-label={displayTitle}
                 >
-                  {tt('common.save')}
-                </Button>
-                <Button
-                  size="compact-xs"
-                  variant="default"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={finishTitleEdit}
+                  {displayTitle}
+                </button>
+                <ActionIcon
+                  className={classes.pencil}
+                  variant="subtle"
+                  color="gray"
+                  size="sm"
+                  onClick={startTitleEdit}
+                  aria-label={tt('header.title.edit')}
+                  title={tt('header.title.edit')}
                 >
-                  {tt('common.cancel')}
-                </Button>
-              </Group>
-            </>
-          ) : (
-            <>
-              <button
-                ref={titleButtonRef}
-                type="button"
-                className={classes.titleButton}
-                onClick={startTitleEdit}
-                title={displayTitle}
-                aria-label={displayTitle}
-              >
-                {displayTitle}
-              </button>
-              <ActionIcon
-                className={classes.pencil}
-                variant="subtle"
-                color="gray"
-                size="sm"
-                onClick={startTitleEdit}
-                aria-label={tt('header.title.edit')}
-                title={tt('header.title.edit')}
-              >
-                <IconPencil />
-              </ActionIcon>
-            </>
-          )}
+                  <IconPencil />
+                </ActionIcon>
+              </>
+            )}
+          </div>
+
           <MetadataChip entry={entry} />
         </div>
 
