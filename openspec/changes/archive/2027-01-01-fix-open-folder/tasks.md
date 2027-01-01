@@ -34,7 +34,7 @@
 - [x] 4.1 `pnpm typecheck` and `pnpm test:unit` green.
 - [x] 4.2 `cargo fmt --all -- --check`, clippy `--all-targets --no-deps -D
   warnings` clean, `cargo test --lib commands::open_path` green.
-- [ ] 4.3 Live check in a dev variant: both Settings folder buttons open the
+- [x] 4.3 Live check in a dev variant: both Settings folder buttons open the
   data and logs folders in Dolphin, no panic in the logs; «Показать файл»
   selects the report file.
-- [ ] 4.4 Archive the change and sync the delta specs into `openspec/specs/`.
+- [x] 4.4 Archive the change and sync the delta specs into `openspec/specs/`.

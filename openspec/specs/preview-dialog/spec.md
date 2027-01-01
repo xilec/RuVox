@@ -871,7 +871,8 @@ When the URL with the inlined source exceeds the budget, the action SHALL save
 the source through `commands.savePreviewSource`, build the body with the saved
 file's absolute path and one line asking the reporter to attach that file, open
 the form, and show a notification naming the path with a «Показать файл» action
-that reveals the saved file in the platform file manager with the file selected.
+that reveals the saved file in the platform file manager with the file selected
+through `commands.revealPath`.
 The notification SHALL stay open until dismissed or until the reveal succeeds.
 The issue body SHALL NOT state that a file is already attached.
 
