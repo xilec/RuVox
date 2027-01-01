@@ -979,16 +979,17 @@ A "Очистить кэш…" button SHALL open a nested `CleanupCacheModal` wi
 ### Requirement: Recording parameters dialog (Piper retired)
 The queue context menu item "Параметры записи…" — and a double-click on the
 queue item, gated the same way — SHALL open a read-only dialog showing the
-entry's ingestion source ("Источник": буфер обмена / файл / ссылка) as the
-first row, followed by the generation snapshot: engine, voice, sample rate,
-model identity (name and checksum when available), app version, the code-block
-narration mode used, the image narration mode used, normalized-text checksum, audio codec and size, the
-measured stage costs when the snapshot carries them, duration, generation
-timestamp, and the generation number (`generation_count`). The first row SHALL
-be the entry's UUID ("ID"), shown in full, with a copy-icon action that
-writes the complete UUID to the clipboard; copy failures SHALL surface
-through the standard error notification. The id row SHALL render for legacy
-entries as well. The item SHALL be
+entry's UUID ("ID"), shown in full, with a copy-icon action that writes the
+complete UUID to the clipboard, as the first data row; for legacy entries the
+explanatory line precedes it. Copy failures SHALL surface through the standard
+error notification. The id row SHALL render for legacy entries as well. The
+following rows show the entry's ingestion source ("Источник": буфер обмена /
+файл / ссылка) and the generation snapshot: engine, voice, sample rate, model
+identity (name and checksum when available), app version, the code-block
+narration mode used, the image narration mode used, normalized-text checksum,
+audio codec and size, the measured stage costs when the snapshot carries them,
+duration, generation timestamp, and the generation number
+(`generation_count`). The item SHALL be
 disabled for entries that have neither a snapshot nor a generation timestamp
 (never synthesized).
 
@@ -1008,7 +1009,7 @@ renders as a clock (`1:00`), never as «60 с».
 
 - GIVEN a ready entry whose snapshot records engine `silero_native`, speaker `xenia`, and an Ogg Opus file
 - WHEN the user opens "Параметры записи…" for the entry
-- THEN the dialog shows the ingestion source first, then the localized engine name, the Silero speaker name (`Xenia`), the sample rate, the audio codec and size, and the generation number
+- THEN the dialog shows the entry's UUID first, then the ingestion source, the localized engine name, the Silero speaker name (`Xenia`), the sample rate, the audio codec and size, and the generation number
 
 #### Scenario: Both stages and their total
 

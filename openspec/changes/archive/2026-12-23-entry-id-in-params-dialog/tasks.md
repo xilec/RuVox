@@ -12,6 +12,6 @@
 ## 2. Validation
 
 - [x] 2.1 Unit tests: the id row renders with the full UUID (including for a
-  legacy entry), the copy button writes the UUID, and a clipboard failure shows
+  legacy entry), the copy icon writes the UUID, and a clipboard failure shows
   the error notification; existing dash-count assertion adjusted.
 - [x] 2.2 `pnpm test:unit`, `pnpm typecheck`, `pnpm lint` green.
