@@ -527,6 +527,8 @@ pub(crate) fn invoke_handler<R: Runtime>()
         get_cache_stats,
         get_cache_dir,
         get_log_dir,
+        open_folder,
+        reveal_path,
         fetch_image_bytes,
         read_local_image,
         pick_import_file,

@@ -2152,15 +2152,15 @@ pub struct CacheSizeInfo {
 /// Absolute path to the on-disk data directory (`~/.local/share/ruvox/` on
 /// Linux, `%LOCALAPPDATA%\com.ruvox.app` on Windows — see `crate::paths`).
 /// The frontend uses this to display the path in Settings and to pass it to
-/// `revealItemInDir` for opening the folder in the OS file manager.
+/// `open_folder` for opening the folder in the OS file manager.
 #[tauri::command]
 pub async fn get_cache_dir(state: State<'_, AppState>) -> CmdResult<String> {
     Ok(state.storage.data_dir().to_string_lossy().into_owned())
 }
 
 /// Absolute path of the per-user log directory (the same one `tauri-plugin-log`
-/// writes its rotated files into). The frontend reveals it in the OS file
-/// manager so the user can grab logs for a support request.
+/// writes its rotated files into). The frontend opens it with `open_folder`
+/// in the OS file manager so the user can grab logs for a support request.
 #[tauri::command]
 pub async fn get_log_dir<R: Runtime>(app: AppHandle<R>) -> CmdResult<String> {
     let dir = match crate::paths::log_root() {
@@ -2258,6 +2258,10 @@ pub use dictionary::{
     export_dictionary, get_dictionaries, import_dictionary, pick_dictionary_export_path,
     pick_dictionary_import_path, save_dictionary,
 };
+
+// File-manager commands live in commands/open_path.rs (same seam split).
+mod open_path;
+pub use open_path::{open_folder, reveal_path};
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 

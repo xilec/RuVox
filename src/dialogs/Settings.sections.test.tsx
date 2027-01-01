@@ -12,6 +12,9 @@ import type { UIConfig, UIConfigPatch } from '../lib/tauri';
 import { updaterSupported } from '../lib/updater';
 import { setLocale } from '../stores/locale';
 import { SettingsModal } from './Settings';
+import { commands } from '../lib/tauri';
+
+const openFolderMock = vi.mocked(commands.openFolder);
 
 const {
   getConfig,
@@ -47,6 +50,7 @@ vi.mock('../lib/tauri', () => ({
     updateConfig,
     getCacheDir: vi.fn().mockResolvedValue('/home/test/.local/share/ruvox'),
     getLogDir: vi.fn().mockResolvedValue('/home/test/.local/share/ruvox/logs'),
+    openFolder: vi.fn().mockResolvedValue(undefined),
     downloadSileroNativeBundle: vi.fn().mockResolvedValue(undefined),
     downloadTerattsBundle: vi.fn().mockResolvedValue(undefined),
     downloadGigaEdgeBundle: vi.fn().mockResolvedValue(undefined),
@@ -82,10 +86,6 @@ vi.mock('../lib/tauri', () => ({
 vi.mock('../lib/updater', () => ({
   updaterSupported: vi.fn().mockResolvedValue(true),
   checkForUpdatesManual: vi.fn(),
-}));
-
-vi.mock('@tauri-apps/plugin-opener', () => ({
-  revealItemInDir: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/app', () => ({
@@ -686,6 +686,39 @@ describe('SettingsModal sections', () => {
     expect(footerText()).toContain('Изменено: 0');
     expect(document.querySelectorAll('[data-settings-dirty-dot]')).toHaveLength(0);
     expect(document.querySelector<HTMLInputElement>('input[value="Авто"]')).toBeTruthy();
+  });
+
+  it('opens the data folder itself, not a file inside it', async () => {
+    await renderDialog();
+    await clickNav('storage');
+
+    await clickButton('Открыть папку');
+    expect(openFolderMock).toHaveBeenCalledWith('/home/test/.local/share/ruvox');
+  });
+
+  it('opens the log directory from the about section', async () => {
+    await renderDialog();
+    await clickNav('about');
+
+    await clickButton('Открыть папку');
+    expect(openFolderMock).toHaveBeenCalledWith('/home/test/.local/share/ruvox/logs');
+  });
+
+  it('reports a failed folder open with the localized error', async () => {
+    openFolderMock.mockRejectedValueOnce({
+      type: 'internal',
+      code: 'open.folder_failed',
+    });
+    await renderDialog();
+    await clickNav('storage');
+
+    await clickButton('Открыть папку');
+    await vi.waitFor(() => expect(showNotification).toHaveBeenCalledTimes(1));
+    expect(showNotification).toHaveBeenCalledWith({
+      title: 'Не удалось открыть папку',
+      message: 'Не удалось открыть папку',
+      color: 'red',
+    });
   });
 
   it('returns to the storage section after the nested cleanup dialog closes', async () => {
