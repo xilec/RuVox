@@ -18,6 +18,7 @@ export function makeTextEntry(overrides: Partial<TextEntry> = {}): TextEntry {
     asset_fallback_count: 0,
     title: null,
     note: null,
+    important: false,
     created_at: '2026-07-27T00:00:00',
     audio_generated_at: null,
     audio_path: null,

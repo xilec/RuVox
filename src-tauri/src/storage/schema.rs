@@ -161,6 +161,11 @@ pub struct TextEntry {
     /// only; never part of the TTS input.
     #[serde(default)]
     pub note: Option<String>,
+    /// User-marked important entry ("звёздочка"): pinned to its own block at
+    /// the top of the queue (when the setting is on) and marked with a star
+    /// on the card. Purely a view flag — synthesis and playback ignore it.
+    #[serde(default)]
+    pub important: bool,
     // Naive UTC timestamps (no TZ suffix), e.g. "2026-02-15T11:46:51.504055".
     // Callers treat these values as UTC.
     pub created_at: NaiveDateTime,
@@ -348,6 +353,11 @@ pub struct UIConfig {
     /// written before the field existed adopt the default on load.
     #[serde(default = "UIConfig::default_true")]
     pub media_keys_enabled: bool,
+    /// Duplicate important entries into a block at the top of the queue so
+    /// deferred recordings are visible immediately. On by default; turning it
+    /// off keeps the star on the card in the single list.
+    #[serde(default = "UIConfig::default_true")]
+    pub important_entries_on_top: bool,
     /// Active TTS engine: `"silero"`, `"silero_native"`, `"teratts"`
     /// (default) or `"gigaedge"`. The legacy `"piper"` value can still be
     /// read from an old config for display/coercion, but is never selectable.
@@ -514,6 +524,7 @@ impl Default for UIConfig {
             preview_dialog_enabled: true,
             hide_to_tray_on_close: false,
             media_keys_enabled: true,
+            important_entries_on_top: true,
             engine: Self::default_engine(),
             piper_voice: Self::default_piper_voice(),
             teratts_voice: Self::default_teratts_voice(),
@@ -545,6 +556,7 @@ pub struct UIConfigPatch {
     pub preview_dialog_enabled: Option<bool>,
     pub hide_to_tray_on_close: Option<bool>,
     pub media_keys_enabled: Option<bool>,
+    pub important_entries_on_top: Option<bool>,
     pub engine: Option<String>,
     pub teratts_voice: Option<String>,
     pub gigaedge_voice: Option<String>,
@@ -629,6 +641,7 @@ mod tests {
         assert_eq!(c.gigaedge_voice, "voice_2");
         assert!(!c.hide_to_tray_on_close);
         assert!(c.media_keys_enabled);
+        assert!(c.important_entries_on_top);
     }
 
     #[test]
@@ -647,6 +660,24 @@ mod tests {
         let json = r#"{"speaker":"xenia","sample_rate":48000}"#;
         let c: UIConfig = serde_json::from_str(json).unwrap();
         assert!(c.media_keys_enabled);
+    }
+
+    #[test]
+    fn config_missing_important_on_top_flag_defaults_on() {
+        // Configs written before the important-on-top setting existed must
+        // adopt the enabled default, so the top block is there on upgrade.
+        let json = r#"{"speaker":"xenia","sample_rate":48000}"#;
+        let c: UIConfig = serde_json::from_str(json).unwrap();
+        assert!(c.important_entries_on_top);
+    }
+
+    #[test]
+    fn entry_missing_important_flag_defaults_false() {
+        // History written before the star existed has no `important` key;
+        // it must parse as an ordinary entry, not break the whole file.
+        let json = r#"{"id":"11111111-1111-1111-1111-111111111111","original_text":"x","status":"ready","created_at":"2026-02-15T11:46:51.504055"}"#;
+        let e: TextEntry = serde_json::from_str(json).unwrap();
+        assert!(!e.important);
     }
 
     #[test]

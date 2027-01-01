@@ -30,6 +30,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   `Ctrl+Shift+V` (`Cmd+Shift+V`) runs the Add flow with the preview-dialog
   gate, like the Add button.
 
+- **Important entries in the queue.** A star in the bottom-right corner of a
+  card (and the «Пометить как важное» / «Снять пометку важного» context-menu
+  item) marks an entry as important, including while it is still synthesizing.
+  With the new «Показывать важные записи в начале списка» setting (on by
+  default), important entries are duplicated in a «Важное» block above the rest
+  of the queue, separated by a divider; turning the setting off keeps only the
+  star in the general list.
+
 ### Changed
 
 - **A two-row viewer header with a metadata chip.** Metadata moved into a chip

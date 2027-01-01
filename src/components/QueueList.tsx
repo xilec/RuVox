@@ -30,7 +30,7 @@ import { formatDuration } from '../lib/format';
 import { GenerationParamsDialog } from '../dialogs/GenerationParamsDialog';
 import { entryDisplayTitle } from '../lib/entryTitle';
 import { STATUS_KEY, statusBadgeColor } from '../lib/entryStatus';
-import { IconPlay, IconLocate } from './icons';
+import { IconPlay, IconLocate, IconStar } from './icons';
 import classes from './QueueList.module.css';
 
 /** Which failure treatment a card needs, if any: a hard `error` (even when
@@ -294,6 +294,9 @@ interface QueueItemProps {
   /** Inline cancel for `pending`/`processing` cards; owned by the list so the
    * busy state survives item re-renders. */
   onCancelSynthesis: (id: string) => void;
+  /** Toggles the entry's important flag; owned by the list so the failure
+   * notification and the command live in one place. */
+  onToggleImportant: (entry: TextEntry) => void;
 }
 
 function QueueItem({
@@ -303,6 +306,7 @@ function QueueItem({
   retryBusy,
   cancelBusy,
   onCancelSynthesis,
+  onToggleImportant,
   onSelect,
   onPlay,
   onContextMenu,
@@ -429,6 +433,29 @@ function QueueItem({
           </ActionIcon>
         </Group>
       </Group>
+
+      <div className={classes.starRow}>
+        <ActionIcon
+          size="sm"
+          variant="subtle"
+          color={entry.important ? 'yellow' : 'gray'}
+          className={classes.star}
+          data-entry-important={entry.important ? 'true' : 'false'}
+          title={tt(
+            entry.important ? 'queue.unmark_important' : 'queue.mark_important',
+          )}
+          aria-label={tt(
+            entry.important ? 'queue.unmark_important' : 'queue.mark_important',
+          )}
+          aria-pressed={entry.important}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleImportant(entry);
+          }}
+        >
+          <IconStar filled={entry.important} />
+        </ActionIcon>
+      </div>
     </div>
   );
 }
@@ -438,9 +465,15 @@ interface QueueListProps {
    * opens the regeneration preview instead of synthesizing right away
    * (preview-dialog spec, "Regeneration preview"). */
   onRegenerate: (entry: TextEntry) => void;
+  /** Duplicate important entries into a block at the top of the queue
+   * (setting `important_entries_on_top`). On by default. */
+  importantOnTop?: boolean;
 }
 
-export function QueueList({ onRegenerate }: QueueListProps) {
+export function QueueList({
+  onRegenerate,
+  importantOnTop = true,
+}: QueueListProps) {
   const tt = useT();
   const [entries, setEntries] = useState<TextEntry[]>([]);
   const [playingId, setPlayingId] = useState<EntryId | null>(null);
@@ -464,6 +497,14 @@ export function QueueList({ onRegenerate }: QueueListProps) {
       ),
     );
   }, [entries, query]);
+  const importantEntries = useMemo(
+    () => filteredEntries.filter((e) => e.important),
+    [filteredEntries],
+  );
+  const otherEntries = useMemo(
+    () => filteredEntries.filter((e) => !e.important),
+    [filteredEntries],
+  );
   // Single Menu instance shared by all queue items — cheaper than one per item
   // and avoids stacking many hidden Menu portals that can interfere with other
   // popovers (e.g. the theme dropdown in the header).
@@ -842,6 +883,40 @@ export function QueueList({ onRegenerate }: QueueListProps) {
     handleDeleteRef.current = handleDelete;
   }, [handleDelete]);
 
+  const handleToggleImportant = useCallback(
+    async (entry: TextEntry) => {
+      const next = !entry.important;
+      try {
+        await commands.setEntryImportant(entry.id, next);
+      } catch (e) {
+        notifications.show({
+          title: tt('errors.title'),
+          message: tt('queue.notify.important_failed', [formatError(e)]),
+          color: 'red',
+        });
+      }
+    },
+    [tt],
+  );
+
+  const renderItem = (entry: TextEntry, keyPrefix = '') => (
+    <QueueItem
+      key={keyPrefix + entry.id}
+      entry={entry}
+      isSelected={selectedId === entry.id}
+      isPlaying={playingId === entry.id}
+      onSelect={setSelectedEntry}
+      onPlay={handlePlay}
+      onContextMenu={(e, x, y) => setMenu({ id: e.id, x, y })}
+      onOpenParams={handleOpenParams}
+      onRetry={handleRetry}
+      retryBusy={retryingIds.has(entry.id)}
+      cancelBusy={cancellingIds.has(entry.id)}
+      onCancelSynthesis={handleCancelSynthesis}
+      onToggleImportant={handleToggleImportant}
+    />
+  );
+
   return (
     <div className={classes.container} ref={containerRef}>
       {entries.length === 0 ? (
@@ -855,22 +930,27 @@ export function QueueList({ onRegenerate }: QueueListProps) {
       ) : (
         <ScrollArea className={classes.scrollArea} viewportRef={viewportRef}>
           <Stack gap={4}>
-            {filteredEntries.map((entry) => (
-              <QueueItem
-                key={entry.id}
-                entry={entry}
-                isSelected={selectedId === entry.id}
-                isPlaying={playingId === entry.id}
-                onSelect={setSelectedEntry}
-                onPlay={handlePlay}
-                onContextMenu={(e, x, y) => setMenu({ id: e.id, x, y })}
-                onOpenParams={handleOpenParams}
-                onRetry={handleRetry}
-                retryBusy={retryingIds.has(entry.id)}
-                cancelBusy={cancellingIds.has(entry.id)}
-                onCancelSynthesis={handleCancelSynthesis}
-              />
-            ))}
+            {importantOnTop && importantEntries.length > 0 ? (
+              <>
+                <div data-important-block>
+                  <Text className={classes.importantLabel} data-important-label>
+                    {tt('queue.important.block_title')}
+                  </Text>
+                  <Stack gap={4}>
+                    {importantEntries.map((entry) => renderItem(entry, 'important-'))}
+                  </Stack>
+                </div>
+                {otherEntries.length > 0 && (
+                  <div
+                    className={classes.importantDivider}
+                    data-important-divider
+                  />
+                )}
+                {filteredEntries.map((entry) => renderItem(entry))}
+              </>
+            ) : (
+              filteredEntries.map((entry) => renderItem(entry))
+            )}
           </Stack>
         </ScrollArea>
       )}
@@ -923,6 +1003,16 @@ export function QueueList({ onRegenerate }: QueueListProps) {
             onClick={() => menuEntry && handlePlay(menuEntry.id)}
           >
             {tt('queue.play')}
+          </Menu.Item>
+          <Menu.Item
+            disabled={menuEntry === null}
+            onClick={() => menuEntry && void handleToggleImportant(menuEntry)}
+          >
+            {tt(
+              menuEntry?.important
+                ? 'queue.unmark_important'
+                : 'queue.mark_important',
+            )}
           </Menu.Item>
           <Menu.Item
             disabled={!menuCanPlay}

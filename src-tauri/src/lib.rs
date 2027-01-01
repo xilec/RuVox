@@ -489,6 +489,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         set_entry_display_mode,
         set_entry_title,
         set_entry_note,
+        set_entry_important,
         cancel_synthesis,
         play_entry,
         pause_playback,

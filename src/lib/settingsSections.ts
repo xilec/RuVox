@@ -19,6 +19,7 @@ export interface SettingsFormValues {
   preview_dialog_enabled: boolean;
   hide_to_tray_on_close: boolean;
   media_keys_enabled: boolean;
+  important_entries_on_top: boolean;
   max_cache_size_mb: number;
   import_asset_mode: ImportAssetMode;
   code_block_mode: string;
@@ -81,6 +82,7 @@ export type SettingsRowId =
   | 'cleanup'
   | 'hide_to_tray_on_close'
   | 'media_keys_enabled'
+  | 'important_entries_on_top'
   | 'theme'
   | 'language'
   | 'dictionary_entries'
@@ -244,6 +246,12 @@ export const SETTINGS_ROWS: readonly SettingsRowSpec[] = [
     synonyms: ['media keys', 'медиа-клавиши', 'headset', 'гарнитура', 'play', 'пауза'],
   },
   {
+    id: 'important_entries_on_top',
+    section: 'interface',
+    labelKeys: ['settings.important_entries_on_top'],
+    synonyms: ['important', 'важное', 'star', 'звезда', 'звёздочка', 'pinned', 'закреплённые', 'top', 'начало списка'],
+  },
+  {
     id: 'theme',
     section: 'interface',
     labelKeys: ['settings.theme.label'],
@@ -338,6 +346,7 @@ export const SECTION_OF: Record<SettingsField, SettingsSectionId> = {
   import_asset_mode: 'storage',
   hide_to_tray_on_close: 'interface',
   media_keys_enabled: 'interface',
+  important_entries_on_top: 'interface',
   theme: 'interface',
   language: 'interface',
 };

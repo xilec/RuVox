@@ -930,6 +930,7 @@ export function AppShell() {
             mb="xs"
           />
           <QueueList
+            importantOnTop={config?.important_entries_on_top ?? true}
             onRegenerate={(entry) => {
               // The dialogs are non-modal, so both could stack centered on
               // top of each other with clashing window-level ESC handlers;

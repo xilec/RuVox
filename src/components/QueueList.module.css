@@ -120,6 +120,44 @@
   opacity: 1;
 }
 
+/* Star toggle in the bottom-right corner of the card: deliberately separated
+   from the Play action in the top-right (top-right belongs to Play, the
+   bottom-right to the important flag). */
+.starRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.star {
+  opacity: 0.35;
+  transition: opacity 80ms ease, color 80ms ease;
+}
+
+.item:hover .star,
+.itemSelected .star,
+.star[data-entry-important='true'],
+.star:focus-visible {
+  opacity: 1;
+}
+
+/* Important entries block at the top of the queue: a caption above the
+   duplicated cards and a divider before the rest of the list. */
+.importantLabel {
+  padding: 2px var(--mantine-spacing-sm) 4px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.importantDivider {
+  height: 1px;
+  margin: 4px var(--mantine-spacing-sm);
+  background-color: var(--mantine-color-default-border);
+}
+
 /* Thin vertical divider between play (safe) and delete (destructive) so
    the two buttons do not read as a single cluster. */
 .actionsSeparator {

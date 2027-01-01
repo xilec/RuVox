@@ -103,6 +103,7 @@ const CONFIG: UIConfig = {
   preview_dialog_enabled: true,
   hide_to_tray_on_close: false,
   media_keys_enabled: true,
+  important_entries_on_top: true,
   // The new default: a fresh config starts on TeraTTSv2 even before its
   // bundle exists.
   engine: 'teratts',

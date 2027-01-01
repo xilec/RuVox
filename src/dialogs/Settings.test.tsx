@@ -134,6 +134,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     preview_dialog_enabled: true,
     hide_to_tray_on_close: false,
     media_keys_enabled: true,
+    important_entries_on_top: true,
     engine: 'silero_native',
     teratts_voice: 'ru_m5',
     gigaedge_voice: 'voice_2',
