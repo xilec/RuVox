@@ -1056,6 +1056,24 @@ pub async fn set_entry_note<R: Runtime>(
     patch_entry(&app, &state.storage, &id, |entry| entry.note = note)
 }
 
+/// Mark or unmark an entry as important ("звёздочка").
+///
+/// Display-only: the flag survives status changes and regeneration, so it can
+/// be set while the entry is still synthesizing. The write goes through
+/// [`patch_entry`], which applies it in place under the storage lock and
+/// emits `entry_updated`.
+#[tauri::command]
+pub async fn set_entry_important<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    id: String,
+    important: bool,
+) -> CmdResult<()> {
+    patch_entry(&app, &state.storage, &id, |entry| {
+        entry.important = important;
+    })
+}
+
 /// Regenerate audio for an existing entry: re-run the synthesis pipeline
 /// against the stored `original_text` with the current settings. Useful when
 /// the user has changed `speaker`, `speech_rate`, or other normalization
@@ -2366,6 +2384,9 @@ fn apply_config_patch(config: &mut UIConfig, patch: UIConfigPatch) {
     }
     if let Some(v) = patch.media_keys_enabled {
         config.media_keys_enabled = v;
+    }
+    if let Some(v) = patch.important_entries_on_top {
+        config.important_entries_on_top = v;
     }
     if let Some(v) = patch.engine {
         config.engine = v;

@@ -97,6 +97,7 @@ fn apply_config_patch_applies_each_field_in_isolation() {
         preview_dialog_enabled: _,
         hide_to_tray_on_close: _,
         media_keys_enabled: _,
+        important_entries_on_top: _,
         engine: _,
         teratts_voice: _,
         gigaedge_voice: _,
@@ -219,6 +220,13 @@ fn apply_config_patch_applies_each_field_in_isolation() {
             field: "media_keys_enabled",
             patch: UIConfigPatch {
                 media_keys_enabled: Some(false),
+                ..Default::default()
+            },
+        },
+        Case {
+            field: "important_entries_on_top",
+            patch: UIConfigPatch {
+                important_entries_on_top: Some(false),
                 ..Default::default()
             },
         },
@@ -371,8 +379,8 @@ fn apply_config_patch_all_none_leaves_config_untouched() {
         window_geometry: Some([1, 2, 3, 4]),
         preview_dialog_enabled: false,
         hide_to_tray_on_close: true,
-
         media_keys_enabled: false,
+        important_entries_on_top: true,
         engine: "silero".to_string(),
         piper_voice: "irina".to_string(),
         teratts_voice: "ru_m5".to_string(),

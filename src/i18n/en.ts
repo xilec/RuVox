@@ -57,6 +57,10 @@ export const en: Record<MessageKey, string> = {
   'queue.status.error': 'Error',
   'queue.status.cancelled': 'Cancelled',
   'queue.play': 'Play',
+  'queue.mark_important': 'Mark as important',
+  'queue.unmark_important': 'Unmark important',
+  'queue.important.block_title': 'Important',
+  'queue.notify.important_failed': 'Failed to change the important flag: {0}',
   'queue.jump_to_playing': 'To playing entry',
   'queue.empty': 'Copy some text and press Add',
   'queue.no_results': 'Nothing found',
@@ -435,6 +439,9 @@ export const en: Record<MessageKey, string> = {
   'settings.media_keys_enabled': 'Control playback with headset buttons',
   'settings.media_keys_enabled.description':
     'The headset play/pause button controls RuVox narration even when the window is not focused. Uses MPRIS on Linux and system media controls on Windows.',
+  'settings.important_entries_on_top': 'Show important entries at the top of the list',
+  'settings.important_entries_on_top.description':
+    'Important entries are duplicated as a separate block above the rest of the queue. When disabled, they stay in the single list with just the star.',
   'settings.max_cache_size.label': 'Maximum cache size (MB)',
   'settings.max_cache_size.description':
     'On startup and manual cleanup the oldest entries are deleted until the cache fits this limit.',

@@ -134,6 +134,7 @@ function makeConfig(overrides: Partial<UIConfig> = {}): UIConfig {
     preview_dialog_enabled: true,
     hide_to_tray_on_close: false,
     media_keys_enabled: true,
+    important_entries_on_top: true,
     engine: 'silero_native',
     teratts_voice: 'ru_m5',
     gigaedge_voice: 'voice_2',
@@ -490,6 +491,27 @@ describe('SettingsModal code block narration', () => {
     await clickSave();
 
     expect(updateConfig.mock.calls[0][0].media_keys_enabled).toBe(false);
+  });
+
+  it('submits important_entries_on_top when the important block toggle is unchecked', async () => {
+    await renderDialog();
+    await openSection('interface');
+
+    const importantSwitch = [
+      ...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ].find((input) =>
+      input.closest('label')?.textContent?.includes('Показывать важные записи'),
+    );
+    expect(importantSwitch, 'important-on-top switch rendered').toBeTruthy();
+    expect(importantSwitch!.checked).toBe(true);
+
+    await act(async () => {
+      importantSwitch!.click();
+      await Promise.resolve();
+    });
+    await clickSave();
+
+    expect(updateConfig.mock.calls[0][0].important_entries_on_top).toBe(false);
   });
 
   it('does not show the Silero voice selector for TeraTTS', async () => {

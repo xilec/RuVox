@@ -1253,6 +1253,91 @@ async fn set_entry_title_and_note_unknown_entry_is_rejected() {
     assert!(events.lock().unwrap().is_empty());
 }
 
+/// Marking an entry important is a display-only flag: it persists, emits
+/// `entry_updated`, and never touches the recording fields or the status, so
+/// it works for an entry that is still synthesizing as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_entry_important_persists_and_emits() {
+    let t = build_test_app();
+    let id = add_ready_entry(&t).await;
+    let uuid = entry_uuid(&id);
+    let before = t.state().storage.get_entry(&uuid).unwrap();
+
+    let events = record_events(&t.app, &["entry_updated"]);
+    set_entry_important(t.app.handle().clone(), t.state(), id.clone(), true)
+        .await
+        .unwrap();
+
+    let entry = t.state().storage.get_entry(&uuid).unwrap();
+    assert!(entry.important);
+    assert_eq!(entry.status, EntryStatus::Ready);
+    assert_eq!(entry.audio_path, before.audio_path);
+    assert_eq!(entry.normalized_text, before.normalized_text);
+
+    let payload = wait_entry_updated_matching(&events, |p| p["entry"]["important"] == true).await;
+    assert_eq!(payload["entry"]["id"], id);
+
+    set_entry_important(t.app.handle().clone(), t.state(), id.clone(), false)
+        .await
+        .unwrap();
+    assert!(!t.state().storage.get_entry(&uuid).unwrap().important);
+}
+
+/// The flag can be set on an entry that is still synthesizing, and a later
+/// regeneration keeps it: important is user metadata, not part of the
+/// synthesis run.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_entry_important_works_for_processing_and_survives_regeneration() {
+    let t = build_test_app();
+    let id = add_text_entry(
+        t.app.handle().clone(),
+        t.state(),
+        "текст для перегенерации".to_string(),
+        false,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let uuid = entry_uuid(&id);
+
+    set_entry_important(t.app.handle().clone(), t.state(), id.clone(), true)
+        .await
+        .unwrap();
+    assert!(t.state().storage.get_entry(&uuid).unwrap().important);
+
+    wait_entry_status(&t, &uuid, EntryStatus::Ready).await;
+    assert!(
+        t.state().storage.get_entry(&uuid).unwrap().important,
+        "the flag survives the synthesis that was in flight"
+    );
+
+    regenerate_entry(t.app.handle().clone(), t.state(), id.clone(), false)
+        .await
+        .unwrap();
+    wait_entry_status(&t, &uuid, EntryStatus::Ready).await;
+    assert!(
+        t.state().storage.get_entry(&uuid).unwrap().important,
+        "the flag survives regeneration"
+    );
+}
+
+/// Unknown ids are typed `not_found` errors and emit no event.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_entry_important_unknown_entry_is_rejected() {
+    let t = build_test_app();
+    let events = record_events(&t.app, &["entry_updated"]);
+    let missing = uuid::Uuid::new_v4().to_string();
+
+    let err = set_entry_important(t.app.handle().clone(), t.state(), missing, true)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, CommandError::NotFound { .. }));
+    assert!(events.lock().unwrap().is_empty());
+}
+
 // ── HTML ingestion ─────────────────────────────────────────
 
 /// `add_text_entry` with `format: "html"` persists the sanitized

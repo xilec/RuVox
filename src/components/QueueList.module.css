@@ -120,6 +120,70 @@
   opacity: 1;
 }
 
+/* Star toggle in the bottom-right corner of the card: it shares the meta row
+   with the status badge and duration (margin-left: auto pins it to the right)
+   so the extra flag does not add a separate line to the card. Hidden until
+   hover/selection like Play; an important entry keeps its star visible. */
+.metaRow {
+  min-height: 18px;
+}
+
+.star {
+  margin-left: auto;
+  opacity: 0;
+  background: transparent;
+  color: var(--mantine-color-gray-5);
+  transition: opacity 80ms ease, color 80ms ease;
+}
+
+.item:hover .star,
+.itemSelected .star,
+.star[data-entry-important='true'],
+.star:focus-visible {
+  opacity: 1;
+}
+
+/* The star has no square hover background: hovering the star itself previews
+   the mark by swapping the outline for a semi-transparent filled star, and
+   the click applies the full colour. */
+.starFilled {
+  display: none;
+}
+
+.star:hover .starOutline {
+  display: none;
+}
+
+.star:hover .starFilled {
+  display: block;
+}
+
+.star:not([data-entry-important='true']):hover {
+  opacity: 0.55;
+  color: var(--mantine-color-yellow-4);
+}
+
+.star[data-entry-important='true'] {
+  color: var(--mantine-color-yellow-4);
+}
+
+/* Important entries block at the top of the queue: a caption above the
+   duplicated cards and a divider before the rest of the list. */
+.importantLabel {
+  padding: 2px var(--mantine-spacing-sm) 4px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.importantDivider {
+  height: 1px;
+  margin: 4px var(--mantine-spacing-sm);
+  background-color: var(--mantine-color-default-border);
+}
+
 /* Thin vertical divider between play (safe) and delete (destructive) so
    the two buttons do not read as a single cluster. */
 .actionsSeparator {

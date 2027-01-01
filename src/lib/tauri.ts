@@ -60,6 +60,8 @@ export interface TextEntry {
   title: string | null;
   /** Free-form user note shown under the title; never part of the TTS input. */
   note: string | null;
+  /** User-marked important entry: pinned to the top block and starred. */
+  important: boolean;
   created_at: string;               // ISO 8601, naive UTC
   audio_generated_at: string | null;
   audio_path: string | null;
@@ -238,6 +240,9 @@ export interface UIConfig {
   /** Register with the OS media controls (MPRIS/SMTC) for headset play/pause.
    *  On by default. */
   media_keys_enabled: boolean;
+  /** Duplicate important entries into a block at the top of the queue.
+   *  On by default; turning it off leaves just the star in the list. */
+  important_entries_on_top: boolean;
   /** Active TTS engine. A legacy `piper` value may still come from an old
    *  config: storage keeps it until the next save, while selection coerces it. */
   engine: LegacyEngineId;
@@ -443,6 +448,11 @@ export const commands = {
    * 2000-character limit server-side; never part of the TTS input. */
   setEntryNote: (id: EntryId, note: string | null): Promise<void> =>
     tauriInvoke('set_entry_note', { id, note }),
+
+  /** Mark or unmark an entry as important. Survives status changes and
+   * regeneration; display-only. */
+  setEntryImportant: (id: EntryId, important: boolean): Promise<void> =>
+    tauriInvoke('set_entry_important', { id, important }),
 
   cancelSynthesis: (id: EntryId): Promise<void> =>
     tauriInvoke('cancel_synthesis', { id }),

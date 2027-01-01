@@ -294,6 +294,7 @@ impl StorageService {
             asset_fallback_count: assets.as_ref().map_or(0, |a| a.fallback_count),
             title,
             note: None,
+            important: false,
             created_at: Utc::now().naive_utc(),
             audio_path: None,
             timestamps_path: None,

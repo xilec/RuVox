@@ -58,6 +58,10 @@ export const ru = {
   'queue.status.error': 'Ошибка',
   'queue.status.cancelled': 'Отменено',
   'queue.play': 'Воспроизвести',
+  'queue.mark_important': 'Пометить как важное',
+  'queue.unmark_important': 'Снять пометку важного',
+  'queue.important.block_title': 'Важное',
+  'queue.notify.important_failed': 'Не удалось изменить пометку важного: {0}',
   'queue.jump_to_playing': 'К читаемому',
   'queue.empty': 'Скопируйте текст и нажмите «Добавить»',
   'queue.no_results': 'Ничего не найдено',
@@ -438,6 +442,9 @@ export const ru = {
   'settings.media_keys_enabled': 'Управление воспроизведением с кнопок гарнитуры',
   'settings.media_keys_enabled.description':
     'Кнопка паузы/воспроизведения на наушниках управляет озвучкой RuVox даже когда окно не в фокусе. На Linux используется MPRIS, на Windows — системные медиаэлементы.',
+  'settings.important_entries_on_top': 'Показывать важные записи в начале списка',
+  'settings.important_entries_on_top.description':
+    'Важные записи дублируются отдельным блоком над остальной очередью. Если выключить, они останутся в общем списке только со звёздочкой.',
   'settings.max_cache_size.label': 'Максимальный размер кэша (МБ)',
   'settings.max_cache_size.description':
     'При запуске и при ручной очистке самые старые записи удаляются, пока кэш не уложится в этот лимит.',

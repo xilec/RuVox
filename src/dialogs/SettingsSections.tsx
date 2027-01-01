@@ -413,6 +413,15 @@ export function SettingsSections(props: SettingsSectionsProps) {
             />
           </SettingsRow>
 
+          <SettingsRow field="important_entries_on_top" query={query}>
+            <Switch
+              label={label('settings.important_entries_on_top')}
+              description={tt('settings.important_entries_on_top.description')}
+              key={form.key('important_entries_on_top')}
+              {...form.getInputProps('important_entries_on_top', { type: 'checkbox' })}
+            />
+          </SettingsRow>
+
           <SettingsRow field="theme" query={query}>
             <Select
               label={label('settings.theme.label')}
