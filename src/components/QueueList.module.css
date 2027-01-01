@@ -120,17 +120,17 @@
   opacity: 1;
 }
 
-/* Star toggle in the bottom-right corner of the card: deliberately separated
-   from the Play action in the top-right (top-right belongs to Play, the
-   bottom-right to the important flag). */
-.starRow {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 2px;
+/* Star toggle in the bottom-right corner of the card: it shares the meta row
+   with the status badge and duration (margin-left: auto pins it to the right)
+   so the extra flag does not add a separate line to the card. Hidden until
+   hover/selection like Play; an important entry keeps its star visible. */
+.metaRow {
+  min-height: 18px;
 }
 
 .star {
-  opacity: 0.35;
+  margin-left: auto;
+  opacity: 0;
   transition: opacity 80ms ease, color 80ms ease;
 }
 

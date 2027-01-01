@@ -397,25 +397,43 @@ function QueueItem({
               onRetry={() => onRetry(entry.id)}
             />
           )}
-          {showStatusBadge || entry.duration_sec != null ? (
-            <Group gap="xs" align="center">
-              {showStatusBadge && (
-                <Badge
-                  size="xs"
-                  color={statusBadgeColor(entry.status)}
-                  classNames={{ label: classes.statusBadgeLabel }}
-                  data-status-badge={entry.status}
-                >
-                  {tt(STATUS_KEY[entry.status])}
-                </Badge>
+          <Group gap="xs" align="center" className={classes.metaRow}>
+            {showStatusBadge && (
+              <Badge
+                size="xs"
+                color={statusBadgeColor(entry.status)}
+                classNames={{ label: classes.statusBadgeLabel }}
+                data-status-badge={entry.status}
+              >
+                {tt(STATUS_KEY[entry.status])}
+              </Badge>
+            )}
+            {entry.duration_sec != null && (
+              <Text className={classes.meta}>
+                {formatDuration(entry.duration_sec)}
+              </Text>
+            )}
+            <ActionIcon
+              size="xs"
+              variant="subtle"
+              color={entry.important ? 'yellow' : 'gray'}
+              className={classes.star}
+              data-entry-important={entry.important ? 'true' : 'false'}
+              title={tt(
+                entry.important ? 'queue.unmark_important' : 'queue.mark_important',
               )}
-              {entry.duration_sec != null && (
-                <Text className={classes.meta}>
-                  {formatDuration(entry.duration_sec)}
-                </Text>
+              aria-label={tt(
+                entry.important ? 'queue.unmark_important' : 'queue.mark_important',
               )}
-            </Group>
-          ) : null}
+              aria-pressed={entry.important}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleImportant(entry);
+              }}
+            >
+              <IconStar size={12} filled={entry.important} />
+            </ActionIcon>
+          </Group>
         </Stack>
 
         <Group gap="xs" className={classes.actions} wrap="nowrap">
@@ -435,29 +453,6 @@ function QueueItem({
           </ActionIcon>
         </Group>
       </Group>
-
-      <div className={classes.starRow}>
-        <ActionIcon
-          size="sm"
-          variant="subtle"
-          color={entry.important ? 'yellow' : 'gray'}
-          className={classes.star}
-          data-entry-important={entry.important ? 'true' : 'false'}
-          title={tt(
-            entry.important ? 'queue.unmark_important' : 'queue.mark_important',
-          )}
-          aria-label={tt(
-            entry.important ? 'queue.unmark_important' : 'queue.mark_important',
-          )}
-          aria-pressed={entry.important}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleImportant(entry);
-          }}
-        >
-          <IconStar filled={entry.important} />
-        </ActionIcon>
-      </div>
     </div>
   );
 }
