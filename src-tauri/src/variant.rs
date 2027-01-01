@@ -3,44 +3,74 @@
 //! A dev variant is one of several concurrent test builds started by
 //! `scripts/dev-variant.sh`: it gets its own data root (`RUVOX_DATA_DIR`),
 //! its own Vite port and its own Tauri identifier. This module owns the
-//! process-level marks the backend adds on top of that isolation: the rotated
-//! log file name and the updater opt-out. A normal run (the variable is unset)
-//! behaves exactly as before.
+//! process-level marks the backend adds on top of that isolation: the window
+//! title suffix, the rotated log file name and the updater opt-out. A normal
+//! run (the variable is unset) behaves exactly as before.
 
 use std::ffi::OsStr;
 
 /// Env var carrying the variant name. Set by the dev-variant launcher.
 pub const VARIANT_ENV: &str = "RUVOX_VARIANT";
 
+/// Env var carrying the branch or worktree label the variant runs from.
+pub const CONTEXT_ENV: &str = "RUVOX_VARIANT_CONTEXT";
+
 /// Env var that turns the self-updater off in a dev variant. Any non-empty
 /// value except `0` disables it.
 pub const DISABLE_UPDATER_ENV: &str = "RUVOX_DISABLE_UPDATER";
 
 const MAX_VARIANT_CHARS: usize = 40;
+const MAX_CONTEXT_CHARS: usize = 60;
+
+fn sanitize_label(raw: Option<&str>, max_chars: usize, allow_slash: bool) -> Option<String> {
+    let raw = raw?;
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            let allowed = c.is_ascii_alphanumeric()
+                || matches!(c, '-' | '_' | '.')
+                || (allow_slash && c == '/');
+            if allowed { c } else { '-' }
+        })
+        .take(max_chars)
+        .collect();
+    let trimmed = cleaned.trim_matches(|c| c == '-' || (allow_slash && c == '/'));
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
 
 /// Sanitize a raw variant name for use in a log file name: keep ASCII
 /// alphanumerics and `-_.`, replace everything else with a hyphen, trim
 /// hyphens from both ends and cap the length. Returns `None` when nothing
 /// usable remains so an empty/whitespace value stays a normal run.
 pub(crate) fn sanitize_variant(raw: Option<&str>) -> Option<String> {
-    let raw = raw?;
-    let cleaned: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(MAX_VARIANT_CHARS)
-        .collect();
-    let trimmed = cleaned.trim_matches('-');
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
+    sanitize_label(raw, MAX_VARIANT_CHARS, false)
+}
+
+/// Sanitize a branch or worktree label for the window title: like the variant
+/// name but also keeps `/` so `feat/foo` stays readable.
+pub(crate) fn sanitize_context(raw: Option<&str>) -> Option<String> {
+    sanitize_label(raw, MAX_CONTEXT_CHARS, true)
+}
+
+/// Main-window title for a dev variant: `RuVox — <variant> · <context>`, or
+/// `RuVox — <variant>` without a branch/worktree label. Returns `None` for a
+/// normal run so the configured title stays untouched.
+pub fn window_title_from(variant: Option<&str>, context: Option<&str>) -> Option<String> {
+    let variant = sanitize_variant(variant)?;
+    Some(match sanitize_context(context) {
+        Some(context) => format!("RuVox — {variant} · {context}"),
+        None => format!("RuVox — {variant}"),
+    })
+}
+
+pub fn window_title() -> Option<String> {
+    let variant = std::env::var(VARIANT_ENV).ok();
+    let context = std::env::var(CONTEXT_ENV).ok();
+    window_title_from(variant.as_deref(), context.as_deref())
 }
 
 /// The current variant name, or `None` when running normally.
@@ -101,6 +131,23 @@ mod tests {
         assert_eq!(
             sanitize_variant(Some(&"x".repeat(80))).unwrap().len(),
             MAX_VARIANT_CHARS
+        );
+    }
+
+    #[test]
+    fn window_title_marks_the_variant_and_context() {
+        assert_eq!(window_title_from(None, None), None);
+        assert_eq!(
+            window_title_from(Some("demo"), None),
+            Some("RuVox — demo".to_string())
+        );
+        assert_eq!(
+            window_title_from(Some("demo"), Some("feat/dev-run-variants")),
+            Some("RuVox — demo · feat/dev-run-variants".to_string())
+        );
+        assert_eq!(
+            window_title_from(Some("demo"), Some("  ")),
+            Some("RuVox — demo".to_string())
         );
     }
 

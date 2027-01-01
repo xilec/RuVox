@@ -104,6 +104,10 @@ Each variant gets:
 - a distinct Tauri identifier `com.ruvox.app.dev.<name>` and version
   `<base>-dev.<name>` (shown in Settings), and `RUVOX_DISABLE_UPDATER=1` so
   a variant never updates itself to a release;
+- a window title `RuVox — <name> · <branch>` (the branch or worktree name is
+  taken from the current checkout, override with `RUVOX_VARIANT_CONTEXT`) and
+  the same marker in the tray tooltip, so parallel sessions can tell their
+  instance apart;
 - rotated log files named `RuVox-<name>.log` inside its own log directory
   (`RUVOX_VARIANT=<name>`).
 

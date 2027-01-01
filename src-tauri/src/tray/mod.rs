@@ -49,9 +49,13 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
     let menu = Menu::with_items(app, &[&show, &sep1, &add, &sep2, &quit])?;
 
+    let mut tooltip = format!("RuVox v{}", app.package_info().version);
+    if let Some(variant) = crate::variant::current_variant() {
+        tooltip.push_str(&format!(" [{variant}]"));
+    }
     let _tray = TrayIconBuilder::with_id(TRAY_ID)
         // Include the version so bug reports can quote it from the tray.
-        .tooltip(format!("RuVox v{}", app.package_info().version))
+        .tooltip(tooltip)
         .icon(load_tray_icon(app)?)
         .menu(&menu)
         .show_menu_on_left_click(false)

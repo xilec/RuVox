@@ -184,6 +184,15 @@ cat > "$VARIANT_CONFIG" <<EOF
 }
 EOF
 
+# Branch or worktree name so the window title tells parallel sessions apart.
+if [ -z "${RUVOX_VARIANT_CONTEXT:-}" ]; then
+  branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
+    branch="$(basename "$REPO_ROOT")"
+  fi
+  export RUVOX_VARIANT_CONTEXT="$branch"
+fi
+
 export RUVOX_VARIANT="$NAME"
 export RUVOX_DISABLE_UPDATER=1
 export RUVOX_DATA_DIR="$DATA_DIR"
@@ -194,7 +203,7 @@ export XDG_CACHE_HOME="$PROFILE/xdg-cache"
 # The current worktree's target dir by default; an explicit override wins.
 [ -n "${CARGO_TARGET_DIR:-}" ] || export CARGO_TARGET_DIR="$REPO_ROOT/target"
 
-echo "dev-variant: name=$NAME port=$PORT"
+echo "dev-variant: name=$NAME context=$RUVOX_VARIANT_CONTEXT port=$PORT"
 echo "dev-variant: profile=$PROFILE"
 echo "dev-variant: data=$DATA_DIR"
 echo "dev-variant: logs=$DATA_DIR/logs"

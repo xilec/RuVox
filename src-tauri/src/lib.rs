@@ -926,6 +926,15 @@ pub fn run() {
             if let Some(variant) = crate::variant::current_variant() {
                 tracing::info!(%variant, "starting development variant");
             }
+            // Mark the main window with the variant and the branch/worktree it
+            // was started from so concurrent dev instances stay distinguishable
+            // in the task switcher and the niri bar. A normal run keeps the
+            // configured "RuVox" title.
+            if let Some(title) = crate::variant::window_title()
+                && let Some(window) = app.get_webview_window(player::WINDOW_LABEL)
+            {
+                window.set_title(&title)?;
+            }
             #[cfg(target_os = "windows")]
             if let Some(error) = aumid_error {
                 tracing::warn!("failed to set AppUserModelID: {error}");
