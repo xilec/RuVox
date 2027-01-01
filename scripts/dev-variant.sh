@@ -200,6 +200,19 @@ export XDG_DATA_HOME="$PROFILE/xdg-data"
 export XDG_CONFIG_HOME="$PROFILE/xdg-config"
 export XDG_STATE_HOME="$PROFILE/xdg-state"
 export XDG_CACHE_HOME="$PROFILE/xdg-cache"
+
+# Background jobs (agents, CI shells) often lack the session display variables
+# and GTK aborts with "Failed to initialize GTK" without them. Pick the
+# Wayland socket of the running compositor when the caller passed neither.
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  for sock in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
+    if [ -S "$sock" ]; then
+      export WAYLAND_DISPLAY="$(basename "$sock")"
+      break
+    fi
+  done
+fi
+
 # The current worktree's target dir by default; an explicit override wins.
 [ -n "${CARGO_TARGET_DIR:-}" ] || export CARGO_TARGET_DIR="$REPO_ROOT/target"
 
