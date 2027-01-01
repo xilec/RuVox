@@ -957,7 +957,7 @@ async function realSynthesisGroup(state) {
   await step(
     state,
     'gigaedge-synthesize',
-    'Добавляем короткий русский текст через предпросмотр и запускаем настоящий синтез GigaEdge; ждём терминальную запись, проверяем аудиофайл, длительность, временные метки и снимок генерации, затем показываем готовую карточку и шапку с движком и голосом.',
+    'Добавляем короткий русский текст через предпросмотр и запускаем настоящий синтез GigaEdge; ждём терминальную запись, проверяем аудиофайл, длительность, временные метки и снимок генерации, затем показываем готовую карточку, шапку с движком и чип метаданных с голосом.',
     async (cdp) => {
       await key(cdp, 'Escape', 'Escape', 27);
       await waitFor(
@@ -1051,9 +1051,17 @@ async function realSynthesisGroup(state) {
         `document.querySelector('[data-entry-header]')?.textContent.includes('GigaEdge') ? true : null`,
         'entry header with GigaEdge',
       );
+      await cdp.evaluate(`document.querySelector('[data-header-metadata]')?.click()`);
+      await waitFor(
+        cdp,
+        `document.querySelector('[data-header-metadata-popover]')?.textContent.includes('Мужской') ? true : null`,
+        'metadata popover with the voice',
+      );
       const header = await cdp.evaluate(`document.querySelector('[data-entry-header]')?.textContent ?? ''`);
       assert.match(header, /GigaEdge/);
-      assert.match(header, /Мужской/);
+      const metadata = await cdp.evaluate(`document.querySelector('[data-header-metadata-popover]')?.textContent ?? ''`);
+      assert.match(metadata, /Мужской/);
+      await cdp.evaluate(`document.querySelector('[data-header-metadata]')?.click()`);
       entryId = entry.id;
       return {
         id: entry.id,
@@ -1065,7 +1073,7 @@ async function realSynthesisGroup(state) {
         model: entry.generation.model,
         timings: entry.generation.timings,
         timestamps: timestamps.length,
-        header: 'GigaEdge · Мужской',
+        metadata: 'GigaEdge / Мужской',
       };
     },
   );

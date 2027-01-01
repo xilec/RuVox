@@ -8,7 +8,15 @@
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
 .titleRow {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: var(--mantine-spacing-xs);
@@ -72,6 +80,7 @@
 }
 
 .noteRow {
+  flex: 1 1 220px;
   display: flex;
   align-items: flex-start;
   gap: var(--mantine-spacing-xs);
@@ -103,7 +112,8 @@
 }
 
 .noteEdit {
-  width: 100%;
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .noteHint {
@@ -111,23 +121,54 @@
 }
 
 .addNote {
-  align-self: flex-start;
+  align-self: center;
   padding-inline: 0;
   color: var(--mantine-color-dimmed);
   font-weight: 400;
 }
 
-.metaRow {
+.controlsRow {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--mantine-spacing-xs);
   min-width: 0;
 }
 
-.meta {
+.metaChip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+  flex-shrink: 0;
+  max-width: 60%;
+  padding: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-xs);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-xl);
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.metaChip:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.metaChip:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-5);
+  outline-offset: 2px;
+}
+
+.metaChipEngine {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metaChipChevron {
+  flex-shrink: 0;
 }
 
 .controls {

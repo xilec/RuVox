@@ -82,11 +82,30 @@ describe('TextViewer entry header', () => {
     expect(title).not.toBeNull();
     expect(title!.textContent).toBe('Тёмная сторона инлайнинга');
     expect(host.textContent).toContain('вернуться к бенчмаркам Wasm');
-    expect(host.textContent).toContain('Готово');
+    expect(host.textContent).toContain('не озвучено');
+    expect(host.textContent).not.toContain('Готово');
 
     const content = host.querySelector<HTMLElement>('[data-reading-width]');
     expect(content).not.toBeNull();
     expect(content!.contains(title)).toBe(false);
+  });
+
+  it('puts the metadata chip in the title line and the note with the controls in the second row', () => {
+    render(makeEntry());
+
+    const header = host.querySelector<HTMLElement>('[data-entry-header]');
+    const titleRow = header?.querySelector<HTMLElement>('[data-header-title-row]');
+    const controlsRow = header?.querySelector<HTMLElement>('[data-header-controls-row]');
+    expect(titleRow).not.toBeNull();
+    expect(controlsRow).not.toBeNull();
+    expect(titleRow?.querySelector('[data-header-metadata]')).not.toBeNull();
+    expect(titleRow?.contains(titleButton())).toBe(true);
+    expect(controlsRow?.textContent).toContain('вернуться к бенчмаркам Wasm');
+    expect(
+      controlsRow?.contains(
+        host.querySelector('input[name="viewer_display_mode"]'),
+      ),
+    ).toBe(true);
   });
 
   it('shows the derived title and the empty-note affordance for a legacy entry', () => {
@@ -97,6 +116,11 @@ describe('TextViewer entry header', () => {
       (b) => b.textContent?.trim() === 'Добавить заметку',
     );
     expect(addNote).not.toBeUndefined();
+    expect(
+      host
+        .querySelector<HTMLElement>('[data-header-controls-row]')
+        ?.contains(addNote ?? null),
+    ).toBe(true);
   });
 
   it('keeps the format switch and reading controls together in the header', () => {

@@ -180,6 +180,9 @@ export const en: Record<MessageKey, string> = {
   'header.note.expand': 'Show all',
   'header.note.collapse': 'Collapse',
   'header.not_narrated': 'not narrated',
+  'header.metadata.aria': 'Entry metadata',
+  'header.metadata.added': 'Added',
+  'header.metadata.voice': 'Voice',
   // ── Preview dialog ──────────────────────────────────────────────────────
   'preview.title': 'Normalization preview',
   'preview.close': 'Close',

@@ -30,6 +30,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
   `Ctrl+Shift+V` (`Cmd+Shift+V`) runs the Add flow with the preview-dialog
   gate, like the Add button.
 
+### Changed
+
+- **A two-row viewer header with a metadata chip.** Metadata moved into a chip
+  at the right of the title (its popover shows the date and voice); «Готово» is
+  no longer repeated from the queue card, and the note shares a row with the
+  viewer controls.
+
 ### Fixed
 
 - **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`
