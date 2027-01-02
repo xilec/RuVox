@@ -801,6 +801,39 @@ An optional "года"/"год"/"г." after a written date's year SHALL be
 consumed with it. A two-digit year SHALL read as 20YY, and a day-first
 European order SHALL be assumed when the date is ambiguous.
 
+A dotted `DD.MM.YY` triple is ambiguous with a dotted semantic version and
+SHALL be read as a calendar date only when a date marker is present in the
+surrounding clause and no strong version marker is present; a date noun still
+beats the weak version noun "обновление". A date marker is a form of "дата"
+or "число", a year word ("год", "года", "году", "годом", "годе",
+"годы", "годов", "годах", "г.", "гг") or a date preposition ("от",
+"до", "с", "со", "по", "на", "в", "во", "за", "из", "около",
+"после", "при", "о", "об", "к", "ко", "между") or its English
+counterpart ("date", "on", "since", "until", "before", "after"). A
+version marker is a form of
+"версия", "ядро", "Linux"/"линукс", "kernel", "билд"/"build",
+"сборка", "пакет", "прошивка", "драйвер", "модуль", a form of the English
+"version", "package", "firmware", "driver", "module", a version label
+("LTS", "rc", "beta", "alpha", "stable", "preview", "canary") or a
+form of "обновление"/"update".
+The markers are looked for within four words on either side of the triple,
+inside the same sentence and clause (a comma or semicolon ends the window). A
+version noun SHALL prevent the date reading even when a date preposition is
+present ("обновление до 7.3.11" reads as a version); a date noun SHALL beat
+the weak version noun "обновление" ("Дата обновления: 15.01.24" reads as a
+date); opposing noun-level markers SHALL fall back to the dotted version
+reading, and so SHALL a triple with no markers ("7.3.11" → "семь точка три
+точка одиннадцать"). A dotted triple with a four-digit year group
+(`DD.MM.YYYY`, `YYYY.MM.DD`) SHALL stay a calendar date without markers.
+
+A date SHALL claim the whole dotted token: a dotted triple immediately
+followed by another dot group ("7.3.11.2", "7.3.11.rc1"), a pre-release
+suffix ("7.3.11-rc1") or another alphanumeric continuation
+("15.01.2024abc") SHALL NOT be read as a date, and its dotted groups SHALL
+go through the version reading. A glued Russian year word
+("31.12.2024г.", "15.01.24года") SHALL be consumed with the date and SHALL
+NOT count as such a continuation.
+
 A four-digit year in 1900–2100 followed by a hyphen and a one- or
 two-digit month
 ("2024-12") SHALL read as a year-month — "<month in the nominative> <year
@@ -882,10 +915,44 @@ The replacement SHALL be covered by one prose-Latin span.
 
 #### Scenario: Two-digit year is the 2000s
 
-- GIVEN the input "15.01.24"
+- GIVEN the input "Дата: 15.01.24"
 - WHEN the pipeline processes it with the reference profile
 - THEN the two-digit year reads as 2024 and the date reads "пятнадцатое января
   две тысячи двадцать четвёртого года"
+
+#### Scenario: Version marker prevents the date reading
+
+- GIVEN the input "Версия ядра Linux 7.3.11"
+- WHEN the pipeline processes it with the reference profile
+- THEN the version reads "семь точка три точка одиннадцать" and no Russian
+  month or year ordinal appears
+
+#### Scenario: Bare ambiguous dotted triple reads neutrally
+
+- GIVEN the input "7.3.11"
+- WHEN the pipeline processes it with the reference profile
+- THEN it reads "семь точка три точка одиннадцать" and not a calendar date
+
+#### Scenario: Conflicting markers fall back to the neutral reading
+
+- GIVEN the input "Дата выхода ядра Linux 7.3.11"
+- WHEN the pipeline processes it with the reference profile
+- THEN the version reads "семь точка три точка одиннадцать" and no Russian
+  month or year ordinal appears
+
+#### Scenario: A longer dotted version is not a date
+
+- GIVEN the inputs "7.3.11.2" and "7.3.11-rc1"
+- WHEN the pipeline processes them with the reference profile
+- THEN they read as "семь точка три точка одиннадцать точка два" and "семь
+  точка три точка одиннадцать эр си один"
+
+#### Scenario: A glued year word stays with the date
+
+- GIVEN the input "Приказ от 31.12.2024г."
+- WHEN the pipeline processes it with the reference profile
+- THEN the year word is consumed and the date reads "Приказ от тридцать
+  первого декабря две тысячи двадцать четвёртого года"
 
 #### Scenario: Year-month is not a range
 
