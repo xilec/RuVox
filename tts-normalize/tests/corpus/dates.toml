@@ -299,9 +299,81 @@ expected = "пятое марта"
 id = "dates/two-digit-year"
 subcategory = "eu-dotted"
 status = "locked"
-input = "15.01.24"
-expected = "пятнадцатое января две тысячи двадцать четвёртого года"
-note = "DD.MM.YY defaults to the Russian day-first order"
+input = "Дата: 15.01.24"
+expected = "Дата: пятнадцатое января две тысячи двадцать четвёртого года"
+note = "a date marker keeps a DD.MM.YY triple on the date path"
+
+[[case]]
+id = "dates/two-digit-year-bare-is-version"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "7.3.11"
+expected = "семь точка три точка одиннадцать"
+note = "a bare DD.MM.YY triple is ambiguous and reads through the neutral version path"
+
+[[case]]
+id = "dates/two-digit-year-version-marker"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "Версия ядра Linux 7.3.11"
+expected = "Версия ядра линукс семь точка три точка одиннадцать"
+note = "a version marker prevents the date reading"
+
+[[case]]
+id = "dates/two-digit-year-preposition-date"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "Отчёт от 15.01.24"
+expected = "Отчёт от пятнадцатого января две тысячи двадцать четвёртого года"
+note = "a date preposition is enough when no version marker is present"
+
+[[case]]
+id = "dates/two-digit-year-conflict-is-neutral"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "Дата выхода ядра Linux 7.3.11"
+expected = "Дата выхода ядра линукс семь точка три точка одиннадцать"
+note = "opposing noun-level markers fall back to the neutral reading"
+
+[[case]]
+id = "dates/dotted-version-longer-than-date"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "7.3.11.2"
+expected = "семь точка три точка одиннадцать точка два"
+note = "a date claim never covers only the first three groups of a longer token"
+
+[[case]]
+id = "dates/dotted-version-prerelease-after-date-shape"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "7.3.11-rc1"
+expected = "семь точка три точка одиннадцать эр си один"
+note = "a pre-release suffix keeps the token on the version path"
+
+[[case]]
+id = "dates/dotted-version-dot-letter-tail"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "Дата 7.3.11.rc1"
+expected = "Дата семь точка три точка одиннадцать.рк один"
+note = "a dot-letter tail is not a date and stays outside the date claim"
+
+[[case]]
+id = "dates/dotted-date-glued-letters"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "15.01.2024abc"
+expected = "пятнадцать точка ноль один точка две тысячи двадцать четыре эй би си"
+note = "letters glued to the year keep the token off the date path and read as a version with letter names"
+
+[[case]]
+id = "dates/dotted-date-glued-year-abbreviation"
+subcategory = "ambiguous-dotted"
+status = "locked"
+input = "Приказ от 31.12.2024г."
+expected = "Приказ от тридцать первого декабря две тысячи двадцать четвёртого года"
+note = "a glued Russian year abbreviation belongs to the date and is consumed"
 
 [[case]]
 id = "dates/slash-iso"

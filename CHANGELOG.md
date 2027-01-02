@@ -47,6 +47,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ### Fixed
 
+- **Dotted dates and versions no longer collide.** A Linux kernel version such
+  as `7.3.11` no longer reads as «7 марта 2011 года»: a dotted `DD.MM.YY`
+  triple reads as a date only when the surrounding words mark it as a date;
+  otherwise it reads neutrally («семь точка три точка одиннадцать»).
+  `7.3.11.2` and `7.3.11-rc1` are now read as versions instead of a date plus
+  the remaining tail.
 - **A user dictionary stress mark no longer blocks the GigaEdge preview.** A `+`
   before a vowel in a spoken form (`дор+ог`) is the stress mark the engine
   consumes, while a bare `+` is still reported.
