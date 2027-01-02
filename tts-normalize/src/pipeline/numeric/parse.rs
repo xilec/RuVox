@@ -9,6 +9,7 @@
 
 use super::context::is_cyrillic;
 use super::lexicon::{self, Currency, DEGREE, DEGREE_CELSIUS, Reference, Scale, UNIT_TOKENS, Unit};
+use super::markers;
 
 /// First year the layer reads as a calendar year.
 pub(crate) const YEAR_MIN: u64 = 1000;
@@ -1246,14 +1247,26 @@ fn parse_date(text: &str, pos: usize) -> Option<Span> {
         let save = parser.pos;
         parser.pos += 1;
         if let Some(third) = parser.digits() {
-            if let Some(date) = classify_date(&first, &second, &third) {
-                let end = consume_optional_year_word(text, parser.pos);
-                return Some(Span {
-                    start: pos,
-                    end,
-                    body: Body::Date(date),
-                    trailing: None,
-                });
+            let third_end = parser.pos;
+            let tail_rejects = separator == '.' && date_has_version_tail(text, third_end);
+            if let Some(date) = classify_date(&first, &second, &third).filter(|_| !tail_rejects) {
+                // A dotted DD.MM.YY triple is also a dotted version; only a
+                // date marker in the clause can separate the two. Without
+                // one, fall through to the plain-number parser whose dotted
+                // reading is the neutral «точка» form.
+                let ambiguous = separator == '.'
+                    && first.len() != 4
+                    && third.len() == 2
+                    && !markers::dotted_date_confirmed(text, pos, third_end);
+                if !ambiguous {
+                    let end = consume_optional_year_word(text, third_end);
+                    return Some(Span {
+                        start: pos,
+                        end,
+                        body: Body::Date(date),
+                        trailing: None,
+                    });
+                }
             }
         }
         parser.pos = save;
@@ -1314,6 +1327,24 @@ fn consume_optional_year_word(text: &str, pos: usize) -> usize {
         Some((word, end)) if word.follows_date() => end,
         _ => pos,
     }
+}
+
+/// Whether a dotted date candidate continues as a version token instead of
+/// ending there: another dot group, a pre-release suffix or a glued word.
+fn date_has_version_tail(text: &str, pos: usize) -> bool {
+    let rest = &text[pos..];
+    if rest
+        .strip_prefix('.')
+        .is_some_and(|tail| tail.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        return true;
+    }
+    if version_suffix_at(rest).is_some() {
+        return true;
+    }
+    rest.chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
 }
 
 fn parse_month_date(text: &str, pos: usize) -> Option<Span> {
