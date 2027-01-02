@@ -655,40 +655,55 @@ pub fn match_reference(text: &str) -> Option<(Reference, usize)> {
     None
 }
 
-/// Version pre-release suffix words.
+/// Version pre-release suffix words: the word, its reading and whether it
+/// also marks a version as a standalone label before the number.
+const VERSION_SUFFIX_WORDS: &[(&str, &str, bool)] = &[
+    ("alpha", "альфа", true),
+    ("beta", "бета", true),
+    ("rc", "эр си", true),
+    ("dev", "дев", false),
+    ("stable", "стейбл", true),
+    ("release", "релиз", false),
+];
+
+/// Reading of a version pre-release suffix word.
 pub fn version_suffix_word(word: &str) -> Option<&'static str> {
-    match word.to_lowercase().as_str() {
-        "alpha" => Some("альфа"),
-        "beta" => Some("бета"),
-        "rc" => Some("эр си"),
-        "dev" => Some("дев"),
-        "stable" => Some("стейбл"),
-        "release" => Some("релиз"),
-        _ => None,
-    }
+    let lower = word.to_lowercase();
+    VERSION_SUFFIX_WORDS
+        .iter()
+        .find(|(suffix, _, _)| *suffix == lower.as_str())
+        .map(|(_, reading, _)| *reading)
 }
+
+/// Whether a word marks a following number as a version label ("LTS",
+/// "rc", "beta", …). Suffix-only words such as "release" and "dev" do
+/// not: "the release landed on 12.05.24" is a date sentence.
+pub fn version_label(word: &str) -> bool {
+    VERSION_SUFFIX_WORDS
+        .iter()
+        .any(|(suffix, _, label)| *suffix == word && *label)
+        || matches!(word, "lts" | "preview" | "canary")
+}
+
+/// Genitive prepositions shared by numeric bounds and calendar values.
+const DATE_GENITIVE_PREPOSITIONS: &[&str] = &["от", "до", "с", "со", "из", "около", "после"];
 
 /// Words after which a cardinal bound reads in the genitive
 /// ("от 5 до 10", "около 5 %", "более 5 %").
 pub fn genitive_trigger(word: &str) -> bool {
-    matches!(
-        word,
-        "от" | "до"
-            | "с"
-            | "со"
-            | "из"
-            | "около"
-            | "более"
-            | "менее"
-            | "свыше"
-            | "после"
-            | "для"
-            | "без"
-            | "у"
-            | "порядка"
-            | "младше"
-            | "старше"
-    )
+    DATE_GENITIVE_PREPOSITIONS.contains(&word)
+        || matches!(
+            word,
+            "более"
+                | "менее"
+                | "свыше"
+                | "для"
+                | "без"
+                | "у"
+                | "порядка"
+                | "младше"
+                | "старше"
+        )
 }
 
 /// Case an unambiguous preposition before a numeral puts it in: "к" → dative,
@@ -717,6 +732,17 @@ pub fn context_case(word: &str) -> Option<Case> {
 /// preposition, a locative preposition or a genitive trigger.
 pub fn calendar_case(word: &str) -> Option<Case> {
     context_case(word).or_else(|| locative_case(word))
+}
+
+/// Whether `word` is a preposition that marks a following calendar value.
+///
+/// Built from the case-governing tables so a preposition added there is
+/// picked up by the dotted-date marker heuristic too.
+pub fn date_marker_preposition(word: &str) -> bool {
+    DATE_GENITIVE_PREPOSITIONS.contains(&word)
+        || preposition_case(word).is_some()
+        || locative_case(word).is_some()
+        || matches!(word, "по" | "за" | "между")
 }
 
 /// Head nouns that read a following number as an ordinal

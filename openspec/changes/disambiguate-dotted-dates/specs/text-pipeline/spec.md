@@ -19,15 +19,19 @@ European order SHALL be assumed when the date is ambiguous.
 
 A dotted `DD.MM.YY` triple is ambiguous with a dotted semantic version and
 SHALL be read as a calendar date only when a date marker is present in the
-surrounding clause and no version marker is present. A date marker is a form
-of "дата" or "число", a year word ("год", "года", "году", "годы",
-"годов", "г.") or a date preposition ("от", "до", "с", "со", "по", "на",
-"за", "из", "около", "после", "при", "о", "об", "к", "ко", "между")
-or its English counterpart ("date", "on", "since", "until", "before",
-"after"). A version marker is a form of "версия", "ядро",
-"Linux"/"линукс", "kernel", "билд"/"build", "сборка", "пакет",
-"прошивка", "драйвер", "модуль", a version label ("LTS", "rc", "beta",
-"alpha", "stable", "preview", "canary") or a form of "обновление"/"update".
+surrounding clause and no strong version marker is present; a date noun still
+beats the weak version noun "обновление". A date marker is a form of "дата"
+or "число", a year word ("год", "года", "году", "годом", "годе",
+"годы", "годов", "годах", "г.", "гг") or a date preposition ("от",
+"до", "с", "со", "по", "на", "в", "во", "за", "из", "около",
+"после", "при", "о", "об", "к", "ко", "между") or its English
+counterpart ("date", "on", "since", "until", "before", "after"). A
+version marker is a form of
+"версия", "ядро", "Linux"/"линукс", "kernel", "билд"/"build",
+"сборка", "пакет", "прошивка", "драйвер", "модуль", a form of the English
+"version", "package", "firmware", "driver", "module", a version label
+("LTS", "rc", "beta", "alpha", "stable", "preview", "canary") or a
+form of "обновление"/"update".
 The markers are looked for within four words on either side of the triple,
 inside the same sentence and clause (a comma or semicolon ends the window). A
 version noun SHALL prevent the date reading even when a date preposition is
@@ -39,9 +43,12 @@ reading, and so SHALL a triple with no markers ("7.3.11" → "семь точк�
 (`DD.MM.YYYY`, `YYYY.MM.DD`) SHALL stay a calendar date without markers.
 
 A date SHALL claim the whole dotted token: a dotted triple immediately
-followed by another dot group ("7.3.11.2"), a pre-release suffix
-("7.3.11-rc1") or an alphanumeric character SHALL NOT be read as a date, and
-its dotted groups SHALL go through the version reading.
+followed by another dot group ("7.3.11.2", "7.3.11.rc1"), a pre-release
+suffix ("7.3.11-rc1") or another alphanumeric continuation
+("15.01.2024abc") SHALL NOT be read as a date, and its dotted groups SHALL
+go through the version reading. A glued Russian year word
+("31.12.2024г.", "15.01.24года") SHALL be consumed with the date and SHALL
+NOT count as such a continuation.
 
 A four-digit year in 1900–2100 followed by a hyphen and a one- or
 two-digit month
@@ -155,6 +162,13 @@ The replacement SHALL be covered by one prose-Latin span.
 - WHEN the pipeline processes them with the reference profile
 - THEN they read as "семь точка три точка одиннадцать точка два" and "семь
   точка три точка одиннадцать эр си один"
+
+#### Scenario: A glued year word stays with the date
+
+- GIVEN the input "Приказ от 31.12.2024г."
+- WHEN the pipeline processes it with the reference profile
+- THEN the year word is consumed and the date reads "Приказ от тридцать
+  первого декабря две тысячи двадцать четвёртого года"
 
 #### Scenario: Year-month is not a range
 

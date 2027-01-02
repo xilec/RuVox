@@ -1080,10 +1080,12 @@ fn parse_plain(
         }
     }
 
-    // An approximation prefix or a decimal number reads a glued letter run
-    // itself (the decimal matches its spaced form); a plain integer's letter
-    // run stays with the abbreviation layer.
-    if trailing.is_none() && (letters == Letters::Allowed || number.is_decimal()) {
+    // An approximation prefix, a decimal or a dotted version reads a glued
+    // letter run itself (the decimal matches its spaced form); a plain
+    // integer's letter run stays with the abbreviation layer.
+    if trailing.is_none()
+        && (letters == Letters::Allowed || number.is_decimal() || !number.dot_groups.is_empty())
+    {
         if let Some((run, run_end)) = letter_run(text, end) {
             number.letters = Some(run);
             end = run_end;
@@ -1092,9 +1094,12 @@ fn parse_plain(
 
     // A digit glued to a letter is an alphanumeric token ("3d", "42x", "1а") that the
     // mixed-token phase reads as a whole; a known unit ("100MB") already
-    // claimed the letters above. A Greek letter is not an identifier part: in a
-    // formula the number stands on its own ("2π" reads «два пи»).
+    // claimed the letters above, and a dotted version's dotted groups keep
+    // their own technical reading instead of leaving the digits raw. A Greek
+    // letter is not an identifier part: in a formula the number stands on its
+    // own ("2π" reads «два пи»).
     if trailing.is_none()
+        && number.dot_groups.is_empty()
         && text[end..]
             .chars()
             .next()
@@ -1331,16 +1336,23 @@ fn consume_optional_year_word(text: &str, pos: usize) -> usize {
 
 /// Whether a dotted date candidate continues as a version token instead of
 /// ending there: another dot group, a pre-release suffix or a glued word.
+///
+/// A glued Russian year word ("31.12.2024г.", "15.01.24года") belongs to
+/// the date and is consumed by [`consume_optional_year_word`], so it is not
+/// a version tail.
 fn date_has_version_tail(text: &str, pos: usize) -> bool {
     let rest = &text[pos..];
     if rest
         .strip_prefix('.')
-        .is_some_and(|tail| tail.starts_with(|c: char| c.is_ascii_digit()))
+        .is_some_and(|tail| tail.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
     {
         return true;
     }
     if version_suffix_at(rest).is_some() {
         return true;
+    }
+    if year_word_at(text, pos).is_some_and(|(word, _)| word.follows_date()) {
+        return false;
     }
     rest.chars()
         .next()
@@ -1976,6 +1988,16 @@ mod tests {
         );
         assert_eq!(token_at("2024\r\n\r\nгод", 4), None);
         assert_eq!(token_at("2024\u{2028}\u{2028}год", 4), None);
+    }
+
+    #[test]
+    fn date_tail_guard_keeps_a_glued_year_word_only() {
+        assert!(!date_has_version_tail("31.12.2024г.", 10));
+        assert!(!date_has_version_tail("15.01.24года", 8));
+        assert!(date_has_version_tail("15.01.2024abc", 10));
+        assert!(date_has_version_tail("7.3.11.rc1", 6));
+        assert!(date_has_version_tail("7.3.11.2", 6));
+        assert!(date_has_version_tail("7.3.11-rc1", 6));
     }
 
     #[test]

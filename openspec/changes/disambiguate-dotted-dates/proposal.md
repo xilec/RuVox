@@ -10,14 +10,15 @@ three groups of a longer dotted token (`7.3.11.2`, `7.3.11-rc1`).
 ## What Changes
 
 - A dotted `DD.MM.YY` triple SHALL be read as a calendar date only when a
-  date marker is present in the surrounding clause and no version marker is
+  date marker is present in the surrounding clause and no strong version marker is
   present; otherwise it reads through the neutral dotted-version path
   (`7.3.11` → «семь точка три точка одиннадцать»).
 - Dotted triples with a four-digit year group (`DD.MM.YYYY`, `YYYY.MM.DD`)
   SHALL keep reading as dates without markers.
 - A date claim SHALL cover the whole dotted token: a triple followed by
-  another dot group, a pre-release suffix (`-rc1`) or an alphanumeric
-  character SHALL NOT be a date.
+  another dot group, a pre-release suffix (`-rc1`) or another alphanumeric
+  continuation SHALL NOT be a date, while a glued Russian year word
+  (`31.12.2024г.`) stays part of the date.
 - Regression coverage: numeric unit tests, corpus cases, spec scenarios and
   a full-source normalization audit.
 

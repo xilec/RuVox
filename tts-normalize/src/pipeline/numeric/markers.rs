@@ -7,7 +7,7 @@
 //! less than that is left to the plain-number parser, whose dotted reading is
 //! the neutral «точка» form.
 
-use super::context;
+use super::{context, lexicon};
 
 /// Words inspected on each side of the triple.
 const WINDOW_WORDS: usize = 4;
@@ -139,8 +139,6 @@ const VERSION_PREFIXES: &[&str] = &[
     "linux", "kernel", "version", "build", "package", "firmware", "driver", "module",
 ];
 
-const VERSION_LABELS: &[&str] = &["lts", "rc", "beta", "alpha", "stable", "preview", "canary"];
-
 const DATE_NOUNS: &[(&str, &[&str])] = &[
     ("дат", &["а", "ы", "е", "у", "ой", "ою", "ам", "ами", "ах"]),
     ("числ", &["о", "а", "у", "ом", "е", "ам", "ами", "ах"]),
@@ -158,25 +156,6 @@ const YEAR_WORDS: &[&str] = &[
     "гг",
 ];
 
-const DATE_PREPOSITIONS: &[&str] = &[
-    "от",
-    "до",
-    "с",
-    "со",
-    "по",
-    "на",
-    "за",
-    "из",
-    "около",
-    "после",
-    "при",
-    "о",
-    "об",
-    "к",
-    "ко",
-    "между",
-];
-
 const ENGLISH_DATE_PREPOSITIONS: &[&str] = &["on", "since", "until", "before", "after"];
 
 fn is_version_noun(word: &str) -> bool {
@@ -189,7 +168,7 @@ fn is_version_noun(word: &str) -> bool {
 }
 
 fn is_version_label(word: &str) -> bool {
-    VERSION_LABELS.contains(&word)
+    lexicon::version_label(word)
 }
 
 fn is_weak_version(word: &str) -> bool {
@@ -208,7 +187,7 @@ fn is_year_word(word: &str, text: &str, token_end: usize) -> bool {
 }
 
 fn is_date_preposition(word: &str) -> bool {
-    DATE_PREPOSITIONS.contains(&word) || ENGLISH_DATE_PREPOSITIONS.contains(&word)
+    lexicon::date_marker_preposition(word) || ENGLISH_DATE_PREPOSITIONS.contains(&word)
 }
 
 #[cfg(test)]
@@ -251,6 +230,31 @@ mod tests {
             "Дата выхода, версия ядра Linux 7.3.11",
             "7.3.11"
         ));
+    }
+
+    #[test]
+    fn marker_window_stops_at_a_clause_or_sentence_boundary() {
+        assert!(confirmed("Дата 15.01.24; версия ядра 6.1.12", "15.01.24"));
+        assert!(!confirmed("15.01.24; дата", "15.01.24"));
+        assert!(!confirmed("дата; 15.01.24", "15.01.24"));
+        assert!(!confirmed("Дата. 7.3.11", "7.3.11"));
+        assert!(!confirmed("7.3.11. Дата", "7.3.11"));
+        assert!(confirmed("Версия. Дата: 15.01.24", "15.01.24"));
+    }
+
+    #[test]
+    fn marker_window_is_capped_at_four_words() {
+        assert!(confirmed("Дата один два три 15.01.24", "15.01.24"));
+        assert!(!confirmed("Дата один два три четыре 15.01.24", "15.01.24"));
+    }
+
+    #[test]
+    fn marker_word_forms_and_locative_preposition_are_recognized() {
+        assert!(confirmed("число 15.01.24", "15.01.24"));
+        assert!(confirmed("date 15.01.24", "15.01.24"));
+        assert!(confirmed("в 15.01.24", "15.01.24"));
+        assert!(!confirmed("update 7.3.11", "7.3.11"));
+        assert!(!confirmed("release 7.3.11", "7.3.11"));
     }
 
     #[test]

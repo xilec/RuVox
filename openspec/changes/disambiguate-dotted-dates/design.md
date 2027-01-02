@@ -23,12 +23,15 @@ The classifier scans up to four words on each side of the triple using the
 numeric layer's neighbour scan, stopping at a sentence/paragraph boundary or
 at a comma/semicolon. Date markers: forms of «дата»/«число», year words
 («год», «года», «году», «годы», «годов», «г.»), date prepositions («от»,
-«до», «с», «со», «по», «на», «за», «из», «около», «после», «при», «о»,
-«об», «к», «ко», «между»), and the English counterparts. Version markers:
+«до», «с», «со», «по», «на», «в», «во», «за», «из», «около», «после»,
+«при», «о», «об», «к», «ко», «между»), and the English counterparts. Version
+markers:
 forms of «версия», «ядро», «Linux»/«линукс», «kernel», «билд»/«build»,
 «сборка», «пакет», «прошивка», «драйвер», «модуль», version labels
 («LTS», «rc», «beta», «alpha», «stable», «preview», «canary»), and the weak
-noun «обновление»/«update».
+noun «обновление»/«update». The suffix word table shared with the reader also
+flags which suffixes double as standalone labels; «release» and «dev» are
+suffix-only, so "the release landed on 12.05.24" stays a date sentence.
 
 - Any version noun prevents the date reading, even next to a date preposition
   («обновление до 7.3.11»).
@@ -49,10 +52,11 @@ a calendar date.
 ### D4. A date must be a whole token
 
 `parse_date` rejects a candidate when the character after the third group
-starts another dot group (`.` + digit), a known pre-release suffix
-(`version_suffix_at`), or an alphanumeric/underscore continuation. That keeps
-`7.3.11.2` and `7.3.11-rc1` on the version path while leaving sentence-final
-periods and spaced words (`7.3.11 года`) intact.
+starts another dot group (`.` + alphanumeric or underscore), a known
+pre-release suffix (`version_suffix_at`), or another alphanumeric/underscore
+continuation. That keeps `7.3.11.2`, `7.3.11.rc1` and `7.3.11-rc1` on the
+version path while leaving sentence-final periods, spaced words
+(`7.3.11 года`) and a glued Russian year word (`31.12.2024г.`) intact.
 
 ## Risks / Trade-offs
 
